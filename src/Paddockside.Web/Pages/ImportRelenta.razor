@@ -106,7 +106,15 @@
             <section class="card grid gap-3" aria-labelledby="go-heading">
                 <h2 id="go-heading" class="text-title">4. Import</h2>
                 <p>All @preview.Contacts contacts come in. @_lists.Count @(_lists.Count == 1 ? "group becomes a list" : "groups become lists"); people in @_horses.Count @(_horses.Count == 1 ? "horse's group are" : "horses' groups are") linked to those horses with their share to confirm. Nothing is sent to anyone.</p>
-                <button type="button" class="btn-primary justify-self-start" disabled="@_busy" @onclick="ImportAsync">Import @preview.Contacts contacts</button>
+                <button type="button" class="btn-primary justify-self-start" disabled="@(_busy || _waited)" @onclick="ImportAsync">@(_busy ? "Importing…" : $"Import {preview.Contacts} contacts")</button>
+                @if (_busy)
+                {
+                    <p class="text-small text-text-muted" role="status">A whole Relenta account can take a minute or two. Keep this page open.</p>
+                }
+                @if (_waited)
+                {
+                    <p class="rounded-control bg-status-warning-bg px-4 py-3 text-status-warning-fg" role="status">It's taking longer than this page waits for, but it carries on and finishes by itself. Look at Clients in a few minutes. If they aren't all there, import the same file again: nobody is doubled.</p>
+                }
             </section>
         }
     }
@@ -123,6 +131,7 @@
     private readonly HashSet<string> _horses = new(StringComparer.OrdinalIgnoreCase);
     private string _pile = "List";
     private bool _busy;
+    private bool _waited;
     private string? _error;
 
     private string PileHint => _pile switch
@@ -180,12 +189,16 @@
     private async Task ImportAsync()
     {
         if (_file is null) return;
-        (_error, _busy) = (null, true);
+        (_error, _busy, _waited) = (null, true, false);
         try
         {
             var result = await Api.ImportRelentaAsync(_file, _fileName, _lists, _horses);
             if (!result.Succeeded) { _error = result.Error; return; }
             _result = result.Value;
+        }
+        catch (TaskCanceledException)
+        {
+            _waited = true; // the browser stopped waiting; the server finishes it (RelentaImportEndpoints)
         }
         finally
         {

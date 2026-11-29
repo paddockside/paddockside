@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -72,26 +73,53 @@ public static class RelentaImportEndpoints
             groups, contacts.Where(c => c.LooksLikeACouple).Select(c => new Couple(c.Row, c.Name)).ToList()));
     }
 
+    /// <summary>The businesses with an import under way (one app server): a second click while the first runs would double everyone.</summary>
+    private static readonly ConcurrentDictionary<string, bool> Running = new();
+
     private static async Task<IResult> Import(HttpRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var business = user.FindFirstValue(SessionClaims.Tenant) ?? "";
+        if (!Running.TryAdd(business, true))
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "An import for this business is still running. Look at Clients in a few minutes; importing the same file again after that doubles nobody.");
+        try
+        {
+            return await ImportAsync(request, user, db, audit, clock, cancellationToken);
+        }
+        finally
+        {
+            Running.TryRemove(business, out _);
+        }
+    }
+
+    private static async Task<IResult> ImportAsync(HttpRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
         CancellationToken cancellationToken)
     {
         var read = await ReadAsync(request, user, cancellationToken);
         if (read.Contacts is not { } contacts) return read.Problem!;
+
+        // Read: from here it finishes even if the browser stops waiting. It's all or nothing, and the same file again doubles nobody.
+        var finish = CancellationToken.None;
         var choices = read.Choices ?? new ImportChoices([], []);
         var keepLists = (choices.Lists ?? []).Select(RelentaCsv.Normalise).ToHashSet();
         var linkHorses = (choices.Horses ?? []).Select(RelentaCsv.Normalise).ToHashSet();
 
-        var tenant = await db.Tenants.SingleAsync(cancellationToken);
+        var tenant = await db.Tenants.SingleAsync(finish);
         var now = clock.GetUtcNow();
-        var parties = await db.Parties.Where(p => p.Id != tenant.HousePartyId).ToListAsync(cancellationToken);
+        var parties = await db.Parties.Where(p => p.Id != tenant.HousePartyId).ToListAsync(finish);
         var matcher = new Matcher(parties);
-        var horseNames = await HorseNamesAsync(db, cancellationToken);
+        var horseNames = await HorseNamesAsync(db, finish);
         var horseIds = horseNames.Names.Keys.ToList();
         var horses = await db.Horses.Include(h => h.ManagementPeriods).Include(h => h.Interests).AsSplitQuery()
-            .Where(h => horseIds.Contains(h.Id)).ToDictionaryAsync(h => h.Id, cancellationToken);
-        var lists = (await db.ClientLists.ToListAsync(cancellationToken)).ToDictionary(l => RelentaCsv.Normalise(l.Name));
+            .Where(h => horseIds.Contains(h.Id)).ToDictionaryAsync(h => h.Id, finish);
+        var lists = (await db.ClientLists.ToListAsync(finish)).ToDictionary(l => RelentaCsv.Normalise(l.Name));
 
         var (added, updated, unsubscribed, listsMade, onLists, linked) = (0, 0, 0, 0, 0, 0);
+        var syndicates = new Dictionary<Guid, HoldingEntity>();
+
+        // A whole account is thousands of people (David, 30 Nov 2026): nothing is re-checked after each one, only once at the end.
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
             foreach (var contact in contacts)
@@ -141,7 +169,8 @@ public static class RelentaImportEndpoints
                         && horse.CurrentManagementPeriod is { } period
                         && !horse.Interests.Any(i => i.PartyId == party.Id && i.ManagementPeriodId == period.Id && (i.IsActive || i.State == InterestState.Pending)))
                     {
-                        var holding = await HorseAdminEndpoints.HoldingAsync(db, horse, HoldingEntityType.ManagedSyndicate, $"{horse.Name} Syndicate", cancellationToken);
+                        if (!syndicates.TryGetValue(horse.Id, out var holding))
+                            syndicates[horse.Id] = holding = await HorseAdminEndpoints.HoldingAsync(db, horse, HoldingEntityType.ManagedSyndicate, $"{horse.Name} Syndicate", finish);
                         horse.AddShareToConfirm(party, holding, now);
                         linked++;
                     }
@@ -152,11 +181,16 @@ public static class RelentaImportEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: ex.Message);
         }
+        finally
+        {
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
 
-        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.DetectChanges();
+        await db.SaveChangesAsync(finish);
         await audit.RecordAsync(tenant.Id, "clients.imported",
             $"Imported {contacts.Count} Relenta contacts: {added} new, {updated} updated, {unsubscribed} unsubscribed, {onLists} placed on lists, {linked} linked to horses (share to confirm)",
-            "Tenant", tenant.Id, cancellationToken: cancellationToken);
+            "Tenant", tenant.Id, cancellationToken: finish);
         return Results.Ok(new ImportResult(added, updated, unsubscribed, listsMade, onLists, linked,
             contacts.Where(c => c.LooksLikeACouple).Select(c => new Couple(c.Row, c.Name)).ToList()));
     }
