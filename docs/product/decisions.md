@@ -170,6 +170,7 @@ Also decided:
 **P75. A used or expired link still goes to its update on a device where the owner it was sent to is already signed in.** It signs nobody in: anyone else, and that owner signed out, gets the sign-in page as before.
 **P76. Every page has a footer: Paddockside, About us, and the build number.** The first step of a full one (privacy, terms and contact to come). The build is the number of commits, stamped when it's built.
 **P77. An open tab says when Paddockside has been updated, in a bar at the top, and never refreshes by itself.** It looks when someone comes back to the tab or changes page, at most every five minutes, at a file that needs no sign-in and no database.
+**P78. Everyone in a Relenta import is a client, and the same file can be imported again without doubling anyone.** Someone known only from an email, or as a horse's trainer, becomes a client. People are recognised by email; without one, by mobile, or by the same name among people with no email who came from Relenta.
 
 ---
 

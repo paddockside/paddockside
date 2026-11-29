@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Paddockside.Domain;
 
 namespace Paddockside.Isolation.Tests.Api;
@@ -107,5 +108,66 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostFormApiAsync("/api/imports/relenta/preview", ImportForm("Name,Phone\nX,1\n"))).StatusCode);
         using var coordinator = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
         Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.PostFormApiAsync("/api/imports/relenta/preview", ImportForm(csv))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Everyone_in_Relenta_is_a_client_and_people_without_an_email_are_not_doubled()
+    {
+        var seed = await SeedAsync();
+        using var manager = await Api.SignedInAsync(seed.TenantId, MemberRole.Manager);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var (replied, trainer) = ($"replied-{suffix}@relenta.test", $"trainer-{suffix}@relenta.test");
+
+        // Known here already, but not as clients: someone staff only replied to, and the horse's trainer.
+        await using (var context = db.ContextFor(seed.TenantId))
+        {
+            var someone = new Party(seed.TenantId, "Rita Replied");
+            someone.AddEmail(replied);
+            var coach = new Party(seed.TenantId, "Tom Trainer");
+            coach.AddEmail(trainer);
+            var horse = await context.Horses.SingleAsync(h => h.Id == seed.HorseId);
+            context.AddRange(someone, coach, new HorseContact(horse, coach, ContactRole.Trainer, DateTimeOffset.UtcNow));
+            await context.SaveChangesAsync();
+        }
+
+        async Task<List<string>> ClientNamesAsync() => (await manager.GetFromJsonAsync<List<ClientRow>>("/api/clients"))!.Select(c => c.Name).ToList();
+        Assert.DoesNotContain("Rita Replied", await ClientNamesAsync());
+        Assert.DoesNotContain("Tom Trainer", await ClientNamesAsync());
+
+        // Rita has no creation date in Relenta. Two Johns with no email or mobile; Molly with only a mobile.
+        var csv = string.Join("\n",
+            "First,Last,Creation date,Email,Phone,Groups",
+            $"\"Rita\",\"Replied\",\"\",\"{replied}\",\"\",\"All contacts\"",
+            $"\"Tom\",\"Trainer\",\"02-03-19\",\"{trainer}\",\"\",\"All contacts;Trainers\"",
+            "\"John\",\"Nomail\",\"02-03-19\",\"\",\"\",\"All contacts\"",
+            "\"John\",\"Nomail\",\"02-03-19\",\"\",\"\",\"All contacts;Sydney Social\"",
+            "\"Molly\",\"Mobile\",\"02-03-19\",\"\",\"0412 777 888\",\"All contacts\"",
+            "");
+        var preview = (await (await manager.PostFormApiAsync("/api/imports/relenta/preview", ImportForm(csv))).Content.ReadFromJsonAsync<ImportPreview>())!;
+        Assert.Equal((5, 3, 2), (preview.Contacts, preview.New, preview.Existing));
+
+        var first = (await (await manager.PostFormApiAsync("/api/imports/relenta", ImportForm(csv, new { lists = Array.Empty<string>(), horses = Array.Empty<string>() }))).Content.ReadFromJsonAsync<ImportResult>())!;
+        Assert.Equal((3, 2), (first.Added, first.Updated));
+        var names = await ClientNamesAsync();
+        Assert.Contains("Rita Replied", names);
+        Assert.Contains("Tom Trainer", names); // still the horse's trainer too
+        Assert.Equal(2, names.Count(n => n == "John Nomail"));
+
+        // The same file again, and again: nobody is doubled, and the two Johns stay two.
+        preview = (await (await manager.PostFormApiAsync("/api/imports/relenta/preview", ImportForm(csv))).Content.ReadFromJsonAsync<ImportPreview>())!;
+        Assert.Equal((0, 5), (preview.New, preview.Existing));
+        for (var i = 0; i < 2; i++)
+        {
+            var again = (await (await manager.PostFormApiAsync("/api/imports/relenta", ImportForm(csv, new { lists = Array.Empty<string>(), horses = Array.Empty<string>() }))).Content.ReadFromJsonAsync<ImportResult>())!;
+            Assert.Equal((0, 5), (again.Added, again.Updated));
+        }
+
+        names = await ClientNamesAsync();
+        Assert.Equal((2, 1, 1, 1), (names.Count(n => n == "John Nomail"), names.Count(n => n == "Molly Mobile"), names.Count(n => n == "Rita Replied"), names.Count(n => n == "Tom Trainer")));
+
+        // Molly is found by her mobile even under a new name; someone else with the Johns' name and an email is not a John.
+        var renamed = csv.Replace("\"Molly\",\"Mobile\"", "\"Molly\",\"Married-Name\"");
+        var third = (await (await manager.PostFormApiAsync("/api/imports/relenta/preview", ImportForm(renamed + $"\"John\",\"Nomail\",\"02-03-19\",\"john-{suffix}@relenta.test\",\"\",\"All contacts\"\n"))).Content.ReadFromJsonAsync<ImportPreview>())!;
+        Assert.Equal((1, 5), (third.New, third.Existing));
     }
 }

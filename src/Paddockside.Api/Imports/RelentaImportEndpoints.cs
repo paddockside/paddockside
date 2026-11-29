@@ -13,7 +13,9 @@ namespace Paddockside.Api.Imports;
 
 /// <summary>
 /// Bringing Laurel Oak's clients across from Relenta (David, 23 Oct 2026). Everyone in the file comes in, so nobody
-/// is lost: a client already here (by email) is filled in, not doubled. The preview reads the file and saves
+/// is lost, and everyone in it is a client (P65), even someone already known here only from an email or as a horse's
+/// trainer (David, 30 Nov 2026). Someone already here is filled in, not doubled: by email, or without one by their mobile
+/// or by their name among those who came from Relenta, so the same file can be imported again. The preview reads the file and saves
 /// nothing: how many are new, and every Relenta group sorted three ways (a horse already in Paddockside, a list, or
 /// probably a horse). Staff then choose which groups become client lists and which horses to link; linked people
 /// are "share to confirm" on the horse, with no access, updates or invitation until their share is entered. Every
@@ -49,7 +51,8 @@ public static class RelentaImportEndpoints
         var read = await ReadAsync(request, user, cancellationToken);
         if (read.Contacts is not { } contacts) return read.Problem!;
         var horses = await HorseNamesAsync(db, cancellationToken);
-        var known = await KnownEmailsAsync(db, cancellationToken);
+        var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        var matcher = new Matcher(await db.Parties.AsNoTracking().Where(p => p.Id != tenant.HousePartyId).ToListAsync(cancellationToken));
 
         var groups = contacts.SelectMany(c => c.Groups).GroupBy(RelentaCsv.Normalise)
             .Select(g =>
@@ -61,7 +64,10 @@ public static class RelentaImportEndpoints
             .OrderBy(g => g.Kind).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var existing = contacts.Count(c => c.Email is { } e && known.Contains(e));
+        var existing = 0;
+        foreach (var contact in contacts)
+            if (matcher.Find(contact) is not null) existing++;
+            else matcher.Added(contact, new Party(tenant.Id, contact.Name)); // counted, never saved
         return Results.Ok(new PreviewView(contacts.Count, contacts.Count - existing, existing, contacts.Count(c => c.Email is null), contacts.Count(c => c.Unsubscribed),
             groups, contacts.Where(c => c.LooksLikeACouple).Select(c => new Couple(c.Row, c.Name)).ToList()));
     }
@@ -78,7 +84,7 @@ public static class RelentaImportEndpoints
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
         var now = clock.GetUtcNow();
         var parties = await db.Parties.Where(p => p.Id != tenant.HousePartyId).ToListAsync(cancellationToken);
-        var byEmail = parties.Where(p => p.PrimaryEmail is not null).GroupBy(p => p.PrimaryEmail!.Value.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var matcher = new Matcher(parties);
         var horseNames = await HorseNamesAsync(db, cancellationToken);
         var horseIds = horseNames.Names.Keys.ToList();
         var horses = await db.Horses.Include(h => h.ManagementPeriods).Include(h => h.Interests).AsSplitQuery()
@@ -90,25 +96,28 @@ public static class RelentaImportEndpoints
         {
             foreach (var contact in contacts)
             {
-                // The same person if their email is known; everyone else is new (nobody in the file is left out).
-                if (contact.Email is { } email && byEmail.TryGetValue(email, out var party))
+                // The same person if they're already here; everyone else is new (nobody in the file is left out).
+                var how = contact.Since is { } since ? $"Relenta contact since {since:MMMM yyyy}" : "Imported from Relenta";
+                if (matcher.Find(contact) is { } party)
                 {
                     updated++;
                 }
                 else
                 {
-                    party = Party.Client(tenant.Id, contact.Name, contact.Since is { } since ? $"Relenta contact since {since:MMMM yyyy}" : "Imported from Relenta", now);
-                    if (contact.Email is { } address) { party.AddEmail(address); byEmail[address] = party; }
+                    party = Party.Client(tenant.Id, contact.Name, how, now);
+                    if (contact.Email is { } address) party.AddEmail(address);
                     db.Parties.Add(party);
+                    matcher.Added(contact, party);
                     added++;
                 }
+
+                // In Relenta, so a client: someone known only from an email, or as a horse's trainer, is one from now on.
+                party.MakeClient(how, now);
 
                 if (contact.Mobile is { } mobile && party.PrimaryMobile is null) party.AddMobile(mobile);
                 party.SetDetails(contact.Title ?? party.Title, contact.Company ?? party.Company, contact.Address ?? party.Address,
                     Join(party.Notes, contact.Notes), Join(party.OtherPhones, contact.OtherPhones, "; "), contact.Website ?? party.Website, contact.Social ?? party.Social);
                 party.RecordSource(contact.Since, string.Join("; ", contact.Groups));
-                if (party.HowWeKnowThem is null)
-                    party.SetHowWeKnowThem(contact.Since is { } known ? $"Relenta contact since {known:MMMM yyyy}" : "Imported from Relenta");
                 if (contact.Unsubscribed && party.UnsubscribedAt is null) { party.Unsubscribe(now); unsubscribed++; }
 
                 foreach (var group in contact.Groups)
@@ -186,8 +195,54 @@ public static class RelentaImportEndpoints
         return new HorseNames(byName, horses.ToDictionary(h => h.Id, h => h.Name));
     }
 
-    private static async Task<HashSet<string>> KnownEmailsAsync(PaddocksideDbContext db, CancellationToken cancellationToken) =>
-        (await db.Parties.AsNoTracking().ToListAsync(cancellationToken)).SelectMany(p => p.Contacts.Where(c => c.Kind == ContactKind.Email).Select(c => c.Value.ToLowerInvariant())).ToHashSet();
+    /// <summary>
+    /// Who in the file is already here. By email when they have one (two rows with one address are one person). Without
+    /// one, by their mobile, or else by the same name among people with no email who came from Relenta; each person here
+    /// answers for one row only, so two "John Smith"s stay two however often the file is imported.
+    /// </summary>
+    private sealed class Matcher
+    {
+        private readonly Dictionary<string, Party> _byEmail = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<Party>> _byMobile = [];
+        private readonly Dictionary<string, List<Party>> _byName = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<Party> _taken = new(ReferenceEqualityComparer.Instance);
+
+        public Matcher(IEnumerable<Party> parties)
+        {
+            foreach (var party in parties.OrderBy(p => p.Id.ToString(), StringComparer.Ordinal)) // the order they were made in
+            {
+                var emails = party.Contacts.Where(c => c.Kind == ContactKind.Email).Select(c => c.Value).ToList();
+                foreach (var email in emails) _byEmail.TryAdd(email, party);
+                foreach (var mobile in party.Contacts.Where(c => c.Kind == ContactKind.Mobile)) Add(_byMobile, mobile.Value, party);
+                if (emails.Count == 0 && FromRelenta(party)) Add(_byName, party.DisplayName.Trim(), party);
+            }
+        }
+
+        public Party? Find(RelentaContact contact) => contact.Email is { } email
+            ? _byEmail.GetValueOrDefault(email)
+            : Take(_byMobile, contact.Mobile) ?? Take(_byName, contact.Name.Trim());
+
+        /// <summary>A new client for a row; in a preview, one made only to be counted.</summary>
+        public void Added(RelentaContact contact, Party party)
+        {
+            if (contact.Email is { } email) { _byEmail.TryAdd(email, party); return; }
+            if (contact.Mobile is { } mobile) Add(_byMobile, mobile, party);
+            Add(_byName, contact.Name.Trim(), party);
+            _taken.Add(party);
+        }
+
+        private Party? Take(Dictionary<string, List<Party>> index, string? key) =>
+            key is not null && index.TryGetValue(key, out var list) && list.FirstOrDefault(p => !_taken.Contains(p)) is { } party && _taken.Add(party) ? party : null;
+
+        private static bool FromRelenta(Party party) => party.SourceGroups is not null
+            || party.HowWeKnowThem is { } how && (how.StartsWith("Relenta contact since", StringComparison.Ordinal) || how == "Imported from Relenta");
+
+        private static void Add(Dictionary<string, List<Party>> index, string key, Party party)
+        {
+            if (!index.TryGetValue(key, out var list)) index[key] = list = [];
+            list.Add(party);
+        }
+    }
 
     private static string? Join(string? existing, string? more, string separator = "\n\n") =>
         more is null ? existing : existing is null ? more : existing.Contains(more, StringComparison.Ordinal) ? existing : existing + separator + more;
