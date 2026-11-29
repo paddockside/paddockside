@@ -23,15 +23,17 @@ namespace Paddockside.Api.Members;
 public static class MemberEndpoints
 {
     public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou,
-        IReadOnlyList<StaffDevices.DeviceView>? Phones = null);
+        IReadOnlyList<StaffDevices.DeviceView>? Phones = null, string? Name = null);
 
-    public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires);
+    public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires, string? Name = null);
 
     public sealed record RoleOption(string Role, string Label, string Description);
 
     public sealed record MembersPage(IReadOnlyList<MemberView> Members, IReadOnlyList<InvitationView> Invitations, IReadOnlyList<RoleOption> Roles);
 
-    public sealed record InviteRequest(string Email, string Role);
+    public sealed record InviteRequest(string Email, string Role, string? Name = null);
+
+    public sealed record NameRequest(string? Name);
 
     public sealed record RoleRequest(string Role);
 
@@ -51,6 +53,7 @@ public static class MemberEndpoints
         members.MapPost("/invitations", Invite);
         members.MapPost("/invitations/{id:guid}/revoke", Revoke);
         members.MapPost("/{id:guid}/role", ChangeRole);
+        members.MapPost("/{id:guid}/name", Rename);
         members.MapPost("/{id:guid}/suspend", (Guid id, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, AuditLog audit, CancellationToken ct) => SetStatus(id, MembershipStatus.Suspended, user, identity, audit, ct));
         members.MapPost("/{id:guid}/reactivate", (Guid id, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, AuditLog audit, CancellationToken ct) => SetStatus(id, MembershipStatus.Active, user, identity, audit, ct));
 
@@ -66,7 +69,7 @@ public static class MemberEndpoints
     private static Guid PersonOf(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     private static IResult AdminsOnly() =>
-        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can manage members.");
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can manage staff.");
 
     private static IResult Refused(string title) => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: title);
 
@@ -92,10 +95,10 @@ public static class MemberEndpoints
             members.Where(x => MemberRoles.ClassOf(x.m.Role) == AudienceClass.Staff)
                 .OrderBy(x => MemberRoles.StaffRoles.ToList().IndexOf(x.m.Role)).ThenBy(x => x.Email)
                 .Select(x => new MemberView(x.m.Id, x.Email ?? x.UserName ?? "", x.m.Role.ToString(), MemberRoles.Label(x.m.Role), x.m.Status.ToString(),
-                    x.m.AcceptedAt is { } at ? Words.Day(at, now) : Words.Day(x.m.CreatedAt, now), x.m.PersonId == me, phones[x.m.PersonId].ToList()))
+                    x.m.AcceptedAt is { } at ? Words.Day(at, now) : Words.Day(x.m.CreatedAt, now), x.m.PersonId == me, phones[x.m.PersonId].ToList(), x.m.Name))
                 .ToList(),
             invitations.Select(i => new InvitationView(i.Id, i.Email, i.Role.ToString(), MemberRoles.Label(i.Role), i.InvitedByName,
-                Words.Day(i.CreatedAt, now), Words.Day(i.ExpiresAt, now))).ToList(),
+                Words.Day(i.CreatedAt, now), Words.Day(i.ExpiresAt, now), i.Name)).ToList(),
             MemberRoles.StaffRoles.Select(r => new RoleOption(r.ToString(), MemberRoles.Label(r), MemberRoles.Describe(r))).ToList()));
     }
 
@@ -116,6 +119,7 @@ public static class MemberEndpoints
         var address = request.Email?.Trim() ?? "";
         if (address.Length is < 3 or > 320 || !address.Contains('@') || address.StartsWith('@') || address.EndsWith('@'))
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the email address the invitation should go to.");
+        if (CleanName(request.Name) is not { } name) return NameNeeded();
         if (options.Value.PortalBaseUrl is not { Length: > 0 })
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Invitations need the portal address configured (Email:PortalBaseUrl).");
 
@@ -124,11 +128,11 @@ public static class MemberEndpoints
         if (await users.FindByEmailAsync(address) is { } existing
             && await identity.Memberships.AnyAsync(m => m.PersonId == existing.Id && m.TenantId == tenantId && m.Status == MembershipStatus.Active
                 && (m.Role == MemberRole.Viewer || m.Role == MemberRole.Coordinator || m.Role == MemberRole.Manager || m.Role == MemberRole.TenantAdmin), cancellationToken))
-            return Refused($"{address} is already a member. Change their role in the list instead.");
+            return Refused($"{address} is already on your staff. Change their role in the list instead.");
 
         var inviter = await users.FindByIdAsync(PersonOf(user).ToString());
-        var sent = await invitations.SendAsync(tenantId, tenant.Name, address, role, inviter!.Id, inviter.Email ?? inviter.UserName ?? "A tenant admin", cancellationToken);
-        await audit.RecordAsync(tenantId, "member.invited", $"Invited {address} as {MemberRoles.Label(role)}", "Invitation", sent.Id, newValue: MemberRoles.Label(role), cancellationToken: cancellationToken);
+        var sent = await invitations.SendAsync(tenantId, tenant.Name, address, role, inviter!.Id, inviter.Email ?? inviter.UserName ?? "An admin", cancellationToken, name);
+        await audit.RecordAsync(tenantId, "member.invited", $"Invited {name} ({address}) as {MemberRoles.Label(role)}", "Invitation", sent.Id, newValue: MemberRoles.Label(role), cancellationToken: cancellationToken);
         return Results.Created($"/api/members/invitations/{sent.Id}", new Invited(sent.Id, sent.Sent, sent.Problem));
     }
 
@@ -151,9 +155,9 @@ public static class MemberEndpoints
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose one of the staff roles.");
         var membership = await StaffMembershipAsync(identity, id, TenantOf(user), cancellationToken);
         if (membership is null) return Results.NotFound();
-        if (membership.PersonId == PersonOf(user)) return Refused("You can't change your own role. Ask another tenant admin.");
+        if (membership.PersonId == PersonOf(user)) return Refused("You can't change your own role. Ask another admin.");
         if (membership.Role == MemberRole.TenantAdmin && role != MemberRole.TenantAdmin && await IsLastAdminAsync(identity, membership, cancellationToken))
-            return Refused("This is the only tenant admin. Make someone else a tenant admin first.");
+            return Refused("This is the only admin. Make someone else an admin first.");
 
         var before = membership.Role;
         membership.Role = role;
@@ -163,6 +167,27 @@ public static class MemberEndpoints
         return Results.NoContent();
     }
 
+    private static async Task<IResult> Rename(Guid id, NameRequest request, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, AuditLog audit, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin(user)) return AdminsOnly();
+        if (CleanName(request.Name) is not { } name) return NameNeeded();
+        var membership = await StaffMembershipAsync(identity, id, TenantOf(user), cancellationToken);
+        if (membership is null) return Results.NotFound();
+
+        var before = membership.Name;
+        membership.Name = name;
+        await identity.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(membership.TenantId, "member.renamed", $"Named {await EmailOfAsync(identity, membership.PersonId)} {name}",
+            "Membership", membership.Id, before, name, cancellationToken: cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>A staff name, trimmed; null when blank or longer than <see cref="Membership.NameLength"/>.</summary>
+    private static string? CleanName(string? name) => name?.Trim() is { Length: > 0 and <= Membership.NameLength } clean ? clean : null;
+
+    private static IResult NameNeeded() =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: $"Type their name, up to {Membership.NameLength} characters.");
+
     /// <summary>Suspension ends their staff access within a minute (sessions are rechecked every minute).</summary>
     private static async Task<IResult> SetStatus(Guid id, MembershipStatus status, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, AuditLog audit, CancellationToken cancellationToken)
     {
@@ -171,9 +196,9 @@ public static class MemberEndpoints
         if (membership is null) return Results.NotFound();
         if (status == MembershipStatus.Suspended)
         {
-            if (membership.PersonId == PersonOf(user)) return Refused("You can't suspend yourself. Ask another tenant admin.");
+            if (membership.PersonId == PersonOf(user)) return Refused("You can't suspend yourself. Ask another admin.");
             if (membership.Role == MemberRole.TenantAdmin && await IsLastAdminAsync(identity, membership, cancellationToken))
-                return Refused("This is the only tenant admin. Make someone else a tenant admin first.");
+                return Refused("This is the only admin. Make someone else an admin first.");
         }
 
         var before = membership.Status;
@@ -270,9 +295,9 @@ public static class MemberEndpoints
             var membership = await identity.Memberships.SingleOrDefaultAsync(m => m.PersonId == person.Id && m.TenantId == invitation.TenantId
                 && (m.Role == MemberRole.Viewer || m.Role == MemberRole.Coordinator || m.Role == MemberRole.Manager || m.Role == MemberRole.TenantAdmin), cancellationToken);
             if (membership is null)
-                identity.Memberships.Add(new Membership { PersonId = person.Id, TenantId = invitation.TenantId!.Value, Role = invitation.Role, InvitedByPersonId = invitation.InvitedByPersonId, AcceptedAt = now });
+                identity.Memberships.Add(new Membership { PersonId = person.Id, TenantId = invitation.TenantId!.Value, Role = invitation.Role, Name = invitation.Name, InvitedByPersonId = invitation.InvitedByPersonId, AcceptedAt = now });
             else
-                (membership.Role, membership.Status, membership.AcceptedAt) = (invitation.Role, MembershipStatus.Active, membership.AcceptedAt ?? now);
+                (membership.Role, membership.Status, membership.AcceptedAt, membership.Name) = (invitation.Role, MembershipStatus.Active, membership.AcceptedAt ?? now, membership.Name ?? invitation.Name);
         }
 
         (invitation.AcceptedAt, invitation.AcceptedByPersonId) = (now, person.Id);

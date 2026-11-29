@@ -206,7 +206,7 @@ public sealed class Party
     public void LinkPerson(Guid personId)
     {
         if (PersonId is { } existing && existing != personId)
-            throw new DomainException("This party is already linked to another person; a tenant admin must sort it out.");
+            throw new DomainException("This party is already linked to another person; an admin must sort it out.");
         PersonId = personId;
     }
 

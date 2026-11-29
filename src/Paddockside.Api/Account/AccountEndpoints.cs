@@ -44,7 +44,7 @@ public static class AccountEndpoints
     private static bool IsAdmin(ClaimsPrincipal user) => user.FindFirstValue(SessionClaims.Role) == nameof(MemberRole.TenantAdmin);
 
     private static IResult AdminsOnly() =>
-        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can change how the business's emails look.");
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can change how the business's emails look.");
 
     /// <summary>The person signed in, unless Paddockside support is looking in: a name is the member's own.</summary>
     private static Guid? PersonId(ClaimsPrincipal user) =>

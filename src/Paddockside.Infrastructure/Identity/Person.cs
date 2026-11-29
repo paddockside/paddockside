@@ -41,6 +41,14 @@ public sealed class Membership
 
     public MemberRole Role { get; set; }
 
+    /// <summary>
+    /// What the business calls them, for staff (David, 30 Nov 2026): given when they are added, changed by an admin. Kept
+    /// per business, so one business renaming someone never changes them anywhere else. Null for staff added before names.
+    /// </summary>
+    public string? Name { get; set; }
+
+    public const int NameLength = 100;
+
     public MembershipStatus Status { get; set; } = MembershipStatus.Active;
 
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;

@@ -29,7 +29,7 @@ public sealed class SupportSession
 
     public SupportSession(Guid tenantId, Guid operatorPersonId, string operatorName, string reason, TimeSpan duration, DateTimeOffset at, bool emergency = false)
     {
-        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("Say why you need access; the tenant admin reads it before approving.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("Say why you need access; the admin reads it before approving.");
         if (duration <= TimeSpan.Zero || duration > MaxDuration) throw new DomainException("A support session lasts at most 24 hours.");
         TenantId = tenantId;
         OperatorPersonId = operatorPersonId;

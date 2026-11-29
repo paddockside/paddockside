@@ -238,7 +238,7 @@
         var result = await Api.CreateTenantAsync(_name ?? "", _slug, _adminEmail ?? "");
         if (!result.Succeeded) { _error = result.Error; return; }
         _notice = result.Value!.InvitationSent
-            ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its tenant admin."
+            ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its admin."
             : $"{_name} is set up, but {result.Value.Problem}";
         (_name, _slug, _adminEmail) = (null, null, null);
     });

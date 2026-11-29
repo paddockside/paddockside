@@ -31,7 +31,8 @@ public static class MemberRoles
     /// <summary>The role's name as people say it.</summary>
     public static string Label(MemberRole role) => role switch
     {
-        MemberRole.TenantAdmin => "Tenant admin",
+        MemberRole.TenantAdmin => "Admin", // plain names (David, 30 Nov 2026); the stored values stay
+        MemberRole.Viewer => "Read only",
         MemberRole.OwnerDelegate => "Owner delegate",
         _ => role.ToString(),
     };
@@ -42,7 +43,7 @@ public static class MemberRoles
         MemberRole.Viewer => "Reads everything, including staff notes, but cannot post or change anything.",
         MemberRole.Coordinator => "The everyday role: posts updates, messages owners and trainers, works the inbound queue.",
         MemberRole.Manager => "Everything a coordinator does, plus ownership changes, imports and exports.",
-        MemberRole.TenantAdmin => "Everything a manager does, plus members, roles, settings and billing.",
+        MemberRole.TenantAdmin => "Everything a manager does, plus staff, roles, settings and billing.",
         MemberRole.Owner => "Sees their own horses and the updates shared with owners.",
         MemberRole.OwnerDelegate => "Acts for one owner, such as a partner or accountant.",
         _ => "",

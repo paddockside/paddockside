@@ -172,6 +172,8 @@ Also decided:
 **P77. An open tab says when Paddockside has been updated, in a bar at the top, and never refreshes by itself.** It looks when someone comes back to the tab or changes page, at most every five minutes, at a file that needs no sign-in and no database.
 **P78. Everyone in a Relenta import is a client, and the same file can be imported again without doubling anyone.** Someone known only from an email, or as a horse's trainer, becomes a client. People are recognised by email; without one, by mobile, or by the same name among people with no email who came from Relenta.
 
+**P79. The staff page is called Staff, and staff have names.** The list comes first; Add staff takes a name, email and role. Names are kept per business and can be changed by an admin. Roles read Admin, Manager, Coordinator and Read only (stored values unchanged), and a role change is confirmed before it is saved. A client can also be staff with the same email (David, 30 Nov 2026).
+
 ---
 
 ## Inherited from Laurel Oak unchanged

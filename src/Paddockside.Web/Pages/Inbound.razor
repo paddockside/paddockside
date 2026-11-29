@@ -253,7 +253,7 @@
         {
             var result = await Api.DismissInboundAsync(m.Id, spam);
             if (!result.Succeeded) { _error = result.Error; return; }
-            _notice = spam ? "Marked as spam. Tenant admins can still see it under Held." : "Ignored. It stays under Automatic mail and is never placed.";
+            _notice = spam ? "Marked as spam. Admins can still see it under Held." : "Ignored. It stays under Automatic mail and is never placed.";
             _messages!.Remove(m);
             await RefreshCountsAsync();
         }
@@ -276,6 +276,6 @@
         "Waiting" => "Mail that reached a general address, oldest first. Where we can tell where it belongs, you'll see a suggestion and why: confirm it, or choose another place.",
         "Placed" => "Replies threaded under their message, mail to a horse's own address, and mail placed from the queue.",
         "Ignored" => "Out-of-office replies, auto-responders, bounces, and mail staff chose to ignore. Never placed, never answered.",
-        _ => "Spam, as judged by the mail provider or by staff. Only tenant admins see these.",
+        _ => "Spam, as judged by the mail provider or by staff. Only admins see these.",
     };
 }

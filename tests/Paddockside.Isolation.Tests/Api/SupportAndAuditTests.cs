@@ -149,7 +149,7 @@ public sealed class SupportAndAuditTests(IsolationDatabase db, ApiFactoryFixture
         Assert.Contains(log, e => e.Action == "auth.signed-in" && e.ActorKind == "Staff");
         Assert.Contains(log, e => e.Action == "auth.sign-in-failed" && e.Who == email);
         var change = log.Single(e => e.Action == "member.role-changed");
-        Assert.Equal(("Viewer", "Coordinator"), (change.Before, change.After));
+        Assert.Equal(("Read only", "Coordinator"), (change.Before, change.After));
 
         var csv = await admin.GetStringAsync("/api/audit/export.csv");
         Assert.StartsWith("﻿At (UTC),Who,Kind,Action", csv);

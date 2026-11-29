@@ -83,7 +83,7 @@ public static class InboundEndpoints
         var queue = string.Equals(state, "Waiting", StringComparison.OrdinalIgnoreCase);
         var wanted = queue ? InboundState.Pending : Enum.TryParse<InboundState>(state, ignoreCase: true, out var parsed) ? parsed : InboundState.Pending;
         if (wanted == InboundState.Held && !IsAdmin(user))
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Held mail is for tenant admins only.");
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Held mail is for admins only.");
 
         var query = db.InboundMessages.AsNoTracking()
             .Where(m => queue ? m.State == InboundState.Pending || m.State == InboundState.Suggested : m.State == wanted);

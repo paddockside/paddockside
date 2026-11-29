@@ -45,7 +45,7 @@ public static class SupportSessions
         support.MapPost("/{id:guid}/decline", (Guid id, ClaimsPrincipal user, TenantScopedDb tenants, AuditLog audit, TimeProvider clock, CancellationToken ct) =>
             DecideAsync(id, approve: false, user, tenants, audit, clock, ct));
         support.MapPost("/{id:guid}/end", (Guid id, ClaimsPrincipal user, TenantScopedDb tenants, AuditLog audit, TimeProvider clock, CancellationToken ct) =>
-            IsTenantAdmin(user) ? EndAsync(TenantOf(user), id, user.FindFirstValue(ClaimTypes.Email) ?? "A tenant admin", mustBeOperator: null, tenants, audit, clock, ct) : Task.FromResult(AdminsOnly()));
+            IsTenantAdmin(user) ? EndAsync(TenantOf(user), id, user.FindFirstValue(ClaimTypes.Email) ?? "An admin", mustBeOperator: null, tenants, audit, clock, ct) : Task.FromResult(AdminsOnly()));
     }
 
     private static Guid PersonOf(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -58,7 +58,7 @@ public static class SupportSessions
     private static bool IsTenantAdmin(ClaimsPrincipal user) =>
         user.FindFirstValue(SessionClaims.Role) == nameof(MemberRole.TenantAdmin) && !user.HasClaim(c => c.Type == SessionClaims.SupportSession);
 
-    private static IResult AdminsOnly() => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can answer support requests.");
+    private static IResult AdminsOnly() => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can answer support requests.");
 
     private static SupportView View(SupportSession s, string tenantName, DateTimeOffset now) => new(
         s.Id, s.TenantId, tenantName, s.OperatorName, s.Reason, s.StatusAt(now).ToString(),
@@ -217,7 +217,7 @@ public static class SupportSessions
         if (session is null) return Results.NotFound();
         if (session.DecidedAt is not null) return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This request has already been answered.");
 
-        var by = user.FindFirstValue(ClaimTypes.Email) ?? "A tenant admin";
+        var by = user.FindFirstValue(ClaimTypes.Email) ?? "An admin";
         var now = clock.GetUtcNow();
         try
         {

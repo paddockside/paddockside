@@ -102,6 +102,10 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.Property<Guid?>("InvitedByPersonId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<Guid>("PersonId")
                         .HasColumnType("uniqueidentifier");
 
@@ -335,6 +339,10 @@ namespace Paddockside.Infrastructure.Identity.Migrations
 
                     b.Property<Guid>("InvitedByPersonId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("datetimeoffset");

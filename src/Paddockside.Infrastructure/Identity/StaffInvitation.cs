@@ -24,6 +24,9 @@ public sealed class StaffInvitation
 
     public string Email { get; init; } = "";
 
+    /// <summary>Their name as the admin typed it; it becomes the membership's name when they accept.</summary>
+    public string? Name { get; init; }
+
     public MemberRole Role { get; init; }
 
     public Guid InvitedByPersonId { get; init; }

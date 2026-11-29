@@ -42,7 +42,7 @@ public static class AuditEndpoints
     /// <summary>A page of entries, newest first; "older" is the cursor for the next page.</summary>
     private static async Task<IResult> List(string? q, string? action, DateTimeOffset? before, ClaimsPrincipal user, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (!IsTenantAdmin(user)) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can read the audit log.");
+        if (!IsTenantAdmin(user)) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can read the audit log.");
         var entries = Filter(db, q, action);
         if (before is { } cursor) entries = entries.Where(e => e.At < cursor);
         var page = await entries.OrderByDescending(e => e.At).Take(PageSize + 1).ToListAsync(cancellationToken);
@@ -57,7 +57,7 @@ public static class AuditEndpoints
     /// <summary>Everything matching, as CSV (times in UTC), for the tenant's own records or an auditor.</summary>
     private static async Task<IResult> Export(string? q, string? action, ClaimsPrincipal user, PaddocksideDbContext db, CancellationToken cancellationToken)
     {
-        if (!IsTenantAdmin(user)) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can export the audit log.");
+        if (!IsTenantAdmin(user)) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can export the audit log.");
         var entries = await Filter(db, q, action).OrderByDescending(e => e.At).Take(50_000).ToListAsync(cancellationToken);
 
         string[] header = ["At (UTC)", "Who", "Kind", "Action", "Summary", "Before", "After", "IP address", "Device"];

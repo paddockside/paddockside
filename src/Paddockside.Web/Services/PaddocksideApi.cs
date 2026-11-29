@@ -357,9 +357,9 @@ public sealed record UpdateOwner(Guid Id, string Name);
 /// <param name="Events">What an update could be about, the likeliest first.</param>
 public sealed record UpdateChoices(string Horse, bool Managed, List<UpdateChoice> Events, List<UpdateOwner> Owners);
 
-public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou, List<PhoneView>? Phones = null);
+public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou, List<PhoneView>? Phones = null, string? Name = null);
 
-public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires);
+public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires, string? Name = null);
 
 public sealed record RoleOption(string Role, string Label, string Description);
 
@@ -801,7 +801,9 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<MembersPage>> MembersAsync() => GetAsync<MembersPage>("api/members");
 
-    public Task<ApiResult<Invited>> InviteAsync(string email, string role) => PostAsync<Invited>("api/members/invitations", new { email, role });
+    public Task<ApiResult<Invited>> InviteAsync(string name, string email, string role) => PostAsync<Invited>("api/members/invitations", new { name, email, role });
+
+    public Task<ApiResult<object>> RenameMemberAsync(Guid membershipId, string name) => PostAsync<object>($"api/members/{membershipId}/name", new { name });
 
     public Task<ApiResult<object>> RevokeInvitationAsync(Guid id) => PostAsync<object>($"api/members/invitations/{id}/revoke", new { });
 

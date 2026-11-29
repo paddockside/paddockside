@@ -28,7 +28,7 @@ public sealed class StaffInvitations(
 
     /// <summary>Invites <paramref name="address"/> to a tenant's staff, or as an operator when <paramref name="tenantId"/> is null.</summary>
     public async Task<InvitationSent> SendAsync(Guid? tenantId, string tenantName, string address, MemberRole role,
-        Guid inviterId, string inviterName, CancellationToken cancellationToken)
+        Guid inviterId, string inviterName, CancellationToken cancellationToken, string? name = null)
     {
         if (options.Value.PortalBaseUrl is not { Length: > 0 } baseUrl)
             throw new InvalidOperationException("Invitations need the portal address configured (Email:PortalBaseUrl).");
@@ -47,6 +47,7 @@ public sealed class StaffInvitations(
             TenantName = tenantName,
             ForOperator = forOperator,
             Email = address,
+            Name = name,
             Role = role,
             InvitedByPersonId = inviterId,
             InvitedByName = inviterName,

@@ -18,9 +18,9 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
 {
     private ApiFactory Api => api.For(db);
 
-    private sealed record Member(Guid Id, string Email, string Role, string Status, bool IsYou);
+    private sealed record Member(Guid Id, string Email, string Role, string Status, bool IsYou, string? Name = null);
 
-    private sealed record Invitation(Guid Id, string Email, string Role);
+    private sealed record Invitation(Guid Id, string Email, string Role, string? Name = null);
 
     private sealed record MembersPage(List<Member> Members, List<Invitation> Invitations);
 
@@ -41,7 +41,7 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
         var (tenantId, admin) = await NewTenantWithAdminAsync();
         var address = $"new-{Guid.NewGuid():N}@laurel-oak.test";
 
-        var invited = await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator" });
+        var invited = await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator", name = "Sam Example" });
         Assert.Equal(HttpStatusCode.Created, invited.StatusCode);
         var token = TokenSentTo(address);
         var invitation = Api.Emails.Sent.Last(e => e.Email.ToAddress == address).Email;
@@ -75,7 +75,7 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
         using var coordinator = await Api.SignedInAsync(tenantId, MemberRole.Coordinator);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.GetAsync("/api/members")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.PostApiAsync("/api/members/invitations", new { email = "x@y.test", role = "TenantAdmin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.PostApiAsync("/api/members/invitations", new { email = "x@y.test", role = "TenantAdmin", name = "X Example" })).StatusCode);
 
         // Tenant A's admin sees only tenant A's members, and cannot touch this tenant's.
         using var otherAdmin = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
@@ -92,9 +92,9 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
         var (_, admin) = await NewTenantWithAdminAsync();
         var address = $"twice-{Guid.NewGuid():N}@laurel-oak.test";
 
-        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Viewer" });
+        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Viewer", name = "Sam Example" });
         var first = TokenSentTo(address);
-        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Manager" }); // replaces the first
+        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Manager", name = "Sam Example" }); // replaces the first
         var second = TokenSentTo(address);
 
         using var browser = Api.Browser();
@@ -111,7 +111,7 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
     {
         var (_, admin) = await NewTenantWithAdminAsync();
         var address = $"weak-{Guid.NewGuid():N}@laurel-oak.test";
-        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Viewer" });
+        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Viewer", name = "Sam Example" });
 
         using var browser = Api.Browser();
         var refused = await browser.PostApiAsync("/api/join/accept", new { token = TokenSentTo(address), password = ApiFactory.BreachedPassword });
@@ -124,7 +124,7 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
         var (tenantId, admin) = await NewTenantWithAdminAsync();
         var (address, password) = await Api.CreatePersonAsync(db.A.TenantId, MemberRole.Viewer); // staff elsewhere already
 
-        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator" });
+        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator", name = "Sam Example" });
         var token = TokenSentTo(address);
         using var browser = Api.Browser();
         Assert.Equal("existing-password", (await (await browser.PostApiAsync("/api/join/inspect", new { token })).Content.ReadFromJsonAsync<JoinDetails>())!.Needs);
@@ -172,6 +172,55 @@ public sealed partial class MemberTests(IsolationDatabase db, ApiFactoryFixture 
         var allowed = await browser.PostApiAsync("/api/auth/password", new { email = coordinator.Email, password = Passwords[coordinator.Email] });
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
+
+    [Fact]
+    public async Task Staff_have_the_name_given_when_invited_and_an_admin_can_change_it()
+    {
+        var (tenantId, admin) = await NewTenantWithAdminAsync();
+        var address = $"named-{Guid.NewGuid():N}@laurel-oak.test";
+
+        // A name is needed, and not an endless one.
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator", name = "  " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator", name = new string('a', 101) })).StatusCode);
+
+        await admin.PostApiAsync("/api/members/invitations", new { email = address, role = "Coordinator", name = "  Sam Example " });
+        var page = await admin.GetFromJsonAsync<MembersPage>("/api/members");
+        Assert.Equal("Sam Example", page!.Invitations.Single(i => i.Email == address).Name);
+
+        using var browser = Api.Browser();
+        (await browser.PostApiAsync("/api/join/accept", new { token = TokenSentTo(address), password = "a long new staff password" })).EnsureSuccessStatusCode();
+        page = await admin.GetFromJsonAsync<MembersPage>("/api/members");
+        var sam = page!.Members.Single(m => m.Email == address);
+        Assert.Equal("Sam Example", sam.Name);
+
+        // Renamed; someone already on staff without a name can be given one.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostApiAsync($"/api/members/{sam.Id}/name", new { name = "Samantha Example" })).StatusCode);
+        var unnamed = page.Members.Single(m => m.Email != address && !m.IsYou);
+        Assert.Null(unnamed.Name);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostApiAsync($"/api/members/{unnamed.Id}/name", new { name = "Casey Example" })).StatusCode);
+        page = await admin.GetFromJsonAsync<MembersPage>("/api/members");
+        Assert.Equal(("Samantha Example", "Casey Example"), (page!.Members.Single(m => m.Id == sam.Id).Name, page.Members.Single(m => m.Id == unnamed.Id).Name));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostApiAsync($"/api/members/{sam.Id}/name", new { name = "" })).StatusCode);
+
+        // Only an admin, and only their own business's staff.
+        using var coordinator = await Api.SignedInAsync(tenantId, MemberRole.Coordinator);
+        Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.PostApiAsync($"/api/members/{sam.Id}/name", new { name = "Nope" })).StatusCode);
+        using var otherAdmin = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherAdmin.PostApiAsync($"/api/members/{sam.Id}/name", new { name = "Nope" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Roles_have_plain_names()
+    {
+        var (_, admin) = await NewTenantWithAdminAsync();
+        var roles = (await admin.GetFromJsonAsync<RolesOnly>("/api/members"))!.Roles;
+        Assert.Equal(["Admin", "Manager", "Coordinator", "Read only"], roles.Select(r => r.Label));
+        Assert.Equal(["TenantAdmin", "Manager", "Coordinator", "Viewer"], roles.Select(r => r.Role)); // what is stored doesn't change
+    }
+
+    private sealed record RoleOption(string Role, string Label);
+
+    private sealed record RolesOnly(List<RoleOption> Roles);
 
     // ---- helpers ------------------------------------------------------------------------------------------------
 

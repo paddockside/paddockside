@@ -34,6 +34,7 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasKey(m => m.Id);
             b.Property(m => m.Role).HasConversion<string>().HasMaxLength(32);
             b.Property(m => m.Status).HasConversion<string>().HasMaxLength(32);
+            b.Property(m => m.Name).HasMaxLength(Membership.NameLength);
             b.Ignore(m => m.Class);
             b.HasIndex(m => new { m.PersonId, m.TenantId, m.Role }).IsUnique();
             b.HasIndex(m => m.TenantId);
@@ -68,6 +69,7 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasKey(i => i.Id);
             b.Property(i => i.TenantName).HasMaxLength(200);
             b.Property(i => i.Email).HasMaxLength(320);
+            b.Property(i => i.Name).HasMaxLength(Membership.NameLength);
             b.Property(i => i.Role).HasConversion<string>().HasMaxLength(32);
             b.Property(i => i.InvitedByName).HasMaxLength(320);
             b.Property(i => i.TokenHash).HasMaxLength(64).IsUnicode(false);

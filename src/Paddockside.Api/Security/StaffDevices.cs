@@ -99,7 +99,7 @@ public static class StaffDevices
     private static async Task<IResult> SignOutMembers(Guid id, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (user.FindFirstValue(SessionClaims.Role) != nameof(MemberRole.TenantAdmin))
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only a tenant admin can sign out someone else's phone.");
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can sign out someone else's phone.");
         var tenantId = Guid.Parse(user.FindFirstValue(SessionClaims.Tenant)!);
         var device = await identity.StaffDevices.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (device is null || !await identity.Memberships.AnyAsync(m => m.PersonId == device.PersonId && m.TenantId == tenantId

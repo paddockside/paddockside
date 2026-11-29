@@ -73,7 +73,7 @@ public static class OperatorEndpoints
         if (name.Length is < 2 or > 200) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
         var address = request.AdminEmail?.Trim() ?? "";
         if (!address.Contains('@') || address.Length > 320)
-            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the email address of their first tenant admin.");
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the email address of their first admin.");
 
         var tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug);
         if (tenant.Slug.Length == 0)
@@ -89,7 +89,7 @@ public static class OperatorEndpoints
 
         var inviter = await users.FindByIdAsync(PersonOf(user).ToString());
         var sent = await invitations.SendAsync(tenant.Id, tenant.Name, address, MemberRole.TenantAdmin, inviter!.Id, "Paddockside", cancellationToken);
-        await audit.RecordAsync(tenant.Id, "tenant.created", $"Paddockside set up {tenant.Name} and invited {address} as its tenant admin", "Tenant", tenant.Id,
+        await audit.RecordAsync(tenant.Id, "tenant.created", $"Paddockside set up {tenant.Name} and invited {address} as its admin", "Tenant", tenant.Id,
             actor: (inviter.Id, $"Paddockside: {inviter.Email}"), kind: AuditActorKind.Operator, cancellationToken: cancellationToken);
         return Results.Created($"/api/ops/tenants/{tenant.Id}", new TenantCreated(tenant.Id, tenant.Slug, sent.Sent, sent.Problem));
     }

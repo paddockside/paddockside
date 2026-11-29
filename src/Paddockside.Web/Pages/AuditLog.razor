@@ -12,7 +12,7 @@
 
 <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
     <h1>Audit log</h1>
-    <p class="text-text-muted">Every sign-in, every change to members and roles, and everything Paddockside support looks at. Entries can't be changed or deleted.</p>
+    <p class="text-text-muted">Every sign-in, every change to staff and roles, and everything Paddockside support looks at. Entries can't be changed or deleted.</p>
 
     <form class="flex flex-wrap items-end gap-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
         <div class="grid gap-2">
@@ -24,7 +24,7 @@
             <select id="audit-action" class="min-h-control rounded-control border border-border-strong bg-surface-raised px-3" @bind="Action">
                 <option value="">Everything</option>
                 <option value="auth">Sign-ins</option>
-                <option value="member">Members and roles</option>
+                <option value="member">Staff and roles</option>
                 <option value="support">Paddockside support</option>
             </select>
         </div>
