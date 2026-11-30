@@ -39,7 +39,8 @@ public sealed record SocialSummary(Guid Id, string Title, string Kind, string Ki
 public sealed record SocialAttendeeLine(Guid PartyId, string Name, string? Email, string Status, string StatusLabel, int Places, string? Note, string? AnsweredBy,
     string Updated, bool Unsent = false, string? CantEmail = null, string? Delivery = null);
 
-public sealed record SocialInvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients);
+/// <param name="ToGuests">A message to people already invited (Who: "Coming · Maybe"), not an invitation.</param>
+public sealed record SocialInvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients, bool ToGuests = false, string? Who = null);
 
 public sealed record SocialDetail(SocialSummary Event, string? Time, string? EndDate, string? Notes, List<SocialAttendeeLine> Attendees,
     List<SocialInvitationLine> Invitations, int Maybe, int NotComing, List<MailoutConversation>? Conversations = null);
@@ -670,6 +671,17 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<MailoutCreated>> SendInvitationAsync(Guid id, string subject, string body, IEnumerable<Guid> clientIds, string? signature, IEnumerable<Guid> attachmentIds) =>
         PostAsync<MailoutCreated>($"api/social/{id}/invite",
             new { subject, body, listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds, horseId = (Guid?)null, signature, attachmentIds });
+
+    /// <summary>Who a message to the guests with these answers goes to, and who it can't reach. Sends nothing.</summary>
+    public Task<ApiResult<SocialInvitationDraft>> GuestMessageDraftAsync(Guid id, IEnumerable<string> statuses) =>
+        GetAsync<SocialInvitationDraft>($"api/social/{id}/message?statuses={Uri.EscapeDataString(string.Join(',', statuses))}");
+
+    public Task<ApiResult<SocialInvitationSample>> GuestMessageSampleAsync(Guid id, string? subject, string? body, string? signature, IEnumerable<string> statuses) =>
+        PostAsync<SocialInvitationSample>($"api/social/{id}/message/sample", new { subject, body, signature, statuses });
+
+    /// <summary>A message to everyone invited whose answer is one of these, worked out again when it's sent.</summary>
+    public Task<ApiResult<MailoutCreated>> SendGuestMessageAsync(Guid id, string subject, string body, string? signature, IEnumerable<string> statuses, IEnumerable<Guid> attachmentIds) =>
+        PostAsync<MailoutCreated>($"api/social/{id}/message", new { subject, body, signature, statuses, attachmentIds });
 
     public Task<ApiResult<List<CalendarEntry>>> CalendarAsync(DateOnly from, DateOnly to) =>
         GetAsync<List<CalendarEntry>>($"api/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");

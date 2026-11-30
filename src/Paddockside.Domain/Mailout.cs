@@ -51,8 +51,20 @@ public sealed class Mailout
     /// <summary>The horse it's about, if any (a share offer); it shows there too.</summary>
     public Guid? HorseId { get; }
 
-    /// <summary>The social event this is the invitation to: each recipient's email carries their reply buttons.</summary>
+    /// <summary>
+    /// The social event this is the invitation to, or a message to its guests about (<see cref="IsToGuests"/>). Either way
+    /// it shows the event, and replies land on it.
+    /// </summary>
     public Guid? SocialEventId { get; private set; }
+
+    /// <summary>How a message to an event's guests says who it was for: "Guests: Coming · Maybe".</summary>
+    public const string GuestsPrefix = "Guests: ";
+
+    /// <summary>
+    /// A message to people already invited to the event, chosen by their answer (David, 1 Dec 2026), not an invitation:
+    /// it invites nobody, and only those still to decide get the reply buttons.
+    /// </summary>
+    public bool IsToGuests => SocialEventId is not null && Audience.StartsWith(GuestsPrefix, StringComparison.Ordinal);
 
     public void Invites(SocialEvent socialEvent)
     {

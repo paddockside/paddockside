@@ -232,7 +232,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var html = new StringBuilder();
         html.Append(Paragraph($"Hi {recipient.FirstName},"));
         foreach (var paragraph in Paragraphs(mailout.Body)) html.Append(Paragraph(paragraph));
-        if (rsvp is not null)
+        if (rsvp is { Buttons: true })
         {
             var palette = EmailPalette.For(tenant.BrandColour);
             html.Append(Button(rsvp.ComingLink, "I'll come", palette, last: false))
@@ -246,8 +246,9 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var text = new StringBuilder().AppendLine(mailout.Subject).AppendLine().AppendLine($"Hi {recipient.FirstName},").AppendLine();
         foreach (var paragraph in Paragraphs(mailout.Body)) text.AppendLine(paragraph).AppendLine();
         if (rsvp is not null)
-            text.AppendLine($"{rsvp.What}").AppendLine(rsvp.When).AppendLine(rsvp.Where ?? "").AppendLine()
-                .AppendLine($"I'll come: {rsvp.ComingLink}").AppendLine($"Maybe: {rsvp.MaybeLink}").AppendLine($"Can't make it: {rsvp.NotComingLink}").AppendLine();
+            text.AppendLine($"{rsvp.What}").AppendLine(rsvp.When).AppendLine(rsvp.Where ?? "").AppendLine();
+        if (rsvp is { Buttons: true })
+            text.AppendLine($"I'll come: {rsvp.ComingLink}").AppendLine($"Maybe: {rsvp.MaybeLink}").AppendLine($"Can't make it: {rsvp.NotComingLink}").AppendLine();
         foreach (var paragraph in Paragraphs(mailout.Signature ?? "")) text.AppendLine(paragraph).AppendLine();
 
         var sub = rsvp is null ? null : rsvp.Where is { } where ? $"{rsvp.When}\n{where}" : rsvp.When;

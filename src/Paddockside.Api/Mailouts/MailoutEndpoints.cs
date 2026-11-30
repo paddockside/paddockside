@@ -110,7 +110,7 @@ public static class MailoutEndpoints
     /// so a second round to another group never invites someone twice, and everyone it goes to joins the list as invited.
     /// </summary>
     internal static async Task<IResult> SendAsync(MailoutRequest request, ClaimsPrincipal user, PaddocksideDbContext db, IEmailSender email, AuditLog audit,
-        TimeProvider clock, EmailDispatchSignal emailSignal, SocialEvent? social, CancellationToken cancellationToken)
+        TimeProvider clock, EmailDispatchSignal emailSignal, SocialEvent? social, CancellationToken cancellationToken, string? toGuests = null)
     {
         if (!CanSend.Contains(user.FindFirstValue(SessionClaims.Role)))
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can read mailouts but not send them.");
@@ -121,7 +121,7 @@ public static class MailoutEndpoints
         var audience = new AudienceRequest(request.ListIds, request.Statuses, request.ClientIds);
         var chosen = await ChooseAsync(db, audience, cancellationToken);
         if (chosen.Count == 0) return Problem("Choose who it goes to: a list, a kind of client, or people.");
-        if (social is not null)
+        if (social is not null && toGuests is null)
         {
             var already = await AlreadyInvitedAsync(db, social.Id, cancellationToken);
             chosen = chosen.Where(p => !already.Contains(p.Id)).ToList();
@@ -143,7 +143,7 @@ public static class MailoutEndpoints
         Mailout mailout;
         try
         {
-            mailout = new Mailout(tenant.Id, request.Subject ?? "", request.Body ?? "", await DescribeAsync(db, audience, cancellationToken),
+            mailout = new Mailout(tenant.Id, request.Subject ?? "", request.Body ?? "", toGuests is null ? await DescribeAsync(db, audience, cancellationToken) : Mailout.GuestsPrefix + toGuests,
                 user.FindFirstValue(ClaimTypes.Email) ?? "Staff", now, request.HorseId, request.Signature);
             if (social is not null) mailout.Invites(social);
             foreach (var a in attachments) a.AttachTo(mailout);
@@ -156,7 +156,7 @@ public static class MailoutEndpoints
         db.Mailouts.Add(mailout);
         var recipients = chosen.Select(p => new MailoutRecipient(mailout, p, RoutingToken.New(), now)).ToList();
         db.MailoutRecipients.AddRange(recipients);
-        if (social is not null)
+        if (social is not null && toGuests is null)
         {
             var sentTo = recipients.Where(r => r.Status == MailoutRecipientStatus.Queued).Select(r => r.PartyId).ToHashSet();
             // Someone put on the list by hand keeps their line; everyone else gets one.
@@ -170,7 +170,7 @@ public static class MailoutEndpoints
 
         var sending = recipients.Count(r => r.Status == MailoutRecipientStatus.Queued);
         var with = attachments.Count == 0 ? "" : $" with {string.Join(", ", attachments.Select(a => a.FileName))}";
-        var what = social is null ? "" : $" inviting them to {social.Title}";
+        var what = social is null ? "" : toGuests is null ? $" inviting them to {social.Title}" : $" about {social.Title}";
         await audit.RecordAsync(tenant.Id, "mailout.sent", $"Sent \"{mailout.Subject}\" to {sending} ({mailout.Audience}){with}{what}", "Mailout", mailout.Id,
             cancellationToken: cancellationToken);
         return Results.Created($"/api/mailouts/{mailout.Id}", new Created(mailout.Id, sending));

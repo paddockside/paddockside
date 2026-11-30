@@ -202,6 +202,8 @@ public sealed class EmailDispatcher(
         var attachments = await AttachmentsAsync(db, mailoutIds, cancellationToken);
         var socialIds = mailouts.Values.Where(m => m.SocialEventId != null).Select(m => m.SocialEventId!.Value).Distinct().ToList();
         var socials = await db.SocialEvents.Where(e => socialIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, cancellationToken);
+        var answers = (await db.SocialAttendees.Where(a => socialIds.Contains(a.SocialEventId) && partyIds.Contains(a.PartyId)).ToListAsync(cancellationToken))
+            .ToDictionary(a => (a.SocialEventId, a.PartyId), a => a.Status);
 
         var accepted = 0;
         foreach (var recipient in queued)
@@ -216,7 +218,11 @@ public sealed class EmailDispatcher(
             var replyTo = $"m-{recipient.Token}@{tenant.Slug}.{options.Value.InboundDomain}";
             var mailout = mailouts[recipient.MailoutId];
             var rsvp = mailout.SocialEventId is { } socialId && socials.TryGetValue(socialId, out var social)
-                ? Invitation(social, options.Value.PortalBaseUrl!, tenant.Slug, recipient.Token)
+                ? Invitation(social, options.Value.PortalBaseUrl!, tenant.Slug, recipient.Token) with
+                {
+                    // A message to guests offers the buttons only to those still to decide.
+                    Buttons = !mailout.IsToGuests || answers.GetValueOrDefault((social.Id, party.Id)) is AttendeeStatus.Invited or AttendeeStatus.Maybe,
+                }
                 : null;
             var rendered = renderer.RenderMailout(tenant, mailout, party, unsubscribe, rsvp);
             var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), contact.Value, party.DisplayName, replyTo,

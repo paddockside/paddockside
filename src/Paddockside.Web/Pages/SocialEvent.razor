@@ -107,13 +107,19 @@
         @if (Invited.Count > 0)
         {
             <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="invited-heading">
-                <h2 id="invited-heading">Invited (@Invited.Count)</h2>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 id="invited-heading">Invited (@Invited.Count)</h2>
+                    @if (CanEdit)
+                    {
+                        <button type="button" class="btn-secondary min-h-[40px] px-4" @onclick="() => _messaging = true">Message the guests…</button>
+                    }
+                </div>
                 @if (_event.Invitations.Count > 0)
                 {
                     <p class="text-small text-text-muted">
                         @foreach (var i in _event.Invitations)
                         {
-                            <a href="mailouts/@i.MailoutId" class="mr-4 inline-block underline underline-offset-4">Sent to @(i.Recipients == 1 ? "1 person" : $"{i.Recipients} people"), @Since(i.Sent)</a>
+                            <a href="mailouts/@i.MailoutId" class="mr-4 inline-block underline underline-offset-4">@(i.ToGuests ? $"“{i.Subject}” to {i.Who}" : "Invitation") sent to @(i.Recipients == 1 ? "1 person" : $"{i.Recipients} people"), @Since(i.Sent)</a>
                         }
                     </p>
                 }
@@ -134,7 +140,7 @@
             <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="messages-heading">
                 <h2 id="messages-heading">Messages (@(_event.Conversations?.Count ?? 0))</h2>
                 <MailoutConversations Conversations="@(_event.Conversations ?? [])" CanAnswer="CanEdit" OnChanged="LoadAsync"
-                                      Empty="Nobody has written back yet. Replies to the invitation's email appear here, and you can answer them." />
+                                      Empty="Nobody has written back yet. Replies to the invitation, or to a message to the guests, appear here, and you can answer them." />
             </section>
         }
 
@@ -168,12 +174,17 @@
     <SocialInvitation EventId="Id" EventTitle="@shown.Event.Title" Draft="draft" @bind-Subject="_subject" @bind-Body="_body" @bind-Signature="_signature" OnClose="SentAsync" />
 }
 
+@if (_messaging && _event is { } about)
+{
+    <SocialMessage EventId="Id" EventTitle="@about.Event.Title" OnClose="MessagedAsync" />
+}
+
 @code {
     [Parameter] public Guid Id { get; set; }
 
     private SocialDetail? _event;
     private string? _error, _saved, _note;
-    private bool _editing, _adding, _busy;
+    private bool _editing, _adding, _busy, _messaging;
     private Guid? _changing;
     private string _status = "Coming";
     private int _places = 1;
@@ -344,6 +355,14 @@
         _draft = null;
         if (sent is not { } count) return;
         (_worded, _saved) = (false, $"Invitation sent to {(count == 1 ? "1 person" : $"{count} people")}. Their answers will show here.");
+        await LoadAsync();
+    }
+
+    private async Task MessagedAsync(int? sent)
+    {
+        _messaging = false;
+        if (sent is not { } count) return;
+        _saved = $"Message sent to {(count == 1 ? "1 person" : $"{count} people")}. Any replies will show under Messages.";
         await LoadAsync();
     }
 

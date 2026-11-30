@@ -296,4 +296,65 @@ public sealed partial class OwnerSignInTests
         Assert.Empty(draft.Going);
         Assert.Equal(["Unsubscribed"], draft.LeftOut.Select(l => l.Why));
     }
+
+    private sealed record SentLine(Guid MailoutId, string Subject, int Recipients, bool ToGuests);
+
+    private sealed record SentPage(List<SentLine> Invitations);
+
+    [Fact]
+    public async Task Guests_can_be_written_to_by_their_answer_after_the_invitation()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var day = DateTime.Today.AddDays(30).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var title = $"Stable Visit {Guid.NewGuid().ToString("N")[..6]}";
+        var id = (await (await staff.PostApiAsync("/api/social", new { title, kind = "StableVisit", date = day, time = "10:00", endDate = (string?)null,
+            venue = "The stables", places = (int?)null, notes = (string?)null })).Content.ReadFromJsonAsync<SocialMade>())!.Id;
+
+        // Nobody invited yet: there's nobody to write to.
+        object Message(string subject, params string[] statuses) =>
+            new { subject, body = "Parking is behind the main barn.", signature = (string?)null, statuses, attachmentIds = Array.Empty<Guid>() };
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/social/{id}/message", Message("Parking", "Coming", "Invited"))).StatusCode);
+
+        await staff.PostApiAsync($"/api/social/{id}/invite", new { subject = title, body = "Come and see the horses.", listIds = Array.Empty<Guid>(),
+            statuses = Array.Empty<string>(), clientIds = new[] { seed.AnnId, seed.BobId }, horseId = (Guid?)null, signature = (string?)null, attachmentIds = Array.Empty<Guid>() });
+        await DispatchAsync();
+        var invitation = Api.Emails.Sent.Last(e => e.Email.ToAddress == seed.AnnEmail && e.Email.Subject == title).Email;
+        using var anyone = Api.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        await anyone.PostAsync(new Uri(Regex.Match(invitation.TextBody, @"I'll come: (\S+)").Groups[1].Value).AbsolutePath,
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["answer"] = "Coming", ["places"] = "2", ["note"] = "" }));
+
+        // Who it would go to, by their answer, before anything is sent.
+        var coming = (await staff.GetFromJsonAsync<InviteDraft>($"/api/social/{id}/message?statuses=Coming"))!;
+        Assert.Equal(["Ann Owner"], coming.Going.Select(g => g.Name));
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/social/{id}/message", Message("Parking"))).StatusCode); // no answers chosen
+
+        // To those coming: Ann alone, about the event, with no buttons to answer again.
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostApiAsync($"/api/social/{id}/message", Message("Parking", "Coming"))).StatusCode);
+        await DispatchAsync();
+        var parking = Api.Emails.Sent.Where(e => e.Email.Subject == "Parking").Select(e => e.Email).ToList();
+        var toAnn = Assert.Single(parking);
+        Assert.Equal(seed.AnnEmail, toAnn.ToAddress);
+        Assert.Contains(title, toAnn.HtmlBody);
+        Assert.Contains("Parking is behind the main barn.", toAnn.TextBody);
+        Assert.DoesNotContain("I'll come:", toAnn.TextBody);
+
+        // To those who haven't answered: Bob, whose copy has the buttons.
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostApiAsync($"/api/social/{id}/message", Message("Last call", "Invited"))).StatusCode);
+        await DispatchAsync();
+        var toBob = Assert.Single(Api.Emails.Sent, e => e.Email.Subject == "Last call").Email;
+        Assert.Equal("Bob Owner", toBob.ToName);
+        Assert.Contains("I'll come:", toBob.TextBody);
+
+        // The page tells messages from invitations; the next invitation keeps the invitation's words; nobody is re-invited.
+        var sent = (await staff.GetFromJsonAsync<SentPage>($"/api/social/{id}"))!.Invitations;
+        Assert.Equal([false, true, true], sent.Select(s => s.ToGuests));
+        Assert.Equal("Come and see the horses.", (await staff.GetFromJsonAsync<InviteDraft>($"/api/social/{id}/invitation"))!.Body);
+        var lines = (await staff.GetFromJsonAsync<SocialPage>($"/api/social/{id}"))!.Attendees;
+        Assert.Equal(("Coming", "Invited"), (lines.Single(a => a.PartyId == seed.AnnId).Status, lines.Single(a => a.PartyId == seed.BobId).Status));
+
+        // A viewer can't send one.
+        using var viewer = await Api.SignedInAsync(seed.TenantId, MemberRole.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostApiAsync($"/api/social/{id}/message", Message("Nope", "Coming"))).StatusCode);
+    }
 }

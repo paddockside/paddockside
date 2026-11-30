@@ -40,7 +40,8 @@ public static class SocialEndpoints
     public sealed record AttendeeLine(Guid PartyId, string Name, string? Email, string Status, string StatusLabel, int Places, string? Note, string? AnsweredBy,
         string Updated, bool Unsent = false, string? CantEmail = null, string? Delivery = null);
 
-    public sealed record InvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients);
+    /// <param name="ToGuests">A message to people already invited, not an invitation.</param>
+    public sealed record InvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients, bool ToGuests = false, string? Who = null);
 
     public sealed record SocialDetail(SocialSummary Event, string? Time, string? EndDate, string? Notes, IReadOnlyList<AttendeeLine> Attendees,
         IReadOnlyList<InvitationLine> Invitations, int Maybe, int NotComing, IReadOnlyList<MailoutConversations.Conversation>? Conversations = null);
@@ -59,6 +60,13 @@ public static class SocialEndpoints
     public sealed record InvitationDraft(string Subject, string Body, string Signature, IReadOnlyList<Guest> Going, IReadOnlyList<LeftOut> LeftOut, string? Problem);
 
     public sealed record WordingRequest(string? Subject, string? Body, string? Signature);
+
+    /// <param name="Statuses">Whose answer it goes to: Coming, Maybe, Waiting, Invited (no answer yet), NotComing.</param>
+    public sealed record GuestMessageRequest(string? Subject, string? Body, string? Signature, IReadOnlyList<string>? Statuses, IReadOnlyList<Guid>? AttachmentIds = null);
+
+    /// <summary>The answers a message can go to, in the order they're offered, with how they read.</summary>
+    internal static readonly (AttendeeStatus Status, string Label)[] GuestGroups =
+        [(AttendeeStatus.Coming, "Coming"), (AttendeeStatus.Maybe, "Maybe"), (AttendeeStatus.Waiting, "Waiting list"), (AttendeeStatus.Invited, "No answer yet"), (AttendeeStatus.NotComing, "Not coming")];
 
     public sealed record InvitationSample(string Html);
 
@@ -93,6 +101,9 @@ public static class SocialEndpoints
         social.MapGet("/{id:guid}/invitation", Draft);
         social.MapPost("/{id:guid}/invitation/sample", Sample);
         social.MapPost("/{id:guid}/invite", Invite);
+        social.MapGet("/{id:guid}/message", MessageDraft);
+        social.MapPost("/{id:guid}/message/sample", MessageSample);
+        social.MapPost("/{id:guid}/message", Message);
 
         // The invitation's buttons: no sign-in (the recipient's token is the key); a page that asks, then a POST that records.
         app.MapGet("/s/{slug}/{token}", ReplyPage);
@@ -136,7 +147,8 @@ public static class SocialEndpoints
                     a.Status.ToString(), a.NotInvitedYet ? "Not invited yet" : SocialAttendee.Label(a.Status), a.Places, a.Note, a.AnsweredBy, Words.Recently(a.UpdatedAt, now),
                     a.NotInvitedYet, a.NotInvitedYet && parties.TryGetValue(a.PartyId, out var p) ? Excluded(p) : null, Delivery(a)))
                 .ToList(),
-            mailouts.Select(m => new InvitationLine(m.Id, m.Subject, Words.DayAndTime(m.CreatedAt, now), counts.GetValueOrDefault(m.Id))).ToList(),
+            mailouts.Select(m => new InvitationLine(m.Id, m.Subject, Words.DayAndTime(m.CreatedAt, now), counts.GetValueOrDefault(m.Id), m.IsToGuests,
+                m.IsToGuests ? m.Audience[Mailout.GuestsPrefix.Length..] : null)).ToList(),
             attendees.Count(a => a.Status == AttendeeStatus.Maybe), attendees.Count(a => a.Status == AttendeeStatus.NotComing),
             await MailoutConversations.ForAsync(db, mailoutIds, now, cancellationToken)));
     }
@@ -268,7 +280,7 @@ public static class SocialEndpoints
         var waiting = await db.SocialAttendees.AsNoTracking().Where(a => a.SocialEventId == id && a.MailoutId == null && a.Status == AttendeeStatus.Invited)
             .Select(a => a.PartyId).ToListAsync(cancellationToken);
         var parties = (await db.Parties.AsNoTracking().Where(p => waiting.Contains(p.Id)).ToListAsync(cancellationToken)).OrderBy(p => p.DisplayName).ToList();
-        var last = await db.Mailouts.AsNoTracking().Where(m => m.SocialEventId == id).OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        var last = await db.Mailouts.AsNoTracking().Where(m => m.SocialEventId == id && !m.Audience.StartsWith(Mailout.GuestsPrefix)).OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
         var mine = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var person)
             ? await db.StaffSignatures.AsNoTracking().SingleOrDefaultAsync(s => s.PersonId == person, cancellationToken)
@@ -316,6 +328,88 @@ public static class SocialEndpoints
         if (e is null) return Results.NotFound();
         if (e.Status != SocialStatus.Open) return Problem("This event isn't open: reopen it to send invitations.");
         return await SendAsync(request, user, db, email, audit, clock, emailSignal, e, cancellationToken);
+    }
+
+    // ---- writing to the guests (David, 1 Dec 2026) -----------------------------------------------------------------
+
+    /// <summary>The answers asked for, or null when none of them is one.</summary>
+    private static List<AttendeeStatus>? Groups(IEnumerable<string>? statuses)
+    {
+        var chosen = GuestGroups.Where(g => (statuses ?? []).Contains(g.Status.ToString())).Select(g => g.Status).ToList();
+        return chosen.Count == 0 ? null : chosen;
+    }
+
+    /// <summary>Everyone already invited (or who answered) whose answer is one of these, by name.</summary>
+    private static async Task<List<Party>> GuestsAsync(PaddocksideDbContext db, Guid id, List<AttendeeStatus> groups, CancellationToken cancellationToken)
+    {
+        var ids = await db.SocialAttendees.AsNoTracking()
+            .Where(a => a.SocialEventId == id && groups.Contains(a.Status) && (a.MailoutId != null || a.Status != AttendeeStatus.Invited))
+            .Select(a => a.PartyId).ToListAsync(cancellationToken);
+        return (await db.Parties.AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken)).OrderBy(p => p.DisplayName).ToList();
+    }
+
+    private static string Who(List<AttendeeStatus> groups) => string.Join(" · ", GuestGroups.Where(g => groups.Contains(g.Status)).Select(g => g.Label));
+
+    /// <summary>Who a message to these answers goes to and who it can't reach, with a subject to start from. Sends nothing.</summary>
+    private static async Task<IResult> MessageDraft(Guid id, string? statuses, ClaimsPrincipal user, PaddocksideDbContext db, IEmailSender email, CancellationToken cancellationToken)
+    {
+        if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
+        var e = await db.SocialEvents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+        var groups = Groups(statuses?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) ?? [];
+        var parties = groups.Count == 0 ? [] : await GuestsAsync(db, id, groups, cancellationToken);
+        var last = await db.Mailouts.AsNoTracking().Where(m => m.SocialEventId == id).OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        var mine = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var person)
+            ? await db.StaffSignatures.AsNoTracking().SingleOrDefaultAsync(s => s.PersonId == person, cancellationToken)
+            : null;
+        var signature = last?.Signature ?? (mine is { Text.Length: > 0 } ? mine.Text : $"Kind regards,\n{(mine?.Name is { } name ? $"{name}\n" : "")}{tenant.Name}");
+        return Results.Ok(new InvitationDraft($"{e.Title}: ", "", signature,
+            parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, p.PrimaryEmail!.Value)).ToList(),
+            parties.Where(p => Excluded(p) is not null).Select(p => new LeftOut(p.DisplayName, Excluded(p)!)).ToList(),
+            !email.CanBroadcast ? "Messages can't be sent yet: Postmark's broadcast stream needs setting up first." : null));
+    }
+
+    /// <summary>The message as the first guest it goes to would get it, buttons and all if they're still to decide. Nothing is saved or sent.</summary>
+    private static async Task<IResult> MessageSample(Guid id, GuestMessageRequest request, ClaimsPrincipal user, PaddocksideDbContext db, OwnerEmailRenderer renderer,
+        IOptions<EmailOptions> options, HttpRequest http, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
+        var e = await db.SocialEvents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+        var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        var first = Groups(request.Statuses) is { } groups ? (await GuestsAsync(db, id, groups, cancellationToken)).FirstOrDefault(p => Excluded(p) is null) : null;
+        var status = first is null ? (AttendeeStatus?)null
+            : await db.SocialAttendees.AsNoTracking().Where(a => a.SocialEventId == id && a.PartyId == first.Id).Select(a => (AttendeeStatus?)a.Status).SingleOrDefaultAsync(cancellationToken);
+        var link = $"{Account.Branding.BaseUrl(options.Value, http)}/email-preview";
+        string Or(string? text, string instead) => string.IsNullOrWhiteSpace(text) ? instead : text;
+        try
+        {
+            var mailout = new Mailout(tenant.Id, Or(request.Subject, e.Title), Or(request.Body, "(No message yet.)"), Mailout.GuestsPrefix, "", clock.GetUtcNow(), null, request.Signature);
+            return Results.Ok(new InvitationSample(renderer.RenderMailout(tenant, mailout, first ?? new Party(tenant.Id, "Guest"), link,
+                new RsvpBlock(e.Title, When(e), e.Venue, link, link, link, status is AttendeeStatus.Invited or AttendeeStatus.Maybe)).Html));
+        }
+        catch (DomainException ex)
+        {
+            return Problem(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// A message to the guests by their answer (parking, a change of time, a last call to those who said maybe): it goes
+    /// like the invitation, from the business with its look, shows the event, and replies land here. It invites nobody new.
+    /// </summary>
+    private static async Task<IResult> Message(Guid id, GuestMessageRequest request, ClaimsPrincipal user, PaddocksideDbContext db, IEmailSender email, AuditLog audit,
+        TimeProvider clock, EmailDispatchSignal emailSignal, CancellationToken cancellationToken)
+    {
+        if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
+        var e = await db.SocialEvents.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+        if (Groups(request.Statuses) is not { } groups) return Problem("Choose whose answers it goes to.");
+        var guests = await GuestsAsync(db, id, groups, cancellationToken);
+        if (guests.Count == 0) return Problem("Nobody invited has that answer.");
+        var mailout = new MailoutRequest(request.Subject ?? "", request.Body ?? "", null, null, guests.Select(p => p.Id).ToList(), null, request.Signature, request.AttachmentIds);
+        return await SendAsync(mailout, user, db, email, audit, clock, emailSignal, e, cancellationToken, Who(groups));
     }
 
     private sealed record Found(PaddocksideDbContext Db, Tenant Tenant, SocialEvent Event, SocialAttendee Attendee, Party Party);

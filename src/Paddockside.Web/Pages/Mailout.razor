@@ -31,7 +31,7 @@
             }
             @if (m.SocialEventId is { } socialId)
             {
-                <p class="text-small">Invitation to <a href="social/@socialId" class="underline underline-offset-4">@m.SocialEvent</a></p>
+                <p class="text-small">@(m.Audience.StartsWith("Guests: ") ? "To the guests of" : "Invitation to") <a href="social/@socialId" class="underline underline-offset-4">@m.SocialEvent</a></p>
             }
             <p class="font-strong">@m.Summary</p>
         </header>

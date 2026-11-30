@@ -174,6 +174,8 @@ Also decided:
 
 **P79. The staff page is called Staff, and staff have names.** The list comes first; Add staff takes a name, email and role. Names are kept per business and can be changed by an admin. Roles read Admin, Manager, Coordinator and Read only (stored values unchanged), and a role change is confirmed before it is saved. A client can also be staff with the same email (David, 30 Nov 2026).
 
+**P80. Staff can write to a social event's guests by their answer: coming, maybe, waiting list, no answer yet, not coming.** It goes like the invitation (from the business, with the event shown, replies landing on the event) and invites nobody new. Only guests still to decide (no answer yet, or maybe) get the reply buttons. Whether a guest has a share makes no difference (David, 1 Dec 2026).
+
 ---
 
 ## Inherited from Laurel Oak unchanged
