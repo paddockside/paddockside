@@ -114,6 +114,7 @@ public static class RelentaImportEndpoints
         var horses = await db.Horses.Include(h => h.ManagementPeriods).Include(h => h.Interests).AsSplitQuery()
             .Where(h => horseIds.Contains(h.Id)).ToDictionaryAsync(h => h.Id, finish);
         var lists = (await db.ClientLists.ToListAsync(finish)).ToDictionary(l => RelentaCsv.Normalise(l.Name));
+        var before = lists.Values.ToDictionary(l => l.Id, l => l.Snapshot()); // so an import onto a list can be undone
 
         var (added, updated, unsubscribed, listsMade, onLists, linked) = (0, 0, 0, 0, 0, 0);
         var syndicates = new Dictionary<Guid, HoldingEntity>();
@@ -186,6 +187,8 @@ public static class RelentaImportEndpoints
             db.ChangeTracker.AutoDetectChangesEnabled = true;
         }
 
+        foreach (var list in lists.Values.Where(l => before.ContainsKey(l.Id)))
+            await Clients.ListHistory.KeepAsync(db, list, before[list.Id], $"Relenta import added {list.Members.Count - before[list.Id].Count}", now, finish);
         db.ChangeTracker.DetectChanges();
         await db.SaveChangesAsync(finish);
         await audit.RecordAsync(tenant.Id, "clients.imported",

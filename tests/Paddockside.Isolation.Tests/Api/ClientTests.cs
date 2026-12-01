@@ -128,4 +128,78 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/clients/{rob}/invitation", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync($"/api/clients/{db.A.PartyId}")).StatusCode);
     }
+
+    private sealed record ListLine(Guid Id, string Name, int Count, string? LastChange);
+
+    private sealed record MergePreview(int Adds, int Already);
+
+    private sealed record DeletedList(Guid VersionId, string Name, int Count);
+
+    [Fact]
+    public async Task Lists_can_be_duplicated_merged_and_put_back()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        async Task<Guid> MakeAsync(string name, params Guid[] people)
+        {
+            var id = (await (await staff.PostApiAsync("/api/client-lists", new { name })).Content.ReadFromJsonAsync<ListCreated>())!.Id;
+            if (people.Length > 0) await staff.PostApiAsync($"/api/client-lists/{id}/add", new { clientIds = people });
+            return id;
+        }
+
+        async Task<ListLine?> LineAsync(Guid id) => (await staff.GetFromJsonAsync<List<ListLine>>("/api/client-lists"))!.SingleOrDefault(l => l.Id == id);
+        var a = await MakeAsync("Easter sale", seed.AnnId, seed.BobId);
+        var b = await MakeAsync("Open day", seed.BobId);
+
+        // Adding Easter sale to Open day: Ann is new, Bob is there already; Easter sale stays as it was.
+        Assert.Equal(new MergePreview(1, 1), await staff.GetFromJsonAsync<MergePreview>($"/api/client-lists/{b}/merge?from={a}"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/client-lists/{b}/merge", new { fromId = b })).StatusCode);
+        Assert.Equal(1, (await (await staff.PostApiAsync($"/api/client-lists/{b}/merge", new { fromId = a })).Content.ReadFromJsonAsync<ListChanged>())!.Count);
+        Assert.Equal(2, (await LineAsync(b))!.Count);
+        Assert.Equal(2, (await LineAsync(a))!.Count);
+        Assert.StartsWith("Added 1 from Easter sale, today", (await LineAsync(b))!.LastChange);
+
+        // A change that changes nothing keeps no copy; one that does is the next to undo.
+        await staff.PostApiAsync($"/api/client-lists/{b}/add", new { clientIds = new[] { seed.BobId } });
+        Assert.StartsWith("Added 1 from Easter sale", (await LineAsync(b))!.LastChange);
+        await staff.PostApiAsync($"/api/client-lists/{b}/remove", new { clientIds = new[] { seed.AnnId } });
+        Assert.StartsWith("Took 1 client off", (await LineAsync(b))!.LastChange);
+
+        // Undo, one step at a time, back to before the merge, then nothing left to undo.
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { })).StatusCode);
+        Assert.Equal(2, (await LineAsync(b))!.Count);
+        await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { });
+        Assert.Equal((1, "Added 1 client, today"), ((await LineAsync(b))!.Count, (await LineAsync(b))!.LastChange![..21]));
+        await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { }); // back to before Bob was put on it
+        Assert.Equal((0, (string?)null), ((await LineAsync(b))!.Count, (await LineAsync(b))!.LastChange));
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { })).StatusCode);
+
+        // Duplicate: everyone, under a new name that isn't taken.
+        var copy = (await (await staff.PostApiAsync($"/api/client-lists/{a}/duplicate", new { name = "Easter sale 2027" })).Content.ReadFromJsonAsync<ListCreated>())!;
+        Assert.Equal(("Easter sale 2027", 2), (copy.Name, copy.Count));
+        Assert.Equal(HttpStatusCode.Conflict, (await staff.PostApiAsync($"/api/client-lists/{a}/duplicate", new { name = "Open day" })).StatusCode);
+
+        // Deleted, then brought back with its people; its name was taken meanwhile.
+        await staff.PostApiAsync($"/api/client-lists/{a}/delete", new { });
+        var deleted = Assert.Single((await staff.GetFromJsonAsync<List<DeletedList>>("/api/client-lists/deleted"))!);
+        Assert.Equal(("Easter sale", 2), (deleted.Name, deleted.Count));
+        await MakeAsync("Easter sale");
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostApiAsync($"/api/client-lists/deleted/{deleted.VersionId}/restore", new { })).StatusCode);
+        Assert.Equal(("Easter sale (restored)", 2), ((await LineAsync(a))!.Name, (await LineAsync(a))!.Count));
+        Assert.Empty((await staff.GetFromJsonAsync<List<DeletedList>>("/api/client-lists/deleted"))!);
+
+        // Only the last 10 copies are kept.
+        for (var i = 0; i < 6; i++)
+        {
+            await staff.PostApiAsync($"/api/client-lists/{b}/add", new { clientIds = new[] { seed.AnnId } });
+            await staff.PostApiAsync($"/api/client-lists/{b}/remove", new { clientIds = new[] { seed.AnnId } });
+        }
+
+        for (var i = 0; i < 10; i++) Assert.Equal(HttpStatusCode.OK, (await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/client-lists/{b}/undo", new { })).StatusCode);
+
+        using var viewer = await Api.SignedInAsync(seed.TenantId, MemberRole.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostApiAsync($"/api/client-lists/{b}/merge", new { fromId = a })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostApiAsync($"/api/client-lists/{b}/undo", new { })).StatusCode);
+    }
 }

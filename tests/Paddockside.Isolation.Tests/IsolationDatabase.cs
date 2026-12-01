@@ -106,8 +106,9 @@ public sealed class IsolationDatabase : IAsyncLifetime
         context.AddRange(photos, new MediaAsset(photos, "mare.jpg", "image/jpeg", 1234, bought.AddMonths(6)));
         context.AddRange(new MediaUpload(horse, Guid.NewGuid(), "gallop.mp4", "video/mp4", 1234, bought.AddMonths(6)), new SentUpdate(photos, Guid.NewGuid(), Guid.NewGuid(), 2, bought.AddMonths(6)));
         var prospects = new ClientList(tenant.Id, $"{name} prospects", bought);
+        var before = prospects.Snapshot();
         prospects.Add([ann, eve], bought);
-        context.Add(prospects);
+        context.AddRange(prospects, new ClientListVersion(prospects, before, "Added 2 clients", bought));
         var mailout = new Mailout(tenant.Id, $"{name} news", "Season news.", $"{name} prospects", "Staff", bought);
         var mailed = new MailoutRecipient(mailout, ann, RoutingToken.New(), bought);
         var thanks = new MailoutReply(mailed, inbound, "Thanks!");

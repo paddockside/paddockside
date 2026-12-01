@@ -41,7 +41,8 @@ public static class ClientEndpoints
     /// <param name="Details">Null leaves their other details as they are; given, it replaces them (blank clears one).</param>
     public sealed record ClientRequest(string Name, string? Email, string? Mobile, string? HowWeKnowThem, IReadOnlyList<Guid>? ListIds = null, ClientDetails? Details = null);
 
-    public sealed record ListView(Guid Id, string Name, int Count);
+    /// <param name="LastChange">The change Undo would put back: "Added 23 from Prospects, 5 minutes ago".</param>
+    public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null);
 
     public sealed record ListRequest(string Name);
 
@@ -49,7 +50,7 @@ public static class ClientEndpoints
 
     public sealed record Changed(int Count);
 
-    private static readonly string[] CanEdit = [nameof(MemberRole.Coordinator), nameof(MemberRole.Manager), nameof(MemberRole.TenantAdmin)];
+    internal static readonly string[] CanEdit = [nameof(MemberRole.Coordinator), nameof(MemberRole.Manager), nameof(MemberRole.TenantAdmin)];
 
     public static void MapClientEndpoints(this IEndpointRouteBuilder app)
     {
@@ -70,6 +71,7 @@ public static class ClientEndpoints
             ChangeMembers(id, request, add: true, user, db, audit, clock, ct));
         lists.MapPost("/{id:guid}/remove", (Guid id, MembersRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock, CancellationToken ct) =>
             ChangeMembers(id, request, add: false, user, db, audit, clock, ct));
+        ClientListActions.Map(lists);
     }
 
     /// <summary>Every client, by name, filtered by what they are, a list, or what was typed.</summary>
@@ -158,7 +160,7 @@ public static class ClientEndpoints
         }
 
         db.Parties.Add(party);
-        foreach (var list in await db.ClientLists.Where(l => (request.ListIds ?? Array.Empty<Guid>()).Contains(l.Id)).ToListAsync(cancellationToken)) list.Add([party], now);
+        await PutOnListsAsync(db, request.ListIds, party, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(tenantId, "client.added", $"Added {party.DisplayName} as a client", "Party", party.Id, cancellationToken: cancellationToken);
         return Results.Created($"/api/clients/{party.Id}", new Added(party.Id, party.DisplayName, false));
@@ -177,7 +179,7 @@ public static class ClientEndpoints
             return Problem(ex.Message);
         }
 
-        foreach (var list in await db.ClientLists.Where(l => (request.ListIds ?? Array.Empty<Guid>()).Contains(l.Id)).ToListAsync(cancellationToken)) list.Add([known], now);
+        await PutOnListsAsync(db, request.ListIds, known, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(known.TenantId, "client.added", $"Made {known.DisplayName} a client (already known here by email)", "Party", known.Id,
             cancellationToken: cancellationToken);
@@ -255,9 +257,26 @@ public static class ClientEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IReadOnlyList<ListView>> Lists(PaddocksideDbContext db, CancellationToken cancellationToken) =>
-        (await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken))
-            .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Select(l => new ListView(l.Id, l.Name, l.Members.Count)).ToList();
+    /// <summary>A new client on the lists ticked for them, keeping a copy of each list first.</summary>
+    private static async Task PutOnListsAsync(PaddocksideDbContext db, IReadOnlyList<Guid>? listIds, Party party, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var list in await db.ClientLists.Where(l => (listIds ?? Array.Empty<Guid>()).Contains(l.Id)).ToListAsync(cancellationToken))
+        {
+            var before = list.Snapshot();
+            list.Add([party], now);
+            await ListHistory.KeepAsync(db, list, before, $"Added {party.DisplayName}", now, cancellationToken);
+        }
+    }
+
+    private static async Task<IReadOnlyList<ListView>> Lists(PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var latest = await ListHistory.LatestAsync(db, cancellationToken);
+        var now = clock.GetUtcNow();
+        return (await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken))
+            .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(l => new ListView(l.Id, l.Name, l.Members.Count, latest.TryGetValue(l.Id, out var v) ? ClientListActions.Describe(v, now) : null))
+            .ToList();
+    }
 
     private static async Task<IResult> CreateList(ListRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
         CancellationToken cancellationToken)
@@ -306,12 +325,13 @@ public static class ClientEndpoints
     }
 
     /// <summary>The list goes; the clients on it stay.</summary>
-    private static async Task<IResult> DeleteList(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteList(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role)))
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can see lists but not delete them.");
         var list = await db.ClientLists.SingleOrDefaultAsync(l => l.Id == id, cancellationToken);
         if (list is null) return Results.NotFound();
+        await ListHistory.KeepAsync(db, list, list.Snapshot(), "Deleted the list", clock.GetUtcNow(), cancellationToken, deleted: true);
         db.ClientLists.Remove(list);
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(list.TenantId, "list.deleted", $"Deleted the list \"{list.Name}\" ({list.Members.Count} on it; the clients stay)",
@@ -330,6 +350,7 @@ public static class ClientEndpoints
         if (ids.Count == 0) return Problem("Choose who to " + (add ? "add." : "take off."));
 
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
+        var before = list.Snapshot();
         int changed;
         if (add)
         {
@@ -342,6 +363,8 @@ public static class ClientEndpoints
             changed = list.Remove(ids);
         }
 
+        await ListHistory.KeepAsync(db, list, before, add ? $"Added {changed} {(changed == 1 ? "client" : "clients")}" : $"Took {changed} {(changed == 1 ? "client" : "clients")} off",
+            clock.GetUtcNow(), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(list.TenantId, add ? "list.added" : "list.removed", $"{(add ? "Added" : "Took")} {changed} {(changed == 1 ? "client" : "clients")} {(add ? "to" : "off")} \"{list.Name}\"",
             "ClientList", id, cancellationToken: cancellationToken);

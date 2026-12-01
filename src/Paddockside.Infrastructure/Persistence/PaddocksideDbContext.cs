@@ -79,6 +79,8 @@ public sealed class PaddocksideDbContext(DbContextOptions<PaddocksideDbContext> 
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    public DbSet<ClientListVersion> ClientListVersions => Set<ClientListVersion>();
+
     public DbSet<SupportSession> SupportSessions => Set<SupportSession>();
 
     /// <summary>Read by the query filters. EF Core re-evaluates it for each context instance.</summary>

@@ -21,7 +21,7 @@ public sealed class ClientList
 
     public const int NameLength = 100;
 
-    public Guid Id { get; } = Guid.CreateVersion7();
+    public Guid Id { get; private init; } = Guid.CreateVersion7();
 
     public Guid TenantId { get; }
 
@@ -32,6 +32,29 @@ public sealed class ClientList
     public IReadOnlyList<ClientListMember> Members => _members;
 
     public void Rename(string name) => Name = Clean(name);
+
+    /// <summary>Who is on it now, to keep before a change.</summary>
+    public IReadOnlyList<ListPlace> Snapshot() => _members.Select(m => new ListPlace(m.PartyId, m.AddedAt)).ToList();
+
+    /// <summary>
+    /// Puts the list back to these people: the ones not in it go, the missing ones return with their old dates. The caller
+    /// passes only clients that still exist.
+    /// </summary>
+    public void Restore(IEnumerable<ListPlace> places)
+    {
+        var back = places.DistinctBy(p => p.PartyId).ToList();
+        var ids = back.Select(p => p.PartyId).ToHashSet();
+        _members.RemoveAll(m => !ids.Contains(m.PartyId));
+        foreach (var p in back.Where(p => _members.All(m => m.PartyId != p.PartyId))) _members.Add(new ClientListMember(p.PartyId, p.AddedAt));
+    }
+
+    /// <summary>A deleted list brought back, with its own id so its earlier copies still apply.</summary>
+    public static ClientList Recreate(Guid id, Guid tenantId, string name, DateTimeOffset at, IEnumerable<ListPlace> places)
+    {
+        var list = new ClientList(tenantId, name, at) { Id = id };
+        list.Restore(places);
+        return list;
+    }
 
     /// <summary>Adds these clients; anyone already on the list stays as they were. Returns how many were added.</summary>
     public int Add(IEnumerable<Party> parties, DateTimeOffset at)

@@ -279,6 +279,20 @@ internal sealed class ClientListConfiguration : IEntityTypeConfiguration<ClientL
     }
 }
 
+internal sealed class ClientListVersionConfiguration : IEntityTypeConfiguration<ClientListVersion>
+{
+    public void Configure(EntityTypeBuilder<ClientListVersion> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.ListName).HasMaxLength(ClientList.NameLength);
+        b.Property(x => x.Change).HasMaxLength(ClientListVersion.ChangeLength);
+        b.Property(x => x.MembersJson);
+        b.Property(x => x.Deleted);
+        // No foreign key to the list: a deleted list's copy outlives it.
+        b.HasIndex(nameof(ClientListVersion.ListId), nameof(ClientListVersion.At));
+    }
+}
+
 internal sealed class HoldingEntityConfiguration : IEntityTypeConfiguration<HoldingEntity>
 {
     public void Configure(EntityTypeBuilder<HoldingEntity> b)

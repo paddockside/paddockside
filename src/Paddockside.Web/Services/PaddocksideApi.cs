@@ -240,7 +240,14 @@ public sealed record EmailPreviewSent(int Sent, List<string> Problems);
 
 public sealed record MailoutCreated(Guid Id, int Sending);
 
-public sealed record ClientListView(Guid Id, string Name, int Count);
+/// <param name="LastChange">What Undo would put back: "Added 23 from Prospects, today, 3:15 pm".</param>
+public sealed record ClientListView(Guid Id, string Name, int Count, string? LastChange = null);
+
+public sealed record ListMergePreview(int Adds, int Already);
+
+public sealed record DeletedClientList(Guid VersionId, string Name, int Count, string Deleted);
+
+public sealed record ListUndone(string Change, int Count);
 
 /// <param name="WasKnown">Already known (a horse's contact, or someone staff replied to); now a client.</param>
 public sealed record ClientCreated(Guid Id, string Name = "", bool WasKnown = false);
@@ -567,6 +574,19 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<object>> DeleteClientListAsync(Guid id) => PostAsync<object>($"api/client-lists/{id}/delete", new { });
 
     public Task<ApiResult<ListChange>> AddToClientListAsync(Guid id, IEnumerable<Guid> clientIds) => PostAsync<ListChange>($"api/client-lists/{id}/add", new { clientIds });
+
+    public Task<ApiResult<ClientListView>> DuplicateClientListAsync(Guid id, string name) => PostAsync<ClientListView>($"api/client-lists/{id}/duplicate", new { name });
+
+    public Task<ApiResult<ListMergePreview>> ClientListMergePreviewAsync(Guid id, Guid from) => GetAsync<ListMergePreview>($"api/client-lists/{id}/merge?from={from}");
+
+    /// <summary>Everyone on the other list onto this one, nobody twice; the other list stays as it is.</summary>
+    public Task<ApiResult<ListChange>> MergeClientListsAsync(Guid id, Guid fromId) => PostAsync<ListChange>($"api/client-lists/{id}/merge", new { fromId });
+
+    public Task<ApiResult<ListUndone>> UndoClientListAsync(Guid id) => PostAsync<ListUndone>($"api/client-lists/{id}/undo", new { });
+
+    public Task<ApiResult<List<DeletedClientList>>> DeletedClientListsAsync() => GetAsync<List<DeletedClientList>>("api/client-lists/deleted");
+
+    public Task<ApiResult<ClientListView>> RestoreClientListAsync(Guid versionId) => PostAsync<ClientListView>($"api/client-lists/deleted/{versionId}/restore", new { });
 
     public Task<ApiResult<ListChange>> RemoveFromClientListAsync(Guid id, IEnumerable<Guid> clientIds) => PostAsync<ListChange>($"api/client-lists/{id}/remove", new { clientIds });
 
