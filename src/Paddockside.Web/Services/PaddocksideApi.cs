@@ -364,6 +364,11 @@ public sealed record TenantCreated(Guid Id, string Slug, bool InvitationSent, st
 /// <summary>A phone that stays signed in for a week, because its owner said it's their own.</summary>
 public sealed record PhoneView(Guid Id, string Label, string SignedIn, string LastUsed, bool ThisOne);
 
+public sealed record DigestOption(string Code, string Label);
+
+/// <summary>The summary emails' settings: this person's, and (admins) the hours.</summary>
+public sealed record DigestSettings(string Frequency, List<DigestOption> Options, List<int> Hours, bool CanChangeHours, string TeamTo, string? LastTeam);
+
 /// <summary>A device that skips the authenticator code until <see cref="Until"/>.</summary>
 public sealed record RememberedView(Guid Id, string Label, string Since, string LastUsed, string Until, bool ThisOne);
 
@@ -636,6 +641,12 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<SignatureView>> SignatureAsync() => GetAsync<SignatureView>("api/mailouts/signature");
 
     public Task<ApiResult<object>> SaveSignatureAsync(string text) => PutAsync<object>("api/mailouts/signature", new { text });
+
+    public Task<ApiResult<DigestSettings>> DigestSettingsAsync() => GetAsync<DigestSettings>("api/account/digest");
+
+    public Task<ApiResult<object>> SaveDigestFrequencyAsync(string frequency) => PutAsync<object>("api/account/digest", new { frequency });
+
+    public Task<ApiResult<object>> SaveDigestHoursAsync(IReadOnlyList<int> hours) => PutAsync<object>("api/account/digest/hours", new { hours });
 
     public Task<ApiResult<object>> TransferShareAsync(Guid horseId, Guid partyId, IEnumerable<ShareRecipient> recipients, string? on, string access) =>
         PostAsync<object>($"api/horses/{horseId}/owners/{partyId}/transfer", new { recipients, on, access });

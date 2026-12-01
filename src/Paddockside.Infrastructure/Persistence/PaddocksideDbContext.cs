@@ -51,6 +51,10 @@ public sealed class PaddocksideDbContext(DbContextOptions<PaddocksideDbContext> 
 
     public DbSet<Mailout> Mailouts => Set<Mailout>();
 
+    public DbSet<DigestRun> DigestRuns => Set<DigestRun>();
+
+    public DbSet<DigestPreference> DigestPreferences => Set<DigestPreference>();
+
     public DbSet<MailoutRecipient> MailoutRecipients => Set<MailoutRecipient>();
 
     public DbSet<MailoutReply> MailoutReplies => Set<MailoutReply>();

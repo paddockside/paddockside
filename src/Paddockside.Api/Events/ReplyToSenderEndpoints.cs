@@ -87,7 +87,7 @@ public static class ReplyToSenderEndpoints
             ? title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? title : $"Re: {title}"
             : $"Re: {horse.Name}";
 
-        var reply = StreamItem.Message(horse, e, subject, request.Body.Trim(), StreamItemScope.NamedParties, now, author, [party.Id]);
+        var reply = StreamItem.Message(horse, e, subject, request.Body.Trim(), StreamItemScope.NamedParties, now, author, [party.Id]).SentBy(Account.StaffNames.PersonOf(user));
         db.StreamItems.Add(reply);
         await OutboundQueue.QueueDirectAsync(db, reply, party, now, cancellationToken);
         e?.RecordActivity();

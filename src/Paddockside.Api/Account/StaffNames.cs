@@ -10,6 +10,10 @@ namespace Paddockside.Api.Account;
 /// </summary>
 public static class StaffNames
 {
+    /// <summary>The member of staff signed in, to record as who sent something; null for a support session's operator.</summary>
+    public static Guid? PersonOf(ClaimsPrincipal user) =>
+        !user.HasClaim(c => c.Type == Infrastructure.Identity.SessionClaims.SupportSession) && Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+
     public static async Task<string> AuthorAsync(ClaimsPrincipal user, PaddocksideDbContext db, CancellationToken cancellationToken)
     {
         var name = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var person)

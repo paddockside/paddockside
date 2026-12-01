@@ -140,6 +140,7 @@ public static class UpdateEndpoints
             (item, deliveries) = (made.Item!, made.Deliveries);
         }
 
+        item.SentBy(Account.StaffNames.PersonOf(user)); // so a reply to it is in their own summary email
         e.RecordActivity();
         db.SentUpdates.Add(new SentUpdate(item, request.Key, person, deliveries.Count, now));
         try

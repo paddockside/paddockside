@@ -62,6 +62,8 @@ builder.Services.AddHostedService<EmailDispatchService>();
 builder.Services.AddInbound(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddHostedService<InboundProcessingService>();
 builder.Services.AddHostedService<HorseInboxBackfill>();
+builder.Services.AddScoped<Paddockside.Api.Digests.DigestRunner>();
+builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 
 // Staff sign-in: password + mandatory TOTP (identity-access.md §4.2).
@@ -175,6 +177,7 @@ app.MapMediaUploadEndpoints();
 app.MapUpdateEndpoints();
 app.MapStaffDevices();
 app.MapRememberedDevices();
+Paddockside.Api.Digests.DigestEndpoints.MapDigestEndpoints(app);
 app.MapFactEndpoints();
 app.MapClientAuthEndpoints();
 app.MapOwnerEndpoints();

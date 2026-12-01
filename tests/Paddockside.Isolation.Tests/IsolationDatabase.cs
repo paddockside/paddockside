@@ -121,6 +121,7 @@ public sealed class IsolationDatabase : IAsyncLifetime
         var lunch = new SocialEvent(tenant.Id, $"{name} Christmas Lunch", SocialKind.Lunch, bought.AddMonths(6), null, "The Sydney Club", 60, null, bought);
         mailout.Invites(lunch);
         context.AddRange(lunch, new SocialAttendee(lunch, ann, bought, mailout.Id));
+        context.AddRange(new DigestRun(tenant.Id, DigestRun.Team, bought, bought.AddHours(-2), bought), new DigestPreference(tenant.Id, Guid.NewGuid(), DigestFrequency.Daily));
         context.AddRange(deliveries);
         await context.SaveChangesAsync();
 

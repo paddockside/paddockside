@@ -90,7 +90,7 @@ public static class StatusEndpoints
         if (request.TellOwners)
         {
             var tenant = await db.Tenants.SingleAsync(cancellationToken);
-            var update = Update(horse, entry, author, now);
+            var update = Update(horse, entry, author, now).SentBy(Account.StaffNames.PersonOf(user));
             db.StreamItems.Add(update);
             told = await OutboundQueue.QueueAsync(db, tenant, horse, null, update, null, texts.IsConfigured, now, cancellationToken);
         }

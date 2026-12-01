@@ -210,6 +210,51 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
             TextFrame(text, null, Senders.Product, null, why));
     }
 
+    /// <summary>
+    /// A summary email to staff (David, 2 Dec 2026): what's new since the last, in sections, each line linking to where
+    /// it's dealt with. The team's goes to the business's own address; each person's has only what's waiting for them.
+    /// </summary>
+    public RenderedEmail RenderDigest(EmailBrand brand, DigestEmail digest)
+    {
+        var palette = EmailPalette.For(brand.Colour);
+        var html = new StringBuilder().Append(Paragraph(digest.Lead));
+        var text = new StringBuilder(digest.Lead).Append("\n\n");
+        foreach (var section in digest.Sections.Where(s => s.Lines.Count > 0))
+        {
+            html.Append($"<h2 style=\"margin:{T.Space6} 0 {T.Space2};font-size:{T.TextSizeBodyOwner};line-height:{T.LeadingBody};font-weight:700;\">{E(section.Heading)} ({section.Lines.Count})</h2>");
+            text.Append(section.Heading.ToUpperInvariant()).Append($" ({section.Lines.Count})\n");
+            foreach (var line in section.Lines)
+            {
+                var title = line.Link is { } href
+                    ? $"<a href=\"{E(href)}\" style=\"color:{palette.Line};font-weight:700;text-decoration:underline;\">{E(line.Title)}</a>"
+                    : $"<strong>{E(line.Title)}</strong>";
+                html.Append($"<p style=\"margin:0 0 {T.Space3};padding:0 0 {T.Space3};border-bottom:1px solid {T.ColorBorderSubtle};\">{title}" +
+                            $"<br><span style=\"font-size:{T.TextSizeBody};line-height:{T.LeadingBody};color:{T.ColorTextMuted};\">{Lines(line.Detail)}</span></p>");
+                text.Append("- ").Append(line.Title).Append('\n').Append("  ").Append(line.Detail.Replace("\n", "\n  ")).Append('\n');
+                if (line.Link is { } link) text.Append("  ").Append(link).Append('\n');
+            }
+
+            text.Append('\n');
+        }
+
+        if (digest.Footer is { } footer)
+        {
+            html.Append(Small(footer));
+            text.Append(footer).Append('\n');
+            if (digest.FooterLink is { } more)
+            {
+                html.Append(Button(more, digest.FooterButton ?? "Open Paddockside", palette, solid: false));
+                text.Append(more).Append("\n\n");
+            }
+        }
+
+        if (digest.SettingsLink is { } settings)
+            html.Append($"<p style=\"margin:0 0 {T.Space4};font-size:{T.TextSizeSmall};line-height:{T.LeadingSmall};color:{T.ColorTextMuted};\"><a href=\"{E(settings)}\" style=\"color:{T.ColorTextMuted};\">Change how often these come</a></p>");
+        return new RenderedEmail(digest.Subject,
+            Frame(brand, digest.Subject, digest.Lead, digest.Band, digest.BandSub, html.ToString(), null, digest.Why),
+            TextFrame(text.ToString(), null, brand.Name, null, digest.Why + (digest.SettingsLink is { } s ? $"\nChange how often these come: {s}" : "")));
+    }
+
     /// <summary>A notice from Paddockside to a business's admins (support access): plain words, in the product's frame.</summary>
     public RenderedEmail RenderNotice(string subject, string body, string why)
     {

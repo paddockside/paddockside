@@ -32,6 +32,8 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.SendsAsSender);
         b.Property(x => x.SenderTestedAt);
         b.Property(x => x.SenderProblem).HasMaxLength(Tenant.SenderProblemLength);
+        b.Property(x => x.DigestHours).HasMaxLength(100).IsUnicode(false);
+        b.Ignore(x => x.DigestTimes);
         // Slugs form reply addresses, so two tenants can never share one. (Empty = set before slugs existed.)
         b.HasIndex(x => x.Slug).IsUnique().HasFilter("[Slug] <> ''");
     }
@@ -93,6 +95,32 @@ internal sealed class MailoutConfiguration : IEntityTypeConfiguration<Mailout>
         b.Property(x => x.Signature).HasMaxLength(StaffSignature.Length);
         b.HasOne<Horse>().WithMany().HasForeignKey(x => x.HorseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<SocialEvent>().WithMany().HasForeignKey(x => x.SocialEventId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class DigestRunConfiguration : IEntityTypeConfiguration<DigestRun>
+{
+    public void Configure(EntityTypeBuilder<DigestRun> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.PersonId);
+        b.Property(x => x.SlotAt);
+        b.Property(x => x.From);
+        b.Property(x => x.To);
+        b.Property(x => x.Items);
+        b.Property(x => x.SentAt);
+        b.HasIndex("TenantId", nameof(DigestRun.PersonId), nameof(DigestRun.SlotAt)).IsUnique(); // one per slot, whatever restarts
+    }
+}
+
+internal sealed class DigestPreferenceConfiguration : IEntityTypeConfiguration<DigestPreference>
+{
+    public void Configure(EntityTypeBuilder<DigestPreference> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.PersonId);
+        b.Property(x => x.Frequency).AsString();
+        b.HasIndex("TenantId", nameof(DigestPreference.PersonId)).IsUnique();
     }
 }
 
@@ -414,6 +442,7 @@ internal sealed class StreamItemConfiguration : IEntityTypeConfiguration<StreamI
         b.Property(x => x.Body);
         b.Property(x => x.StepCode).HasMaxLength(100);
         b.Property(x => x.NoReplyNeededAt);
+        b.Property(x => x.SentByPersonId);
         b.Property(x => x.NamedPartyIds)
             .HasConversion(
                 ids => JsonSerializer.Serialize(ids, (JsonSerializerOptions?)null),

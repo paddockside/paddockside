@@ -317,6 +317,7 @@ public static class EventEndpoints
         var author = await StaffNames.AuthorAsync(user, db, cancellationToken);
         var (problem, item, deliveries) = await PrepareAsync(e, horse, tenant, request, author, db, texts, clock.GetUtcNow(), cancellationToken);
         if (problem is not null) return problem;
+        item?.SentBy(StaffNames.PersonOf(user)); // so a reply to it is in their own summary email
 
         e.RecordActivity();
         await db.SaveChangesAsync(cancellationToken);

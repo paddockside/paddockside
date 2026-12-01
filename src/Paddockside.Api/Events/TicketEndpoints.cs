@@ -88,7 +88,7 @@ public static class TicketEndpoints
         foreach (var grant in state.Allocation.ToTell(state.Asked, state.Tenant.HousePartyId))
         {
             var message = StreamItem.Message(state.Horse, state.Event, "Your owners tickets", Wording(state.Event, grant, request.Note, now),
-                StreamItemScope.NamedParties, now, author, [grant.PartyId], "TICKETS_CONFIRM");
+                StreamItemScope.NamedParties, now, author, [grant.PartyId], "TICKETS_CONFIRM").SentBy(Account.StaffNames.PersonOf(user));
             db.StreamItems.Add(message);
             await OutboundQueue.QueueAsync(db, state.Tenant, state.Horse, state.Event, message, null, texts.IsConfigured, now, cancellationToken);
             told.Add(grant.PartyId);

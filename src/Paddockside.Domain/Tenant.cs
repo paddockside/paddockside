@@ -89,6 +89,16 @@ public sealed class Tenant
 
     public const int SenderNameLength = 100, SenderProblemLength = 500;
 
+    /// <summary>
+    /// The hours, Sydney time, the summary emails go at ("7,9,11"; <see cref="DigestSchedule"/>): null for the default,
+    /// empty for none (David, 2 Dec 2026).
+    /// </summary>
+    public string? DigestHours { get; private set; }
+
+    public IReadOnlyList<int> DigestTimes => DigestSchedule.Parse(DigestHours);
+
+    public void SetDigestHours(IEnumerable<int> hours) => DigestHours = DigestSchedule.Format(hours);
+
     /// <summary>A different address starts again: off, and to be tested. The name can change at any time.</summary>
     public void SetSender(string? address, string? name)
     {

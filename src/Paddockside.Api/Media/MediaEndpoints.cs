@@ -93,7 +93,7 @@ public static class MediaEndpoints
         var assets = new List<(MediaAsset Asset, IFormFile File)>();
         try
         {
-            item = StreamItem.Media(horse, e, Title(kinds), caption, scope.Value, now, author, stepCode: stepCode);
+            item = StreamItem.Media(horse, e, Title(kinds), caption, scope.Value, now, author, stepCode: stepCode).SentBy(Account.StaffNames.PersonOf(user));
             // A millisecond apart, so they keep the order they were chosen in.
             foreach (var (file, n) in files.Select((f, n) => (f, n)))
                 assets.Add((new MediaAsset(item, file.FileName, TypeOf(file), file.Length, now.AddMilliseconds(n)), file));
@@ -152,7 +152,7 @@ public static class MediaEndpoints
         var now = clock.GetUtcNow();
 
         var item = StreamItem.Media(horse, e, Title(assets.Select(a => a.Kind).ToList()), request.Caption, StreamItemScope.Owners, now,
-            await StaffNames.AuthorAsync(user, db, cancellationToken));
+            await StaffNames.AuthorAsync(user, db, cancellationToken)).SentBy(StaffNames.PersonOf(user));
         db.StreamItems.Add(item);
         db.MediaAssets.AddRange(assets.Select((a, n) => a.ShareOn(item, now.AddMilliseconds(n))));
         var deliveries = await OutboundQueue.QueueAsync(db, tenant, horse, e, item, null, texts.IsConfigured, now, cancellationToken);

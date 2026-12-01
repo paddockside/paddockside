@@ -80,6 +80,29 @@ public static class EmailSamples
             new("staffinvite", "Staff invitation", Staff, renderer.RenderStaffInvitation(EmailBrand.Of(tenant), by, MemberRoles.Label(MemberRole.Coordinator), MemberRoles.Describe(MemberRole.Coordinator), link)),
             new("password", "New password", Staff, renderer.RenderPasswordReset(link, 30), FromProduct: true),
             new("changed", "Password changed", Staff, renderer.RenderPasswordChanged(link), FromProduct: true),
+            new("digest", "Summary email to the team", Staff, renderer.RenderDigest(EmailBrand.Of(tenant), SampleDigest(tenant, link))),
         ];
     }
+
+    /// <summary>A team summary email with made-up messages (no real client's words).</summary>
+    private static DigestEmail SampleDigest(Tenant tenant, string link) => new(
+        $"{tenant.Name}: 2 waiting for a reply, 1 from trainers and others, 1 to sort, 2 sent", "Since 9:00 am", "Wednesday 2 December",
+        "New since 9:00 am: 2 waiting for a reply, 1 from trainers and others, 1 to sort, 2 sent. Each line opens the place to deal with it.",
+        [
+            new DigestSection("Waiting for a reply",
+            [
+                new DigestLine("Jordan Example on Sample Filly · Randwick, Race 6, Saturday", "Lovely news! What time is she racing, and can I bring a friend?\nToday, 9:42 am", link),
+                new DigestLine("Casey Example replied about Christmas Lunch", "We'd love to come. Is there parking nearby?\nToday, 10:15 am", link),
+            ]),
+            new DigestSection("From trainers, vets and clubs",
+                [new DigestLine("Trainer Pat Sample on Sample Filly · Randwick, Race 6, Saturday", "Track work: Worked 800m in 49, pulled up well.\nToday, 10:02 am", link)]),
+            new DigestSection("Emails to sort", [new DigestLine("From Morgan Example", "Question about the syndicate\nToday, 10:30 am", link)]),
+            new DigestSection("Sent by the team",
+            [
+                new DigestLine("Sample Filly · Randwick, Race 6, Saturday: She galloped well this morning", "Sent to the owners by Alex Sample, today, 9:20 am", link),
+                new DigestLine("Invitations to Christmas Lunch", "To 42 people, sent by alex@example.test", link),
+            ]),
+        ],
+        "In all, 5 messages are waiting for a reply and 1 email needs sorting, including older ones.", link, "Open Today",
+        $"This goes to {tenant.Name}'s own address at set times. An admin can change the times.", link);
 }

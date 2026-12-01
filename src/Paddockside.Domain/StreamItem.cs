@@ -187,6 +187,18 @@ public sealed class StreamItem
     public string? Channel { get; private set; }
 
     /// <summary>
+    /// The member of staff who sent it (from 2 Dec 2026; earlier ones have none), so a client's reply to it is in their
+    /// own summary email.
+    /// </summary>
+    public Guid? SentByPersonId { get; private set; }
+
+    public StreamItem SentBy(Guid? personId)
+    {
+        if (Direction == StreamItemDirection.Outbound || Kind == StreamItemKind.Fact) SentByPersonId ??= personId;
+        return this;
+    }
+
+    /// <summary>
     /// What can be sent to owners, each with their own reply address: our messages and media, and facts staff tell
     /// them about. A reply to any of these threads under it, so it reaches staff in place.
     /// </summary>

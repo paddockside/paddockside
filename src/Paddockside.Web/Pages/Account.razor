@@ -50,6 +50,64 @@
             </section>
         }
 
+        @if (_digest is { } digest)
+        {
+            <section class="card grid gap-5" id="summary-emails" aria-labelledby="summary-heading">
+                <div class="grid gap-1">
+                    <h2 id="summary-heading">Summary emails</h2>
+                    <p class="text-small text-text-muted">So nobody has to keep checking. Each email has only what's new since the last one, and nothing new means no email.</p>
+                </div>
+
+                <fieldset class="grid gap-2">
+                    <legend class="mb-1 font-strong">Your own</legend>
+                    <p class="text-small text-text-muted">Clients' replies to something you sent that nobody has answered yet. Each is listed once; it stays on its event until it's answered.</p>
+                    @foreach (var option in digest.Options)
+                    {
+                        <label class="flex min-h-[40px] items-center gap-3">
+                            <input type="radio" name="digest-frequency" class="size-[20px] accent-action-primary-bg" checked="@(digest.Frequency == option.Code)" disabled="@_busy"
+                                   @onchange="() => SaveFrequencyAsync(option.Code)" />
+                            <span>@option.Label</span>
+                        </label>
+                    }
+                    <a class="justify-self-start text-small underline underline-offset-4" href="api/account/digest/preview" target="_blank" rel="noopener">See what yours would hold now</a>
+                </fieldset>
+
+                <div class="grid gap-2">
+                    <h3 class="font-strong">The team's</h3>
+                    <p class="text-small text-text-muted">Everything new (replies waiting, mail from trainers and others, emails to sort, and what the team sent) goes to @digest.TeamTo.@(digest.LastTeam is { } last ? $" The last went {last.ToLowerInvariant()}." : null)</p>
+                    @if (digest.CanChangeHours)
+                    {
+                        <p class="text-small font-strong">They go at these times, Sydney time, every day:</p>
+                        <div class="flex flex-wrap gap-2" role="group" aria-label="Times the summary emails go">
+                            @for (var h = 5; h <= 21; h++)
+                            {
+                                var hour = h;
+                                var on = _hours.Contains(hour);
+                                <button type="button" aria-pressed="@(on ? "true" : "false")" disabled="@_busy" @onclick="() => ToggleHour(hour)"
+                                        class="min-h-[40px] min-w-[64px] rounded-pill border px-3 text-small @(on ? "border-action-primary-bg bg-action-primary-bg text-action-primary-fg" : "border-border-strong")">@HourLabel(hour)</button>
+                            }
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <button type="button" class="btn-secondary" disabled="@(_busy || !_hoursChanged)" @onclick="SaveHoursAsync">Save the times</button>
+                            <a class="text-small underline underline-offset-4" href="api/account/digest/preview?team=true" target="_blank" rel="noopener">See what the team's would hold now</a>
+                        </div>
+                        @if (_hours.Count == 0)
+                        {
+                            <p class="text-small text-status-warning-fg">With no times chosen, no summary emails go at all.</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="text-small">They go at @string.Join(", ", digest.Hours.Select(HourLabel)). An admin can change the times.</p>
+                    }
+                </div>
+                @if (_digestNotice is not null)
+                {
+                    <p class="text-small text-status-success-fg" role="status">@_digestNotice</p>
+                }
+            </section>
+        }
+
         @if (_remembered is { Count: > 0 })
         {
             <section class="card grid gap-3" aria-labelledby="remembered-heading">
@@ -85,6 +143,46 @@
     private AccountView? _account;
     private List<PhoneView>? _phones;
     private List<RememberedView>? _remembered;
+    private DigestSettings? _digest;
+    private List<int> _hours = [];
+    private bool _hoursChanged;
+    private string? _digestNotice;
+
+    private static string HourLabel(int hour) => hour switch { 0 => "midnight", 12 => "noon", < 12 => $"{hour} am", _ => $"{hour - 12} pm" };
+
+    private async Task LoadDigestAsync()
+    {
+        _digest = (await Api.DigestSettingsAsync()).Value;
+        (_hours, _hoursChanged) = (_digest?.Hours.ToList() ?? [], false);
+    }
+
+    private async Task SaveFrequencyAsync(string frequency)
+    {
+        (_busy, _error, _digestNotice) = (true, null, null);
+        var result = await Api.SaveDigestFrequencyAsync(frequency);
+        if (result.Succeeded) _digestNotice = frequency == "Off" ? "Your own summary email is off." : "Saved.";
+        else _error = result.Error;
+        await LoadDigestAsync();
+        _busy = false;
+    }
+
+    private void ToggleHour(int hour)
+    {
+        if (!_hours.Remove(hour)) _hours.Add(hour);
+        _hours.Sort();
+        _hoursChanged = true;
+        _digestNotice = null;
+    }
+
+    private async Task SaveHoursAsync()
+    {
+        (_busy, _error, _digestNotice) = (true, null, null);
+        var result = await Api.SaveDigestHoursAsync(_hours);
+        if (result.Succeeded) _digestNotice = _hours.Count == 0 ? "No summary emails will go." : $"Saved. They'll go at {string.Join(", ", _hours.Select(HourLabel))}.";
+        else _error = result.Error;
+        await LoadDigestAsync();
+        _busy = false;
+    }
     private string? _name;
     private string? _nameNotice;
     private string? _error;
@@ -103,6 +201,7 @@
         else _error = result.Error;
         _phones = (await Api.MyPhonesAsync()).Value;
         _remembered = (await Api.MyRememberedDevicesAsync()).Value;
+        await LoadDigestAsync();
     }
 
     /// <summary>It asks for the code next time; anyone signed in on it stays signed in.</summary>
