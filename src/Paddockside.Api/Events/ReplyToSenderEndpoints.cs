@@ -24,8 +24,32 @@ public static class ReplyToSenderEndpoints
 
     private static readonly string[] CanReply = [nameof(MemberRole.Coordinator), nameof(MemberRole.Manager), nameof(MemberRole.TenantAdmin)];
 
-    public static void MapReplyToSenderEndpoints(this IEndpointRouteBuilder app) =>
+    public static void MapReplyToSenderEndpoints(this IEndpointRouteBuilder app)
+    {
         app.MapPost("/api/items/{id:guid}/reply-to-sender", Reply).RequireAuthorization(StaffPolicy.Name);
+        app.MapPost("/api/items/{id:guid}/no-reply-needed", NoReplyNeeded).RequireAuthorization(StaffPolicy.Name);
+    }
+
+    /// <summary>
+    /// A client's message, or the replies under something staff sent, needs no answer ("thanks!"): it stops waiting, on the
+    /// event and on the lists (David, 1 Dec 2026).
+    /// </summary>
+    private static async Task<IResult> NoReplyNeeded(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (!CanReply.Contains(user.FindFirstValue(SessionClaims.Role)))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can read messages but not set them aside.");
+        if (await db.StreamItems.SingleOrDefaultAsync(i => i.Id == id, cancellationToken) is not { } item) return Results.NotFound();
+        var now = clock.GetUtcNow();
+        var marked = await db.StreamItems.Where(i => (i.Id == id || i.InReplyToId == id) && i.Kind == StreamItemKind.Message
+                                                     && i.Direction == StreamItemDirection.Inbound && i.NoReplyNeededAt == null).ToListAsync(cancellationToken);
+        if (marked.Count == 0) return Results.NoContent();
+        foreach (var m in marked) m.NoReplyNeeded(now);
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(item.TenantId, "message.no-reply-needed",
+            $"Said no reply is needed to {string.Join(", ", marked.Select(m => m.AuthorName ?? "a client").Distinct())}", "StreamItem", id, cancellationToken: cancellationToken);
+        return Results.NoContent();
+    }
 
     private static async Task<IResult> Reply(Guid id, ReplyToSenderRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit,
         TimeProvider clock, CancellationToken cancellationToken)

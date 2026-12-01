@@ -50,7 +50,8 @@
     }
     else
     {
-        @foreach (var (heading, events) in new[] { ("Coming up", _events.Where(e => !e.Past).ToList()), ("Past", _events.Where(e => e.Past).ToList()) })
+        @* Replies waiting under 72 hours go to the top of their section, newest first (David, 1 Dec 2026). *@
+        @foreach (var (heading, events) in new[] { ("Coming up", FreshFirst(_events.Where(e => !e.Past))), ("Past", FreshFirst(_events.Where(e => e.Past))) })
         {
             @if (events.Count > 0)
             {
@@ -59,7 +60,7 @@
                     <ul class="card grid !p-0">
                         @foreach (var e in events)
                         {
-                            <li class="border-b border-border-subtle last:border-b-0">
+                            <li class="border-b border-border-subtle last:border-b-0 @(e.Replies is { Fresh: true } ? "border-l-4 border-l-status-warning-fg bg-status-warning-bg" : null)">
                                 <a href="social/@e.Id" class="grid gap-1 px-4 py-3 hover:bg-surface-sunken">
                                     <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                                         <span class="font-strong">@e.Title</span>
@@ -72,6 +73,10 @@
                                     <span class="text-small text-text-muted">@e.When@(e.Venue is null ? null : $" · {e.Venue}")</span>
                                     <span class="text-small">@Count(e)</span>
                                 </a>
+                                @if (e.Replies is not null)
+                                {
+                                    <div class="px-4 pb-3"><WaitingLine Waiting="e.Replies" Href="@($"social/{e.Id}#messages-heading")" /></div>
+                                }
                             </li>
                         }
                     </ul>
@@ -90,6 +95,12 @@
     private string _view = "List";
     private string? _error;
     private bool _creating;
+
+    private static List<SocialSummary> FreshFirst(IEnumerable<SocialSummary> events)
+    {
+        var all = events.ToList();
+        return [.. all.Where(e => e.Replies is { Fresh: true }).OrderByDescending(e => e.Replies!.LatestAt), .. all.Where(e => e.Replies is not { Fresh: true })];
+    }
 
     private bool CanEdit => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
 

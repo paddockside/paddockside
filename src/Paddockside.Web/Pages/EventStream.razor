@@ -173,6 +173,7 @@ else
                                             @* An owner who replied to the email about this fact. *@
                                             <p class="rounded-control bg-surface-sunken px-3 py-2 text-small"><span class="font-strong">@reply.Author</span> · @reply.At: @reply.Body</p>
                                         }
+                                        @Awaiting(item)
                                         break;
                                     case "Note":
                                         <article class="grid gap-2 rounded-card border border-border-subtle bg-kind-note-bg p-4 sm:px-[20px]">
@@ -222,6 +223,7 @@ else
                                                 </button>
                                             }
                                         }
+                                        @Awaiting(item)
                                         @if (item.CanReplyToSender)
                                         {
                                             <ReplyToSender ItemId="item.Id" Author="@item.Author" OnSent="Load" />
@@ -701,6 +703,38 @@ else
 
     private ComposeBox? _compose;
     private bool _writing;
+
+    /// <summary>
+    /// A client is waiting for an answer here (David, 1 Dec 2026): until staff send something that reaches them, or say none is
+    /// needed. It stays marked here however old it is; the lists grey it after 72 hours.
+    /// </summary>
+    private RenderFragment Awaiting(ItemView item) => @<text>
+        @if (item.AwaitingReply)
+        {
+            <div class="flex flex-wrap items-center gap-3 rounded-control border-l-4 border-status-warning-fg bg-status-warning-bg px-3 py-2 text-small text-status-warning-fg">
+                <span class="font-strong">Waiting for a reply</span>
+                <span>Answer it with a message or update on this event, or</span>
+                @if (Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin")
+                {
+                    <button type="button" class="btn-secondary min-h-[32px] px-3 text-text-primary" disabled="@_busy" @onclick="() => NoReplyNeededAsync(item)">No reply needed</button>
+                }
+            </div>
+        }
+    </text>;
+
+    private async Task NoReplyNeededAsync(ItemView item)
+    {
+        _busy = true;
+        try
+        {
+            var result = await Api.NoReplyNeededAsync(item.Id);
+            if (result.Succeeded) await Load();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private bool PhoneSend => _page?.Event.Status == "Open" && Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
     private bool _closing;

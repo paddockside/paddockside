@@ -29,6 +29,10 @@ public sealed partial class OwnerSignInTests
 
     private sealed record TodayToAnswer(List<ToAnswerLine> ToAnswer);
 
+    private sealed record ListWaiting(int Count, string Line, bool Fresh);
+
+    private sealed record SocialListRow(Guid Id, ListWaiting? Replies);
+
     [Fact]
     public async Task Emails_come_from_the_business_address_only_once_tested_and_turned_on_and_never_wait_if_it_is_refused()
     {
@@ -146,6 +150,9 @@ public sealed partial class OwnerSignInTests
         var todo = Assert.Single((await staff.GetFromJsonAsync<TodayToAnswer>("/api/today"))!.ToAnswer);
         Assert.Equal((id, true, "Cup Lunch"), (todo.Id, todo.Social, todo.Title));
         Assert.StartsWith("1 reply; the latest from Ann Owner", todo.Detail);
+        var row = (await staff.GetFromJsonAsync<List<SocialListRow>>("/api/social"))!.Single(r => r.Id == id).Replies!; // and on the Social list, standing out
+        Assert.Equal((1, true), (row.Count, row.Fresh));
+        Assert.StartsWith("1 waiting for a reply · Ann Owner, today", row.Line);
 
         // A viewer reads; another business sees nothing; an empty answer isn't one.
         var answer = $"/api/mailouts/conversations/{conversation.RecipientId}/answer";
@@ -165,6 +172,7 @@ public sealed partial class OwnerSignInTests
 
         Assert.Equal(HttpStatusCode.OK, (await staff.PostApiAsync(answer, new { body = "Yes, under the building." })).StatusCode);
         Assert.Empty((await staff.GetFromJsonAsync<TodayToAnswer>("/api/today"))!.ToAnswer);
+        Assert.Null((await staff.GetFromJsonAsync<List<SocialListRow>>("/api/social"))!.Single(r => r.Id == id).Replies);
         await DispatchAsync();
         var sent = Api.Emails.Sent.Single(e => e.Email.ToAddress == other);
         Assert.Equal(("RE: Cup Lunch", invitation.ReplyTo, false), (sent.Email.Subject, sent.Email.ReplyTo, sent.Email.Broadcast));

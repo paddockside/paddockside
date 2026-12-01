@@ -411,6 +411,7 @@ internal sealed class StreamItemConfiguration : IEntityTypeConfiguration<StreamI
         b.Property(x => x.RecordedAt);
         b.Property(x => x.Body);
         b.Property(x => x.StepCode).HasMaxLength(100);
+        b.Property(x => x.NoReplyNeededAt);
         b.Property(x => x.NamedPartyIds)
             .HasConversion(
                 ids => JsonSerializer.Serialize(ids, (JsonSerializerOptions?)null),

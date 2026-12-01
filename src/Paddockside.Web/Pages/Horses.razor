@@ -74,7 +74,7 @@
             <ul class="card grid !p-0" aria-label="Horses">
                 @foreach (var horse in Shown)
                 {
-                    <li class="grid gap-1 border-b border-border-subtle px-4 py-3 last:border-b-0">
+                    <li class="grid grid-cols-[minmax(0,1fr)] gap-1 border-b border-border-subtle px-4 py-3 last:border-b-0 @(horse.Waiting is { Fresh: true } ? "border-l-4 border-l-status-warning-fg bg-status-warning-bg" : null)">
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <a href="horses/@horse.Id" class="font-strong underline-offset-4 hover:underline">@horse.Name</a>
                             @if (horse.Managed)
@@ -89,6 +89,7 @@
                                 @(horse.Status is { } s ? $"updated {Since(s.Set)}" : horse.Managed ? "no status yet" : null)
                             </span>
                         </div>
+                        <WaitingLine Waiting="horse.Waiting" Href="@(horse.Waiting?.EventId is { } on ? $"events/{on}" : $"horses/{horse.Id}")" />
                         @if (horse.Status is { } status && (status.Location is not null || status.Next is not null))
                         {
                             <p class="text-small text-text-muted">@string.Join(" · ", new[] { status.Location is null ? null : $"At {status.Location}", status.Next }.Where(x => x is not null))</p>
@@ -141,6 +142,7 @@
         get
         {
             yield return ("All", "All", Managed.Count);
+            if (_horses!.Count(h => h.Waiting is not null) is > 0 and var waiting) yield return ("Reply", "Waiting for a reply", waiting);
             foreach (var group in Managed.Where(h => h.Status is not null).GroupBy(h => h.Status!.Code).OrderBy(g => Order(g.Key)))
                 yield return (group.Key, group.First().Status!.Label, group.Count());
             if (Managed.Count(h => h.Status is null) is > 0 and var unset) yield return ("None", "No status yet", unset);
@@ -190,13 +192,18 @@
         else _error = result.Error;
     }
 
-    private List<HorseSummary> Shown => _filter switch
+    /// <summary>Client messages waiting under 72 hours go to the top, newest first (David, 1 Dec 2026); the rest keep their order.</summary>
+    private List<HorseSummary> Shown => FreshFirst(_filter switch
     {
         "All" => Managed,
+        "Reply" => _horses!.Where(h => h.Waiting is not null).OrderByDescending(h => h.Waiting!.LatestAt).ToList(),
         "None" => Managed.Where(h => h.Status is null).ToList(),
         "Gone" => _horses!.Where(h => !h.Managed).ToList(),
         var code => Managed.Where(h => h.Status?.Code == code).OrderBy(h => h.Status!.ExpectedOn ?? "9999").ThenBy(h => h.Name).ToList(),
-    };
+    });
+
+    private static List<HorseSummary> FreshFirst(List<HorseSummary> horses) =>
+        [.. horses.Where(h => h.Waiting is { Fresh: true }).OrderByDescending(h => h.Waiting!.LatestAt), .. horses.Where(h => h.Waiting is not { Fresh: true })];
 
     /// <summary>The statuses in the order a horse's life goes.</summary>
     private int Order(string code) => _options?.FindIndex(o => o.Code == code) ?? 0;

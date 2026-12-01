@@ -425,6 +425,20 @@ public static class ClientEndpoints
     /// The client with this id, to give a share to: the same people the Clients page lists. Null for anyone else: the house
     /// share, another business's client, and anyone only known as a horse's contact or from an email staff replied to.
     /// </summary>
+    /// <summary>Which of these people are clients, by the same rule as the Clients page (<see cref="WorldAsync"/>).</summary>
+    internal static async Task<HashSet<Guid>> ClientsAmongAsync(PaddocksideDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var houseId = (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
+        var parties = await db.Parties.AsNoTracking().Where(p => ids.Contains(p.Id) && p.Id != houseId)
+            .Select(p => new { p.Id, p.MadeClientAt, p.AddedAt }).ToListAsync(cancellationToken);
+        var contacts = (await db.HorseContacts.AsNoTracking().Where(c => ids.Contains(c.PartyId)).Select(c => c.PartyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+        var owners = (await db.Horses.AsNoTracking().SelectMany(h => h.Interests).Where(i => ids.Contains(i.PartyId)).Select(i => i.PartyId).Distinct()
+            .ToListAsync(cancellationToken)).ToHashSet();
+        var listed = (await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken)).SelectMany(l => l.Members).Select(m => m.PartyId).ToHashSet();
+        return parties.Where(p => p.MadeClientAt is not null || owners.Contains(p.Id) || listed.Contains(p.Id) || (p.AddedAt is not null && !contacts.Contains(p.Id)))
+            .Select(p => p.Id).ToHashSet();
+    }
+
     internal static async Task<Party?> ClientAsync(PaddocksideDbContext db, Guid? id, CancellationToken cancellationToken)
     {
         if (id is not { } partyId) return null;

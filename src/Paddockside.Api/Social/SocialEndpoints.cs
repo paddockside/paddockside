@@ -32,7 +32,7 @@ public static class SocialEndpoints
 
     /// <param name="Coming">Places taken by people coming.</param>
     public sealed record SocialSummary(Guid Id, string Title, string Kind, string KindLabel, string When, string Date, string? Venue, int? Places, int Coming,
-        int Invited, int Waiting, string Status, bool Past, int Unsent = 0);
+        int Invited, int Waiting, string Status, bool Past, int Unsent = 0, Horses.WaitingReplies.Summary? Replies = null);
 
     /// <param name="Unsent">On the list and not invited yet: nothing has been sent to them.</param>
     /// <param name="CantEmail">Not invited yet, and why an invitation can't be emailed to them.</param>
@@ -115,7 +115,16 @@ public static class SocialEndpoints
         var events = await db.SocialEvents.AsNoTracking().ToListAsync(cancellationToken);
         var attendees = (await db.SocialAttendees.AsNoTracking().ToListAsync(cancellationToken)).ToLookup(a => a.SocialEventId);
         var now = clock.GetUtcNow();
-        return Results.Ok(events.Select(e => Summary(e, attendees[e.Id].ToList(), now))
+        // Replies to its invitations and messages nobody has answered or set aside (David, 1 Dec 2026).
+        var replies = (await db.MailoutReplies.AsNoTracking().Where(r => r.HandledAt == null)
+                .Join(db.Mailouts.Where(m => m.SocialEventId != null), r => r.MailoutId, m => m.Id, (r, m) => new { m.SocialEventId, r.Id, r.PartyId, r.FromAddress, r.ReceivedAt })
+                .ToListAsync(cancellationToken)).ToLookup(r => r.SocialEventId!.Value);
+        var replyIds = replies.SelectMany(g => g).Select(r => r.PartyId).Distinct().ToList();
+        var names = await db.Parties.AsNoTracking().Where(p => replyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.DisplayName, cancellationToken);
+        Horses.WaitingReplies.Summary? Replies(Guid id) => Horses.WaitingReplies.Summarise(
+            replies[id].Select(r => new Horses.WaitingReplies.Waiting(r.Id, Guid.Empty, null, r.PartyId, names.GetValueOrDefault(r.PartyId) ?? r.FromAddress, r.ReceivedAt)).ToList(),
+            _ => null, now);
+        return Results.Ok(events.Select(e => Summary(e, attendees[e.Id].ToList(), now) with { Replies = Replies(e.Id) })
             .OrderBy(s => s.Past).ThenBy(s => s.Past ? "" : s.Date).ThenByDescending(s => s.Past ? s.Date : "")
             .ToList());
     }

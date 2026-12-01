@@ -48,7 +48,8 @@ public static class EventEndpoints
         string? Shared = null,
         string? FromRole = null,
         bool CanTagSender = false,
-        string? SendOnStep = null);
+        string? SendOnStep = null,
+        bool AwaitingReply = false);
 
     /// <summary>One photo, video or voice note; its file is at /api/media/{Id}.</summary>
     public sealed record MediaView(Guid Id, string Kind, string ContentType, string FileName, long Length);
@@ -168,6 +169,9 @@ public static class EventEndpoints
             ? (EventTypes.OwnerStepFor(i.StepCode) is { } owners ? StepLabel(owners) : "")
             : null;
 
+        // Client messages here nobody has answered yet: marked, with a way to say none is needed (David, 1 Dec 2026).
+        var awaiting = (await Horses.WaitingReplies.ForAsync(db, horse.Id, cancellationToken)).Where(w => w.EventId == e.Id).Select(w => w.ItemId).ToHashSet();
+
         var views = items
             .Where(i => i.InReplyToId is null && !superseded.Contains(i.Id))
             .OrderByDescending(i => i.OccurredAt)
@@ -207,7 +211,8 @@ public static class EventEndpoints
                         ? $"Shared with owners {Words.Recently(shared, now).ToLowerInvariant()}" : null,
                     i.Direction == StreamItemDirection.Inbound && RoleOf(i) is { } role ? HorseContact.Label(role) : null,
                     i is { Direction: StreamItemDirection.Inbound, InReplyToId: null } && i.Channel is not null && RoleOf(i) is null,
-                    i is { Direction: StreamItemDirection.Inbound, InReplyToId: null } ? SendOn(i) : null);
+                    i is { Direction: StreamItemDirection.Inbound, InReplyToId: null } ? SendOn(i) : null,
+                    awaiting.Contains(i.Id) || replies[i.Id].Any(r => awaiting.Contains(r.Id)));
             })
             .ToList();
 

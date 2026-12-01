@@ -179,4 +179,88 @@ public sealed partial class OwnerSignInTests
     }
 
     private sealed record RecipientsPreview(List<NewHorse> Going);
+
+    private sealed record HorseWaiting(int Count, string Line, bool Fresh, Guid? EventId);
+
+    private sealed record HorseListRow(Guid Id, HorseWaiting? Waiting);
+
+    private sealed record WaitingItem(Guid Id, string Body, bool AwaitingReply);
+
+    private sealed record WaitingEventPage(List<WaitingItem> Items);
+
+    [Fact]
+    public async Task A_clients_message_waits_for_a_reply_on_the_horse_list_until_answered_or_set_aside()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        async Task<HorseWaiting?> WaitingAsync() => (await staff.GetFromJsonAsync<List<HorseListRow>>("/api/horses"))!.Single(h => h.Id == seed.HorseId).Waiting;
+        async Task<Guid> PostAsync(Func<Paddockside.Domain.Horse, Paddockside.Domain.Event, Party?, StreamItem> make, Guid? from)
+        {
+            await using var context = db.ContextFor(seed.TenantId);
+            var horse = await context.Horses.SingleAsync(h => h.Id == seed.HorseId);
+            var e = await context.Events.SingleAsync(x => x.Id == seed.EventId);
+            var party = from is { } id ? await context.Parties.SingleAsync(p => p.Id == id) : null;
+            var item = make(horse, e, party);
+            context.StreamItems.Add(item);
+            await context.SaveChangesAsync();
+            return item.Id;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        Assert.NotNull(await WaitingAsync()); // the seeded owner's reply, unanswered: set aside, to start clean
+        await using (var context = db.ContextFor(seed.TenantId))
+        {
+            foreach (var m in await context.StreamItems.Where(i => i.HorseId == seed.HorseId && i.Direction == StreamItemDirection.Inbound && i.Kind == StreamItemKind.Message).ToListAsync())
+                m.NoReplyNeeded(now);
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Null(await WaitingAsync());
+
+        // Bob wrote to the horse four days ago: still waiting, but greyed. Then Ann, an hour ago: it stands out, with her name and the event.
+        var bob = await PostAsync((h, _, p) => StreamItem.FromOwner(h, null, p!, "Any news on the scan?", now.AddDays(-4)), seed.BobId);
+        Assert.Equal((1, false), ((await WaitingAsync())!.Count, (await WaitingAsync())!.Fresh));
+        var ann = await PostAsync((h, e, p) => StreamItem.FromOwner(h, e, p!, "Can I come and watch her work?", now.AddHours(-1)), seed.AnnId);
+        var waiting = (await WaitingAsync())!;
+        Assert.Equal((2, true, seed.EventId), (waiting.Count, waiting.Fresh, waiting.EventId));
+        Assert.StartsWith("2 waiting for a reply · Ann Owner, ", waiting.Line);
+
+        // A trainer's email and an answer to a question don't wait.
+        var trainer = new Party(seed.TenantId, "Tess Trainer");
+        await using (var context = db.ContextFor(seed.TenantId))
+        {
+            context.Parties.Add(trainer);
+            context.HorseContacts.Add(new HorseContact(await context.Horses.SingleAsync(h => h.Id == seed.HorseId), trainer, ContactRole.Trainer, now));
+            await context.SaveChangesAsync();
+        }
+
+        await PostAsync((h, e, _) => StreamItem.Inbound(h, e, "Work", "She worked well.", "Tess Trainer", trainer.Id, "Email", now.AddMinutes(-30)), null);
+        await using (var context = db.ContextFor(seed.TenantId)) // asked before Ann wrote, so it doesn't answer her
+        {
+            var h = await context.Horses.SingleAsync(x => x.Id == seed.HorseId);
+            var e = await context.Events.SingleAsync(x => x.Id == seed.EventId);
+            var question = StreamItem.Message(h, e, "Tickets", "How many tickets?", StreamItemScope.Owners, now.AddHours(-2), "Staff");
+            context.StreamItems.AddRange(question, question.Reply(h, e, "Ann Owner", seed.AnnId, "Email", "My answer: 2", now.AddMinutes(-10)));
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal(2, (await WaitingAsync())!.Count);
+
+        // On the event: Ann's message is marked. An update to all the owners answers both.
+        Assert.True((await staff.GetFromJsonAsync<WaitingEventPage>($"/api/events/{seed.EventId}"))!.Items.Single(i => i.Id == ann).AwaitingReply);
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostApiAsync($"/api/horses/{seed.HorseId}/updates",
+            new { key = Guid.NewGuid(), eventId = seed.EventId, scope = "Owners", body = "She's in work; come Thursday.", uploadIds = Array.Empty<Guid>(), namedParties = Array.Empty<Guid>() })).StatusCode);
+        Assert.Equal((1, false), ((await WaitingAsync())!.Count, (await WaitingAsync())!.Fresh)); // Bob's wasn't about that event
+
+        // Ann writes again; "no reply needed" sets it aside, on the event and the list. A viewer can't.
+        var thanks = await PostAsync((h, e, p) => StreamItem.FromOwner(h, e, p!, "Thanks!", DateTimeOffset.UtcNow.AddSeconds(5)), seed.AnnId);
+        Assert.Equal(2, (await WaitingAsync())!.Count);
+        using var viewer = await Api.SignedInAsync(seed.TenantId, MemberRole.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostApiAsync($"/api/items/{thanks}/no-reply-needed", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync($"/api/items/{thanks}/no-reply-needed", new { })).StatusCode);
+        Assert.Equal(1, (await WaitingAsync())!.Count);
+        Assert.False((await staff.GetFromJsonAsync<WaitingEventPage>($"/api/events/{seed.EventId}"))!.Items.Single(i => i.Id == thanks).AwaitingReply);
+        await staff.PostApiAsync($"/api/items/{bob}/no-reply-needed", new { });
+        Assert.Null(await WaitingAsync());
+    }
 }

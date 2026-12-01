@@ -171,6 +171,18 @@ public sealed class StreamItem
     /// <summary>Replies: the message this answers.</summary>
     public Guid? InReplyToId { get; private set; }
 
+    /// <summary>
+    /// Staff said a client's message needs no reply ("thanks!"), so it stops waiting for one (David, 1 Dec 2026). A message is
+    /// otherwise answered by anything staff send on its event that reaches the client afterwards.
+    /// </summary>
+    public DateTimeOffset? NoReplyNeededAt { get; private set; }
+
+    public void NoReplyNeeded(DateTimeOffset at)
+    {
+        if (Kind != StreamItemKind.Message || Direction != StreamItemDirection.Inbound) throw new DomainException("Only a message that came in can be set aside.");
+        NoReplyNeededAt ??= at;
+    }
+
     /// <summary>How it arrived or went: email, text message, portal.</summary>
     public string? Channel { get; private set; }
 

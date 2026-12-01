@@ -1,0 +1,21 @@
+@*
+    A client waiting for an answer, on a horse or social event's row (David, 1 Dec 2026): bold and coloured for 72 hours,
+    then greyed, until someone answers or says no reply is needed. Links to where it's answered.
+*@
+@if (Waiting is { } w)
+{
+    <a href="@Href" class="@(w.Fresh
+            ? "inline-flex max-w-full items-start gap-2 justify-self-start rounded-control bg-status-warning-fg px-3 py-1 text-small font-strong text-surface-raised"
+            : "inline-flex max-w-full items-start gap-2 justify-self-start text-small text-text-muted") underline-offset-4 hover:underline">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="mt-[2px] size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span class="min-w-0 break-words">@w.Line</span>
+    </a>
+}
+
+@code {
+    [Parameter, EditorRequired] public WaitingSummary? Waiting { get; set; }
+
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+}

@@ -20,7 +20,8 @@ public static class HorseEndpoints
     /// <param name="Stale">The status hasn't changed for four weeks: worth checking it's still right.</param>
     /// <param name="NextEvent">"Randwick, Race 6 · Saturday 21 November · next: Accepted".</param>
     public sealed record HorseSummary(Guid Id, string Name, bool Managed, DateTimeOffset? ManagedSince, int CurrentOwners,
-        StatusEndpoints.StatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null);
+        StatusEndpoints.StatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null,
+        WaitingReplies.Summary? Waiting = null);
 
     public sealed record HorseDetail(
         Guid Id,
@@ -88,12 +89,19 @@ public static class HorseEndpoints
             return $"{e.Title} · {Words.Day(e.KeyDate!.Value, now)}{(step is null ? "" : $" · next: {step.Label}")}";
         }
 
+        // Client messages nobody has answered, and the events they're on (David, 1 Dec 2026).
+        var waiting = (await WaitingReplies.ForAsync(db, null, cancellationToken)).ToLookup(w => w.HorseId);
+        var waitingOn = waiting.SelectMany(g => g).Select(w => w.EventId).OfType<Guid>().Distinct().ToList();
+        var titles = await db.Events.AsNoTracking().Where(e => waitingOn.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Title, cancellationToken);
+        string? TitleOf(Guid? id) => id is { } e ? titles.GetValueOrDefault(e) : null;
+
         return horses
             .Select(h => new HorseSummary(h.Id, h.Name, h.CurrentManagementPeriod is not null, h.CurrentManagementPeriod?.From, CurrentOwners(h),
                 statuses.TryGetValue(h.Id, out var status) ? StatusEndpoints.ToView(status, now) : null,
                 status is not null && now - status.SetAt > StatusEndpoints.Stale,
                 upcoming.TryGetValue(h.Id, out var next) ? next.Id : null,
-                next is null ? null : Next(next)))
+                next is null ? null : Next(next),
+                WaitingReplies.Summarise(waiting[h.Id].ToList(), TitleOf, now)))
             .OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

@@ -16,7 +16,7 @@ public sealed record SessionInfo(string Email, string TenantName, string Role, b
 /// <param name="Stale">Unchanged for four weeks: worth checking.</param>
 /// <param name="NextEvent">"Randwick, Race 6 · Saturday 21 November · next: Accepted".</param>
 public sealed record HorseSummary(Guid Id, string Name, bool Managed, DateTimeOffset? ManagedSince, int CurrentOwners,
-    HorseStatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null);
+    HorseStatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null, WaitingSummary? Waiting = null);
 
 /// <param name="Code">The value to send back ("Spelling"); <c>Label</c> is how it reads ("Injured / rehab").</param>
 /// <param name="Line">What owners read: "Spelling at Riverbank Farm. Usual 6-week spell; back in work late December."</param>
@@ -33,7 +33,7 @@ public sealed record SocialKindOption(string Code, string Label);
 
 /// <param name="Coming">Places taken by people coming.</param>
 public sealed record SocialSummary(Guid Id, string Title, string Kind, string KindLabel, string When, string Date, string? Venue, int? Places, int Coming,
-    int Invited, int Waiting, string Status, bool Past, int Unsent = 0);
+    int Invited, int Waiting, string Status, bool Past, int Unsent = 0, WaitingSummary? Replies = null);
 
 /// <param name="Status">Invited, Coming, Maybe, NotComing or Waiting.</param>
 public sealed record SocialAttendeeLine(Guid PartyId, string Name, string? Email, string Status, string StatusLabel, int Places, string? Note, string? AnsweredBy,
@@ -101,7 +101,12 @@ public sealed record ItemView(
     string? Shared = null,
     string? FromRole = null,
     bool CanTagSender = false,
-    string? SendOnStep = null);
+    string? SendOnStep = null,
+    bool AwaitingReply = false);
+
+/// <summary>Client messages nobody has answered: "2 waiting for a reply · Sam Example, today, 3:15 pm · Randwick".</summary>
+/// <param name="Fresh">The newest came in within 72 hours: it stands out; after that it's greyed.</param>
+public sealed record WaitingSummary(int Count, string Line, bool Fresh, DateTimeOffset LatestAt, Guid? EventId);
 
 /// <summary>A photo, video or voice note; its file is at api/media/{Id}.</summary>
 public sealed record MediaView(Guid Id, string Kind, string ContentType, string FileName, long Length);
@@ -737,6 +742,9 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<DeliveryReport>> DeliveryReportAsync(Guid eventId) => GetAsync<DeliveryReport>($"api/reports/delivery/{eventId}");
 
     public Task<ApiResult<UnreachedReport>> UnreachedAsync(int last, int days) => GetAsync<UnreachedReport>($"api/reports/unreached?last={last}&days={days}");
+
+    /// <summary>A client's message, or the replies under something sent, needs no answer: it stops waiting.</summary>
+    public Task<ApiResult<object>> NoReplyNeededAsync(Guid itemId) => PostAsync<object>($"api/items/{itemId}/no-reply-needed", new { });
 
     public Task<ApiResult<RepliedToSender>> ReplyToSenderAsync(Guid itemId, string body) =>
         PostAsync<RepliedToSender>($"api/items/{itemId}/reply-to-sender", new { body });
