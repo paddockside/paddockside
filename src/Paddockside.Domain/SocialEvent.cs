@@ -67,6 +67,23 @@ public sealed class SocialEvent
 
     public DateTimeOffset CreatedAt { get; }
 
+    /// <summary>How long after it ends an event moves to the archive by itself (David, 2 Dec 2026).</summary>
+    public static readonly TimeSpan ArchivedAfter = TimeSpan.FromDays(30);
+
+    /// <summary>When staff archived it by hand; null if they didn't.</summary>
+    public DateTimeOffset? ArchivedAt { get; private set; }
+
+    /// <summary>When staff brought it back from the archive: it then stays out, even past its 30 days, until archived again.</summary>
+    public DateTimeOffset? BroughtBackAt { get; private set; }
+
+    /// <summary>Archived by hand, or ended over 30 days ago and never brought back.</summary>
+    public bool IsArchived(DateTimeOffset now) =>
+        ArchivedAt is not null || (BroughtBackAt is null && now - (EndsAt ?? StartsAt) > ArchivedAfter);
+
+    public void Archive(DateTimeOffset at) => (ArchivedAt, BroughtBackAt) = (ArchivedAt ?? at, null);
+
+    public void BringBack(DateTimeOffset at) => (ArchivedAt, BroughtBackAt) = (null, at);
+
     public void Change(string title, SocialKind kind, DateTimeOffset startsAt, DateTimeOffset? endsAt, string? venue, int? places, string? notes)
     {
         if (string.IsNullOrWhiteSpace(title)) throw new DomainException("Give it a name, like \"Christmas Lunch\".");

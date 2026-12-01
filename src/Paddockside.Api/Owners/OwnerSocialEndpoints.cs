@@ -48,7 +48,7 @@ public static class OwnerSocialEndpoints
         var mine = await db.SocialAttendees.AsNoTracking().Where(a => a.PartyId == partyId).ToListAsync(cancellationToken);
         var ids = mine.Where(a => !a.NotInvitedYet).Select(a => a.SocialEventId).ToList();
         var events = await db.SocialEvents.AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(cancellationToken);
-        return Results.Ok(events.Where(e => !IsPast(e, now)).OrderBy(e => e.StartsAt)
+        return Results.Ok(events.Where(e => !IsPast(e, now) && !e.IsArchived(now)).OrderBy(e => e.StartsAt)
             .Select(e => View(e, mine.Single(a => a.SocialEventId == e.Id), now)).ToList());
     }
 

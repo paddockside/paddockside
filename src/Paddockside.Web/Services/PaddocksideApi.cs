@@ -33,7 +33,7 @@ public sealed record SocialKindOption(string Code, string Label);
 
 /// <param name="Coming">Places taken by people coming.</param>
 public sealed record SocialSummary(Guid Id, string Title, string Kind, string KindLabel, string When, string Date, string? Venue, int? Places, int Coming,
-    int Invited, int Waiting, string Status, bool Past, int Unsent = 0, WaitingSummary? Replies = null);
+    int Invited, int Waiting, string Status, bool Past, int Unsent = 0, WaitingSummary? Replies = null, bool Archived = false, string? ArchivedNote = null);
 
 /// <param name="Status">Invited, Coming, Maybe, NotComing or Waiting.</param>
 public sealed record SocialAttendeeLine(Guid PartyId, string Name, string? Email, string Status, string StatusLabel, int Places, string? Note, string? AnsweredBy,
@@ -688,6 +688,13 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<object>> UpdateSocialEventAsync(Guid id, SocialRequest request) => PutAsync<object>($"api/social/{id}", request);
 
     public Task<ApiResult<object>> SetSocialStatusAsync(Guid id, string status) => PostAsync<object>($"api/social/{id}/status", new { status });
+
+    public Task<ApiResult<object>> ArchiveSocialEventAsync(Guid id) => PostAsync<object>($"api/social/{id}/archive", new { });
+
+    public Task<ApiResult<object>> BringBackSocialEventAsync(Guid id) => PostAsync<object>($"api/social/{id}/bring-back", new { });
+
+    /// <summary>Temporary, for clearing out test events (2 Dec 2026).</summary>
+    public Task<ApiResult<object>> DeleteSocialEventAsync(Guid id, string confirm) => PostAsync<object>($"api/social/{id}/delete", new { confirm });
 
     /// <summary>People, and everyone on these client lists, onto the event's list. Nothing is sent.</summary>
     public Task<ApiResult<SocialAdded>> AddSocialAttendeesAsync(Guid id, IEnumerable<Guid> clientIds, IEnumerable<Guid> listIds) =>

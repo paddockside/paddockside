@@ -149,6 +149,90 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/my/social")).StatusCode);
     }
 
+    private sealed record ArchiveRow(Guid Id, bool Past, bool Archived, string? ArchivedNote);
+
+    [Fact]
+    public async Task Social_events_are_archived_by_hand_or_30_days_after_and_brought_back()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        using var viewer = await Api.SignedInAsync(seed.TenantId, MemberRole.Viewer);
+        using var ann = await SignInAsync(seed.AnnEmail);
+        string Day(int days) => DateTime.Today.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        async Task<Guid> MakeAsync(string title, int days) =>
+            (await (await staff.PostApiAsync("/api/social", new { title, kind = "Lunch", date = Day(days) })).Content.ReadFromJsonAsync<SocialMade>())!.Id;
+        async Task<ArchiveRow> RowAsync(Guid id) => (await staff.GetFromJsonAsync<List<ArchiveRow>>("/api/social"))!.Single(r => r.Id == id);
+
+        var soon = await MakeAsync("Test lunch", 10);
+        var lastWeek = await MakeAsync("Last week's lunch", -7);
+        var longAgo = await MakeAsync("Winter lunch", -40);
+        Assert.Equal((false, false), ((await RowAsync(soon)).Past, (await RowAsync(soon)).Archived));
+        Assert.Equal((true, false), ((await RowAsync(lastWeek)).Past, (await RowAsync(lastWeek)).Archived));
+        Assert.Equal((true, "Archived 30 days after it ended"), ((await RowAsync(longAgo)).Archived, (await RowAsync(longAgo)).ArchivedNote));
+
+        // By hand, even before it happens: owners stop seeing it. A viewer can't.
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostApiAsync($"/api/social/{soon}/invite", new { subject = "Test lunch", body = "Hello.",
+            listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds = new[] { seed.AnnId } })).StatusCode);
+        await DispatchAsync();
+        Assert.Single((await ann.GetFromJsonAsync<List<PortalInvitation>>("/api/my/social"))!);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostApiAsync($"/api/social/{soon}/archive", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync($"/api/social/{soon}/archive", new { })).StatusCode);
+        Assert.True((await RowAsync(soon)).Archived);
+        Assert.StartsWith("Archived ", (await RowAsync(soon)).ArchivedNote);
+        Assert.Empty((await ann.GetFromJsonAsync<List<PortalInvitation>>("/api/my/social"))!);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync($"/api/social/{soon}/bring-back", new { })).StatusCode);
+        Assert.False((await RowAsync(soon)).Archived);
+        Assert.Single((await ann.GetFromJsonAsync<List<PortalInvitation>>("/api/my/social"))!);
+
+        // Brought back past its 30 days: it stays out until archived again.
+        await staff.PostApiAsync($"/api/social/{longAgo}/bring-back", new { });
+        Assert.Equal((true, false), ((await RowAsync(longAgo)).Past, (await RowAsync(longAgo)).Archived));
+        await staff.PostApiAsync($"/api/social/{longAgo}/archive", new { });
+        Assert.True((await RowAsync(longAgo)).Archived);
+
+        // Another business can't touch them.
+        using var other = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostApiAsync($"/api/social/{soon}/archive", new { })).StatusCode);
+        await using var context = db.ContextFor(seed.TenantId);
+        Assert.Contains(await context.AuditEntries.Where(a => a.Action == "social.archived").Select(a => a.Summary).ToListAsync(), s => s == "Archived \"Test lunch\"");
+    }
+
+    [Fact]
+    public async Task An_admin_deletes_a_test_event_for_good_with_its_invitations_and_replies()
+    {
+        var seed = await SeedAsync();
+        using var admin = await Api.SignedInAsync(seed.TenantId, MemberRole.TenantAdmin);
+        using var manager = await Api.SignedInAsync(seed.TenantId, MemberRole.Manager);
+        var day = DateTime.Today.AddDays(20).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var id = (await (await admin.PostApiAsync("/api/social", new { title = "Test golf day", kind = "Golf", date = day })).Content.ReadFromJsonAsync<SocialMade>())!.Id;
+        var keep = (await (await admin.PostApiAsync("/api/social", new { title = "Christmas Lunch", kind = "Lunch", date = day })).Content.ReadFromJsonAsync<SocialMade>())!.Id;
+        foreach (var e in new[] { id, keep })
+            await admin.PostApiAsync($"/api/social/{e}/invite", new { subject = "Test golf day", body = "Tee off at 9.",
+                listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds = new[] { seed.AnnId, seed.BobId } });
+        await DispatchAsync();
+        var invitation = Api.Emails.Sent.First(s => s.Email.Subject == "Test golf day" && s.Email.ToAddress == seed.AnnEmail).Email;
+        await InboundEmailAsync(invitation.ReplyTo, seed.AnnEmail, "RE: Test golf day", "Count me in");
+        using (var ann = await SignInAsync(seed.AnnEmail))
+            await ann.PostApiAsync($"/api/my/social/{id}/answer", new { answer = "Coming", places = 1 });
+
+        // Only an admin, only after typing DELETE, only their own business's.
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostApiAsync($"/api/social/{id}/delete", new { confirm = "DELETE" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostApiAsync($"/api/social/{id}/delete", new { confirm = "delete it" })).StatusCode);
+        using var other = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostApiAsync($"/api/social/{id}/delete", new { confirm = "DELETE" })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostApiAsync($"/api/social/{id}/delete", new { confirm = " DELETE " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/social/{id}")).StatusCode);
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<List<ArchiveRow>>("/api/social"))!, r => r.Id == id);
+        Assert.Equal(2, (await admin.GetFromJsonAsync<SocialPage>($"/api/social/{keep}"))!.Attendees.Count); // the other is untouched
+        await using var context = db.ContextFor(seed.TenantId);
+        Assert.False(await context.Mailouts.AnyAsync(m => m.SocialEventId == id));
+        Assert.False(await context.SocialAttendees.AnyAsync(a => a.SocialEventId == id));
+        Assert.True(await context.Mailouts.AnyAsync(m => m.SocialEventId == keep));
+        Assert.Contains(await context.AuditEntries.Where(a => a.Action == "social.deleted").Select(a => a.Summary).ToListAsync(),
+            s => s.StartsWith("Deleted \"Test golf day\"", StringComparison.Ordinal) && s.EndsWith("with 2 on its guest list and 1 invitations and messages", StringComparison.Ordinal));
+    }
+
     private sealed record UnsentHead(int Invited, int Unsent);
 
     private sealed record UnsentLine(Guid PartyId, string Status, string StatusLabel, bool Unsent);

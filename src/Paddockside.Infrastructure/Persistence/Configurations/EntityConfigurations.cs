@@ -110,6 +110,8 @@ internal sealed class SocialEventConfiguration : IEntityTypeConfiguration<Social
         b.Property(x => x.Places);
         b.Property(x => x.Notes).HasMaxLength(SocialEvent.NotesLength);
         b.Property(x => x.CreatedAt);
+        b.Property(x => x.ArchivedAt);
+        b.Property(x => x.BroughtBackAt);
         b.HasIndex("TenantId", nameof(SocialEvent.StartsAt));
     }
 }

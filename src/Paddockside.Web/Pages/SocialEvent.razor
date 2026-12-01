@@ -35,6 +35,10 @@
                 {
                     <span class="badge bg-surface-sunken text-text-muted">@e.Status</span>
                 }
+                @if (e.Archived)
+                {
+                    <span class="badge bg-surface-sunken text-text-muted" title="@e.ArchivedNote">Archived</span>
+                }
                 @if (CanEdit && !_editing)
                 {
                     <button type="button" class="btn-secondary min-h-[36px] px-4" @onclick="() => _editing = true">Change details</button>
@@ -164,7 +168,42 @@
                 {
                     <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick='() => StatusAsync("Open")'>Open it again</button>
                 }
+                @if (e.Archived)
+                {
+                    <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick="BringBackAsync">Bring it back from the archive</button>
+                }
+                else
+                {
+                    <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick="ArchiveAsync">Archive</button>
+                }
+                @if (IsAdmin && !_deleting)
+                {
+                    <button type="button" class="text-status-danger-fg underline underline-offset-4" disabled="@_busy" @onclick="() => (_deleting, _confirm) = (true, string.Empty)">Delete for good…</button>
+                }
             </div>
+            @if (e.Archived && e.ArchivedNote is { } how)
+            {
+                <p class="text-small text-text-muted">@how. Owners no longer see it.</p>
+            }
+        }
+
+        @* TEMPORARY (David, 2 Dec 2026): for clearing out test events once; removed in the next build. *@
+        @if (IsAdmin && _deleting)
+        {
+            <section class="grid gap-3 rounded-card border border-status-danger-fg bg-status-danger-bg px-4 py-4" aria-labelledby="delete-heading">
+                <h2 id="delete-heading" class="text-status-danger-fg">Delete "@e.Title" for good?</h2>
+                <p>This removes the event, its guest list, its invitations and messages, and every reply. It can't be undone. Emails already sent stay in people's inboxes.</p>
+                <form class="grid gap-3" @onsubmit="DeleteAsync" @onsubmit:preventDefault>
+                    <div class="field">
+                        <label class="field-label" for="confirm-delete">Type DELETE to confirm</label>
+                        <input id="confirm-delete" class="input max-w-[16rem]" autocomplete="off" @bind="_confirm" @bind:event="oninput" />
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="submit" class="btn-primary !bg-status-danger-fg" disabled="@(_busy || _confirm.Trim() != "DELETE")">Delete for good</button>
+                        <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => _deleting = false">Keep it</button>
+                    </div>
+                </form>
+            </section>
         }
     }
 </div>
@@ -184,7 +223,8 @@
 
     private SocialDetail? _event;
     private string? _error, _saved, _note;
-    private bool _editing, _adding, _busy, _messaging;
+    private bool _editing, _adding, _busy, _messaging, _deleting;
+    private string _confirm = "";
     private Guid? _changing;
     private string _status = "Coming";
     private int _places = 1;
@@ -286,6 +326,8 @@
         [("Coming", "Coming"), ("Maybe", "Maybe"), ("NotComing", "Not coming"), ("Waiting", "Waiting list"), ("Invited", "No answer yet")];
 
     private bool CanEdit => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
+
+    private bool IsAdmin => Session.Current?.Role is "TenantAdmin";
 
     /// <summary>"today, 9:40 am" reads on after "replied"; a day name keeps its capital.</summary>
     private static string Since(string at) => at.StartsWith("Today") || at.StartsWith("Yesterday") ? char.ToLowerInvariant(at[0]) + at[1..] : at;
@@ -394,6 +436,53 @@
             if (!result.Succeeded) { _error = result.Error; return; }
             (_changing, _saved) = (null, $"{a.Name} is off the list.");
             await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ArchiveAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Api.ArchiveSocialEventAsync(Id);
+            if (!result.Succeeded) { _error = result.Error; return; }
+            _saved = "Archived. It's under \"Show archived\" on the Social page.";
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task BringBackAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Api.BringBackSocialEventAsync(Id);
+            if (!result.Succeeded) { _error = result.Error; return; }
+            _saved = "Back on the Social page.";
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Api.DeleteSocialEventAsync(Id, _confirm);
+            if (!result.Succeeded) { _error = result.Error; return; }
+            Navigation.NavigateTo("social");
         }
         finally
         {

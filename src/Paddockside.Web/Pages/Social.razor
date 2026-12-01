@@ -50,8 +50,13 @@
     }
     else
     {
+        @if (_events.All(e => e.Archived))
+        {
+            <div class="card"><p>Nothing coming up or recent. Create a social event, or open an archived one below.</p></div>
+        }
+
         @* Replies waiting under 72 hours go to the top of their section, newest first (David, 1 Dec 2026). *@
-        @foreach (var (heading, events) in new[] { ("Coming up", FreshFirst(_events.Where(e => !e.Past))), ("Past", FreshFirst(_events.Where(e => e.Past))) })
+        @foreach (var (heading, events) in new[] { ("Coming up", FreshFirst(_events.Where(e => !e.Past && !e.Archived))), ("Past", FreshFirst(_events.Where(e => e.Past && !e.Archived))) })
         {
             @if (events.Count > 0)
             {
@@ -82,6 +87,35 @@
                     </ul>
                 </section>
             }
+        }
+
+        @* Archived by hand, or 30 days after they ended (David, 2 Dec 2026): out of the way, never gone. *@
+        var archived = _events.Where(e => e.Archived).OrderByDescending(e => e.Date).ToList();
+        @if (archived.Count > 0)
+        {
+            <details class="group grid gap-2">
+                <summary class="cursor-pointer justify-self-start text-small font-strong text-text-muted underline-offset-4 hover:underline">
+                    <span class="group-open:hidden">Show archived (@archived.Count)</span><span class="hidden group-open:inline">Hide archived (@archived.Count)</span>
+                </summary>
+                <ul class="card mt-2 grid !p-0">
+                    @foreach (var e in archived)
+                    {
+                        <li class="border-b border-border-subtle last:border-b-0">
+                            <a href="social/@e.Id" class="grid gap-1 px-4 py-3 text-text-muted hover:bg-surface-sunken">
+                                <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    <span class="font-strong">@e.Title</span>
+                                    <span class="text-small">@e.KindLabel</span>
+                                    @if (e.Status != "Open")
+                                    {
+                                        <span class="badge bg-surface-sunken text-text-muted">@e.Status</span>
+                                    }
+                                </span>
+                                <span class="text-small">@e.When@(e.Venue is null ? null : $" · {e.Venue}")</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </details>
         }
     }
 </div>

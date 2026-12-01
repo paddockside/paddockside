@@ -32,7 +32,7 @@ public static class SocialEndpoints
 
     /// <param name="Coming">Places taken by people coming.</param>
     public sealed record SocialSummary(Guid Id, string Title, string Kind, string KindLabel, string When, string Date, string? Venue, int? Places, int Coming,
-        int Invited, int Waiting, string Status, bool Past, int Unsent = 0, Horses.WaitingReplies.Summary? Replies = null);
+        int Invited, int Waiting, string Status, bool Past, int Unsent = 0, Horses.WaitingReplies.Summary? Replies = null, bool Archived = false, string? ArchivedNote = null);
 
     /// <param name="Unsent">On the list and not invited yet: nothing has been sent to them.</param>
     /// <param name="CantEmail">Not invited yet, and why an invitation can't be emailed to them.</param>
@@ -75,6 +75,9 @@ public static class SocialEndpoints
 
     public sealed record StatusRequest(string Status);
 
+    /// <param name="Confirm">"DELETE", typed by them.</param>
+    public sealed record DeleteRequest(string? Confirm);
+
     public sealed record Created(Guid Id);
 
     public sealed record KindOption(string Code, string Label);
@@ -95,6 +98,9 @@ public static class SocialEndpoints
         social.MapGet("/{id:guid}", Get);
         social.MapPut("/{id:guid}", Update);
         social.MapPost("/{id:guid}/status", SetStatus);
+        social.MapPost("/{id:guid}/archive", Archive);
+        social.MapPost("/{id:guid}/bring-back", BringBack);
+        social.MapPost("/{id:guid}/delete", DeleteForGood);
         social.MapPost("/{id:guid}/attendees", Add);
         social.MapPut("/{id:guid}/attendees/{partyId:guid}", SetAttendee);
         social.MapPost("/{id:guid}/attendees/{partyId:guid}/remove", Remove);
@@ -221,6 +227,66 @@ public static class SocialEndpoints
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(e.TenantId, "social.status", $"\"{e.Title}\" is now {e.Status.ToString().ToLowerInvariant()}", "SocialEvent", e.Id,
             cancellationToken: cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>Out of Coming up and Past, into the archive (David, 2 Dec 2026). Owners stop seeing it.</summary>
+    private static async Task<IResult> Archive(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
+        var e = await db.SocialEvents.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+        e.Archive(clock.GetUtcNow());
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(e.TenantId, "social.archived", $"Archived \"{e.Title}\"", "SocialEvent", e.Id, cancellationToken: cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>Back on the list; it stays there, even past its 30 days, until archived again.</summary>
+    private static async Task<IResult> BringBack(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
+        var e = await db.SocialEvents.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+        e.BringBack(clock.GetUtcNow());
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(e.TenantId, "social.brought-back", $"Brought \"{e.Title}\" back from the archive", "SocialEvent", e.Id, cancellationToken: cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// TEMPORARY (David, 2 Dec 2026): a one-off clear-out of test events. An admin deletes one for good, with its guest list,
+    /// invitations, messages and replies, after typing DELETE. To be removed in the next build; archiving is the way after that.
+    /// </summary>
+    private static async Task<IResult> DeleteForGood(Guid id, DeleteRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        if (user.FindFirstValue(SessionClaims.Role) != nameof(MemberRole.TenantAdmin))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can delete a social event for good.");
+        if (request.Confirm?.Trim() != "DELETE") return Problem("Type DELETE to confirm.");
+        var e = await db.SocialEvents.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (e is null) return Results.NotFound();
+
+        var mailoutIds = await db.Mailouts.Where(m => m.SocialEventId == id).Select(m => m.Id).ToListAsync(cancellationToken);
+        // All or nothing; the database's retry strategy runs the whole transaction again if the connection drops.
+        var guests = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await db.MailoutAnswers.Where(a => mailoutIds.Contains(a.MailoutId)).ExecuteDeleteAsync(cancellationToken);
+            await db.MailoutReplies.Where(r => mailoutIds.Contains(r.MailoutId)).ExecuteDeleteAsync(cancellationToken);
+            await db.InboundMessages.Where(m => m.MailoutId != null && mailoutIds.Contains(m.MailoutId.Value)).ExecuteDeleteAsync(cancellationToken);
+            var count = await db.SocialAttendees.Where(a => a.SocialEventId == id).ExecuteDeleteAsync(cancellationToken);
+            await db.MailoutRecipients.Where(r => mailoutIds.Contains(r.MailoutId)).ExecuteDeleteAsync(cancellationToken);
+            await db.MailoutAttachments.Where(a => a.MailoutId != null && mailoutIds.Contains(a.MailoutId.Value)).ExecuteDeleteAsync(cancellationToken);
+            await db.Mailouts.Where(m => m.SocialEventId == id).ExecuteDeleteAsync(cancellationToken);
+            await db.SocialEvents.Where(x => x.Id == id).ExecuteDeleteAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return count;
+        });
+
+        await audit.RecordAsync(e.TenantId, "social.deleted",
+            $"Deleted \"{e.Title}\" ({Words.Day(e.StartsAt, e.StartsAt)}) for good, with {guests} on its guest list and {mailoutIds.Count} invitations and messages",
+            "SocialEvent", e.Id, cancellationToken: cancellationToken);
         return Results.NoContent();
     }
 
@@ -533,7 +599,8 @@ public static class SocialEndpoints
         return new SocialSummary(e.Id, e.Title, e.Kind.ToString(), SocialEvent.Label(e.Kind), When(e), Words.Local(e.StartsAt).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             e.Venue, e.Places, attendees.Where(a => a.Counts).Sum(a => a.Places), attendees.Count(a => a.Status == AttendeeStatus.Invited && !a.NotInvitedYet),
             attendees.Where(a => a.Status == AttendeeStatus.Waiting).Sum(a => a.Places), e.Status.ToString(),
-            Words.Local(last).Date < Words.Local(now).Date, attendees.Count(a => a.NotInvitedYet));
+            Words.Local(last).Date < Words.Local(now).Date, attendees.Count(a => a.NotInvitedYet), null, e.IsArchived(now),
+            e.ArchivedAt is { } at ? $"Archived {Formatting.Words.Day(at, now)}" : e.IsArchived(now) ? "Archived 30 days after it ended" : null);
     }
 
     /// <summary>"Saturday 12 December 2026, 12:30 pm", or "Tuesday 3 November 2026 to Friday 6 November 2026" for a tour.</summary>
