@@ -158,7 +158,12 @@
         _form.Password = "";
         if (!result.Succeeded) { _error = result.Error; return; }
 
-        if (result.Value!.Next == "enrol")
+        if (result.Value!.Next == "done")
+        {
+            // Typed their code on this device within 12 months: the password was enough.
+            await Finish();
+        }
+        else if (result.Value!.Next == "enrol")
         {
             Go(Step.Enrol);
             var enrolment = await Api.StartEnrolmentAsync();

@@ -17,6 +17,8 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<StaffDevice> StaffDevices => Set<StaffDevice>();
 
+    public DbSet<RememberedDevice> RememberedDevices => Set<RememberedDevice>();
+
     public DbSet<StaffInvitation> StaffInvitations => Set<StaffInvitation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -61,6 +63,17 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasKey(d => d.Id);
             b.Property(d => d.Label).HasMaxLength(StaffDevice.LabelLength);
             b.HasIndex(d => d.PersonId);
+            b.HasOne<Person>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RememberedDevice>(b =>
+        {
+            b.HasKey(d => d.Id);
+            b.Property(d => d.Label).HasMaxLength(RememberedDevice.LabelLength);
+            b.Property(d => d.TokenHash).HasMaxLength(64).IsUnicode(false);
+            b.HasIndex(d => d.TokenHash).IsUnique();
+            b.HasIndex(d => d.PersonId);
+            b.Ignore(d => d.Until);
             b.HasOne<Person>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
 

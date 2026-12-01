@@ -21,6 +21,8 @@ namespace Paddockside.Api.Auth;
 /// <c>GET</c> then <c>POST /api/auth/enrolment</c> for someone who is not: the second factor is mandatory, so
 /// enrolment happens before the first session exists.</item>
 /// </list>
+/// A device where they have typed the code before skips it for 12 months (RememberedDevices): the password step signs
+/// them in and says "done". Never for an operator.
 /// Every failure says the same thing, so responses do not reveal which accounts exist.
 /// </summary>
 public static class AuthEndpoints
@@ -80,7 +82,8 @@ public static class AuthEndpoints
         UserManager<Person> users,
         SignInManager<Person> signIn,
         PaddocksideIdentityDbContext identity,
-        AuditLog audit)
+        AuditLog audit,
+        TimeProvider clock)
     {
         var person = await users.FindByEmailAsync(request.Email.Trim());
         if (person is null) return SignInFailed();
@@ -100,6 +103,29 @@ public static class AuthEndpoints
 
         // Password sign-in is for staff and operators; owners sign in without a password (§4.1).
         if (!person.IsOperator && await identity.ActiveStaffMembershipAsync(person.Id) is null) return SignInFailed();
+
+        // Typed their code on this device within 12 months: the password is enough (David, 1 Dec 2026).
+        var now = clock.GetUtcNow();
+        if (!person.IsOperator && person.TwoFactorEnabled && await RememberedDevices.FindAsync(http, identity, person.Id, now) is { } remembered)
+        {
+            remembered.LastUsedAt = now;
+            await identity.SaveChangesAsync();
+            var principal = await signIn.CreateUserPrincipalAsync(person);
+            ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim("amr", "mfa"));
+            if (remembered.KeepSignedIn)
+            {
+                ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(SessionClaims.KeptPhone, "true"));
+                await http.SignInAsync(IdentityConstants.ApplicationScheme, principal, await StaffDevices.StartAsync(http, identity, person, now));
+            }
+            else
+            {
+                await http.SignInAsync(IdentityConstants.ApplicationScheme, principal, new AuthenticationProperties { IsPersistent = true });
+            }
+
+            await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
+            await AuditStaffAsync(audit, identity, person, "auth.signed-in", $"Signed in with password on their {remembered.Label}, remembered from an earlier authenticator code");
+            return Results.Ok(new NextStep("done"));
+        }
 
         await http.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, PendingSecondFactor(person));
         return Results.Ok(new NextStep(person.TwoFactorEnabled ? "totp" : "enrol"));
@@ -123,6 +149,7 @@ public static class AuthEndpoints
                 await http.SignInAsync(IdentityConstants.ApplicationScheme, principal, await StaffDevices.StartAsync(http, identity, person, clock.GetUtcNow()));
             }
 
+            await RememberedDevices.RememberAsync(http, identity, person, kept, clock.GetUtcNow());
             await AuditStaffAsync(audit, identity, person, "auth.signed-in", $"Signed in with password and authenticator{(kept ? ", and kept signed in on their phone" : "")}");
         }
 
@@ -202,7 +229,8 @@ public static class AuthEndpoints
         UserManager<Person> users,
         SignInManager<Person> signIn,
         PaddocksideIdentityDbContext identity,
-        AuditLog audit)
+        AuditLog audit,
+        TimeProvider clock)
     {
         var person = await signIn.GetTwoFactorAuthenticationUserAsync();
         if (person is null) return Results.Unauthorized();
@@ -216,6 +244,7 @@ public static class AuthEndpoints
 
         await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
         await signIn.SignInWithClaimsAsync(person, isPersistent: true, [new Claim("amr", "mfa")]);
+        await RememberedDevices.RememberAsync(http, identity, person, keepSignedIn: false, clock.GetUtcNow());
         await AuditStaffAsync(audit, identity, person, "auth.signed-in", "Set up their authenticator and signed in");
         return Results.Ok(new RecoveryCodes(codes.ToList()));
     }

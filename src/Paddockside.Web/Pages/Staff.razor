@@ -108,6 +108,19 @@
                             </ul>
                         }
 
+                        @if (member.Remembered is { Count: > 0 } remembered)
+                        {
+                            <ul class="grid gap-2" aria-label="@Who(member)'s devices that skip the authenticator code">
+                                @foreach (var d in remembered)
+                                {
+                                    <li class="flex flex-wrap items-center gap-3 text-small">
+                                        <span class="text-text-muted">@d.Label skips the code until @d.Until, last signed in @d.LastUsed.ToLowerInvariant()</span>
+                                        <button type="button" class="font-strong underline underline-offset-4" disabled="@_busy" @onclick="() => ForgetDeviceAsync(member, d)">Ask for the code again</button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+
                         @if (member.IsYou)
                         {
                             <p class="text-small text-text-muted">Another admin can change your role.</p>
@@ -215,6 +228,17 @@
         (_busy, _error, _notice) = (true, null, null);
         var result = await Api.SignOutMembersPhoneAsync(phone.Id);
         if (result.Succeeded) _notice = $"{Who(member)}'s {phone.Label} is signed out, within a minute.";
+        else _error = result.Error;
+        var page = await Api.MembersAsync();
+        if (page.Succeeded) _page = page.Value;
+        _busy = false;
+    }
+
+    private async Task ForgetDeviceAsync(MemberView member, RememberedView device)
+    {
+        (_busy, _error, _notice) = (true, null, null);
+        var result = await Api.ForgetMembersDeviceAsync(device.Id);
+        if (result.Succeeded) _notice = $"{Who(member)}'s {device.Label} will ask for the authenticator code next time.";
         else _error = result.Error;
         var page = await Api.MembersAsync();
         if (page.Succeeded) _page = page.Value;

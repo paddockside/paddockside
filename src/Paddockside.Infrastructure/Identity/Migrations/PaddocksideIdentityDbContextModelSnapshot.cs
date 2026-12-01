@@ -201,6 +201,48 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.ToTable("People", "identity");
                 });
 
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.RememberedDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ForgottenAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("KeepSignedIn")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("RememberedDevices", "identity");
+                });
+
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.SignInToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -407,6 +449,15 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                 {
                     b.HasOne("Paddockside.Infrastructure.Identity.Person", null)
                         .WithMany("Memberships")
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.RememberedDevice", b =>
+                {
+                    b.HasOne("Paddockside.Infrastructure.Identity.Person", null)
+                        .WithMany()
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

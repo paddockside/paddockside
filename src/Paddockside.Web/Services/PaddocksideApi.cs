@@ -364,6 +364,9 @@ public sealed record TenantCreated(Guid Id, string Slug, bool InvitationSent, st
 /// <summary>A phone that stays signed in for a week, because its owner said it's their own.</summary>
 public sealed record PhoneView(Guid Id, string Label, string SignedIn, string LastUsed, bool ThisOne);
 
+/// <summary>A device that skips the authenticator code until <see cref="Until"/>.</summary>
+public sealed record RememberedView(Guid Id, string Label, string Since, string LastUsed, string Until, bool ThisOne);
+
 /// <param name="Id">Null for General updates on a horse that hasn't had one yet.</param>
 public sealed record UpdateChoice(Guid? Id, string Title, string When, List<string> Steps, Dictionary<string, PromptRequest> StepPrompts);
 
@@ -372,7 +375,7 @@ public sealed record UpdateOwner(Guid Id, string Name);
 /// <param name="Events">What an update could be about, the likeliest first.</param>
 public sealed record UpdateChoices(string Horse, bool Managed, List<UpdateChoice> Events, List<UpdateOwner> Owners);
 
-public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou, List<PhoneView>? Phones = null, string? Name = null);
+public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou, List<PhoneView>? Phones = null, string? Name = null, List<RememberedView>? Remembered = null);
 
 public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires, string? Name = null);
 
@@ -457,6 +460,12 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<object>> SignOutMyPhoneAsync(Guid id) => PostAsync<object>($"api/account/phones/{id}/sign-out", new { });
 
     public Task<ApiResult<object>> SignOutMembersPhoneAsync(Guid id) => PostAsync<object>($"api/members/phones/{id}/sign-out", new { });
+
+    public Task<ApiResult<List<RememberedView>>> MyRememberedDevicesAsync() => GetAsync<List<RememberedView>>("api/account/devices");
+
+    public Task<ApiResult<object>> ForgetMyDeviceAsync(Guid id) => PostAsync<object>($"api/account/devices/{id}/forget", new { });
+
+    public Task<ApiResult<object>> ForgetMembersDeviceAsync(Guid id) => PostAsync<object>($"api/members/devices/{id}/forget", new { });
 
     public Task<ApiResult<UpdateChoices>> UpdateChoicesAsync(Guid horseId) => GetAsync<UpdateChoices>($"api/horses/{horseId}/updates/options");
 

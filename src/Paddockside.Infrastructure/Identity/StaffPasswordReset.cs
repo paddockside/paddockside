@@ -84,6 +84,9 @@ public sealed class StaffPasswordReset(
         await users.ResetAccessFailedCountAsync(person);
         await users.SetLockoutEndDateAsync(person, null);
         stored.UsedAt = clock.GetUtcNow();
+        // A new password means the authenticator is asked for again everywhere (RememberedDevice).
+        foreach (var device in await identity.RememberedDevices.Where(d => d.PersonId == person.Id && d.ForgottenAt == null).ToListAsync(cancellationToken))
+            device.ForgottenAt = stored.UsedAt;
         await identity.SaveChangesAsync(cancellationToken);
 
         // Tell them, so a reset they did not ask for is noticed.

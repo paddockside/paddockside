@@ -174,6 +174,7 @@ app.MapMediaEndpoints();
 app.MapMediaUploadEndpoints();
 app.MapUpdateEndpoints();
 app.MapStaffDevices();
+app.MapRememberedDevices();
 app.MapFactEndpoints();
 app.MapClientAuthEndpoints();
 app.MapOwnerEndpoints();

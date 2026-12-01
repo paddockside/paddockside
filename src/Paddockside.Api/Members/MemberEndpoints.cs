@@ -23,7 +23,7 @@ namespace Paddockside.Api.Members;
 public static class MemberEndpoints
 {
     public sealed record MemberView(Guid Id, string Email, string Role, string RoleLabel, string Status, string? Since, bool IsYou,
-        IReadOnlyList<StaffDevices.DeviceView>? Phones = null, string? Name = null);
+        IReadOnlyList<StaffDevices.DeviceView>? Phones = null, string? Name = null, IReadOnlyList<RememberedDevices.DeviceView>? Remembered = null);
 
     public sealed record InvitationView(Guid Id, string Email, string Role, string RoleLabel, string InvitedBy, string Sent, string Expires, string? Name = null);
 
@@ -86,6 +86,7 @@ public static class MemberEndpoints
                              select new { m, p.Email, p.UserName })
             .ToListAsync(cancellationToken);
         var phones = await StaffDevices.ForAsync(members.Select(x => x.m.PersonId).ToList(), null, identity, now, cancellationToken);
+        var remembered = await RememberedDevices.ForStaffAsync(members.Select(x => x.m.PersonId).ToList(), identity, now, cancellationToken);
         var invitations = await identity.StaffInvitations
             .Where(i => i.TenantId == tenantId && i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
             .OrderBy(i => i.CreatedAt)
@@ -95,7 +96,7 @@ public static class MemberEndpoints
             members.Where(x => MemberRoles.ClassOf(x.m.Role) == AudienceClass.Staff)
                 .OrderBy(x => MemberRoles.StaffRoles.ToList().IndexOf(x.m.Role)).ThenBy(x => x.Email)
                 .Select(x => new MemberView(x.m.Id, x.Email ?? x.UserName ?? "", x.m.Role.ToString(), MemberRoles.Label(x.m.Role), x.m.Status.ToString(),
-                    x.m.AcceptedAt is { } at ? Words.Day(at, now) : Words.Day(x.m.CreatedAt, now), x.m.PersonId == me, phones[x.m.PersonId].ToList(), x.m.Name))
+                    x.m.AcceptedAt is { } at ? Words.Day(at, now) : Words.Day(x.m.CreatedAt, now), x.m.PersonId == me, phones[x.m.PersonId].ToList(), x.m.Name, remembered[x.m.PersonId].ToList()))
                 .ToList(),
             invitations.Select(i => new InvitationView(i.Id, i.Email, i.Role.ToString(), MemberRoles.Label(i.Role), i.InvitedByName,
                 Words.Day(i.CreatedAt, now), Words.Day(i.ExpiresAt, now), i.Name)).ToList(),

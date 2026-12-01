@@ -50,6 +50,23 @@
             </section>
         }
 
+        @if (_remembered is { Count: > 0 })
+        {
+            <section class="card grid gap-3" aria-labelledby="remembered-heading">
+                <h2 id="remembered-heading">Devices that skip the code</h2>
+                <p class="text-small text-text-muted">Once you've typed your authenticator code on a computer or phone, it asks only for your password for 12 months. Forget one you no longer use, or that isn't yours.</p>
+                <ul class="grid gap-3">
+                    @foreach (var d in _remembered)
+                    {
+                        <li class="flex flex-wrap items-center gap-3">
+                            <span class="grid"><span class="font-strong">@d.Label@(d.ThisOne ? " (this one)" : null)</span><span class="text-small text-text-muted">Since @d.Since · last signed in @d.LastUsed.ToLowerInvariant() · until @d.Until</span></span>
+                            <button type="button" class="btn-secondary ml-auto" disabled="@_busy" @onclick="() => ForgetDeviceAsync(d)">Forget it</button>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
         @if (_account.CanChangeBrand)
         {
             <section class="card grid grid-cols-[minmax(0,1fr)] gap-4" aria-labelledby="emails-heading">
@@ -67,6 +84,7 @@
 @code {
     private AccountView? _account;
     private List<PhoneView>? _phones;
+    private List<RememberedView>? _remembered;
     private string? _name;
     private string? _nameNotice;
     private string? _error;
@@ -84,6 +102,17 @@
         if (result.Succeeded) (_account, _name) = (result.Value, result.Value!.YourName);
         else _error = result.Error;
         _phones = (await Api.MyPhonesAsync()).Value;
+        _remembered = (await Api.MyRememberedDevicesAsync()).Value;
+    }
+
+    /// <summary>It asks for the code next time; anyone signed in on it stays signed in.</summary>
+    private async Task ForgetDeviceAsync(RememberedView device)
+    {
+        (_busy, _error) = (true, null);
+        var result = await Api.ForgetMyDeviceAsync(device.Id);
+        if (!result.Succeeded) _error = result.Error;
+        _remembered = (await Api.MyRememberedDevicesAsync()).Value;
+        _busy = false;
     }
 
     /// <summary>The menu shows it straight away.</summary>
