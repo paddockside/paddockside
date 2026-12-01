@@ -44,7 +44,21 @@
                         {
                             <tr class="border-b border-border-subtle align-top last:border-b-0">
                                 <td class="py-2 pr-4">
-                                    <span class="font-strong">@t.Name</span><br />
+                                    @if (_renaming == t.Id)
+                                    {
+                                        <form class="flex flex-wrap items-center gap-2" @onsubmit="() => RenameAsync(t)" @onsubmit:preventDefault>
+                                            <label for="rename-@t.Id" class="sr-only">New name for @t.Name</label>
+                                            <input id="rename-@t.Id" class="min-h-[36px] min-w-0 rounded-control border border-border-strong bg-surface-raised px-3" maxlength="200" @bind="_newName" />
+                                            <button type="submit" class="btn-primary min-h-[36px] px-3" disabled="@_busy">Save</button>
+                                            <button type="button" class="btn-secondary min-h-[36px] px-3" disabled="@_busy" @onclick="() => _renaming = null">Cancel</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="font-strong">@t.Name</span>
+                                        <button type="button" class="ml-2 text-text-muted underline underline-offset-4" aria-label="Change @t.Name's name" @onclick="() => (_renaming, _newName) = (t.Id, t.Name)">Change name</button>
+                                    }
+                                    <br />
                                     <span class="text-text-muted">@(t.Slug.Length > 0 ? $"{t.Slug}.in.paddockside.com.au" : "no short name")</span>
                                 </td>
                                 <td class="py-2 pr-4">@t.Created</td>
@@ -206,6 +220,8 @@
     private string? _name;
     private string? _slug;
     private string? _adminEmail;
+    private Guid? _renaming;
+    private string? _newName;
     private string? _operatorEmail;
     private bool _busy;
 
@@ -241,6 +257,14 @@
             ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its admin."
             : $"{_name} is set up, but {result.Value.Problem}";
         (_name, _slug, _adminEmail) = (null, null, null);
+    });
+
+    private Task RenameAsync(TenantRow t) => Run(async () =>
+    {
+        var result = await Api.RenameTenantAsync(t.Id, _newName ?? "");
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = result.Value!.Name == t.Name ? null : $"{t.Name} is now called {result.Value.Name}, everywhere it shows.";
+        _renaming = null;
     });
 
     private Task InviteOperatorAsync() => Run(async () =>

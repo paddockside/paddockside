@@ -335,6 +335,8 @@ public sealed record AuditPage(List<AuditView> Entries, string? Older);
 
 public sealed record OperatorMe(string Email);
 
+public sealed record TenantRenamed(string Name);
+
 public sealed record TenantRow(
     Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
     int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld);
@@ -801,6 +803,9 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<OperatorMe>> OperatorMeAsync() => GetAsync<OperatorMe>("api/ops/me");
 
     public Task<ApiResult<List<TenantRow>>> OperatorTenantsAsync() => GetAsync<List<TenantRow>>("api/ops/tenants");
+
+    public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
+        PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });
 
     public Task<ApiResult<TenantCreated>> CreateTenantAsync(string name, string? slug, string adminEmail) =>
         PostAsync<TenantCreated>("api/ops/tenants", new { name, slug, adminEmail });

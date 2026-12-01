@@ -20,7 +20,22 @@ public sealed class Tenant
 
     public Guid Id { get; } = Guid.CreateVersion7();
 
-    public string Name { get; }
+    public string Name { get; private set; }
+
+    public const int NameLength = 200;
+
+    /// <summary>
+    /// A new business name, shown everywhere the old one was (David, 1 Dec 2026: Laurel Oak was set up as "(demo)"). The short
+    /// name in reply addresses stays, so replies to emails already sent still arrive.
+    /// </summary>
+    public void Rename(string name)
+    {
+        var to = name?.Trim() ?? "";
+        if (to.Length < 2) throw new DomainException("Type the business's name.");
+        if (to.Length > NameLength) throw new DomainException($"Keep the name under {NameLength} characters.");
+        if (to.Any(c => char.IsControl(c) || c is '<' or '>' or '"' or '@')) throw new DomainException("The name can't have <, >, @ or quotation marks in it.");
+        Name = to;
+    }
 
     /// <summary>
     /// The tenant's short name in addresses: replies come to <c>r-{token}@{Slug}.in.{product domain}</c>

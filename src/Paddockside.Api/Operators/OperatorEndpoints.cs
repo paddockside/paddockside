@@ -32,12 +32,17 @@ public static class OperatorEndpoints
 
     public sealed record OperatorInvite(string Email);
 
+    public sealed record TenantRename(string Name);
+
+    public sealed record TenantRenamed(string Name);
+
     public static void MapOperatorEndpoints(this IEndpointRouteBuilder app)
     {
         var ops = app.MapGroup("/api/ops").RequireAuthorization(OperatorPolicy.Name);
         ops.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new OperatorMe(user.FindFirstValue(ClaimTypes.Email) ?? user.Identity!.Name!)));
         ops.MapGet("/tenants", Tenants);
         ops.MapPost("/tenants", CreateTenant);
+        ops.MapPost("/tenants/{id:guid}/name", RenameTenant);
         ops.MapGet("/operators", Operators);
         ops.MapPost("/operators/invitations", InviteOperator);
     }
@@ -70,7 +75,7 @@ public static class OperatorEndpoints
         UserManager<Person> users, Audit.AuditLog audit, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
-        if (name.Length is < 2 or > 200) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
+        if (name.Length is < 2 or > Tenant.NameLength) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
         var address = request.AdminEmail?.Trim() ?? "";
         if (!address.Contains('@') || address.Length > 320)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the email address of their first admin.");
@@ -92,6 +97,35 @@ public static class OperatorEndpoints
         await audit.RecordAsync(tenant.Id, "tenant.created", $"Paddockside set up {tenant.Name} and invited {address} as its admin", "Tenant", tenant.Id,
             actor: (inviter.Id, $"Paddockside: {inviter.Email}"), kind: AuditActorKind.Operator, cancellationToken: cancellationToken);
         return Results.Created($"/api/ops/tenants/{tenant.Id}", new TenantCreated(tenant.Id, tenant.Slug, sent.Sent, sent.Problem));
+    }
+
+    /// <summary>
+    /// Changes the business's name everywhere, and on invitations not yet taken up. The short name stays (see <see cref="Tenant.Rename"/>).
+    /// </summary>
+    private static async Task<IResult> RenameTenant(Guid id, TenantRename request, ClaimsPrincipal user, TenantScopedDb tenants, PaddocksideIdentityDbContext identity,
+        UserManager<Person> users, Audit.AuditLog audit, CancellationToken cancellationToken)
+    {
+        await using var db = tenants.For(id);
+        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant) return Results.NotFound();
+        var before = tenant.Name;
+        try
+        {
+            tenant.Rename(request.Name);
+        }
+        catch (DomainException ex)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: ex.Message);
+        }
+
+        if (tenant.Name == before) return Results.Ok(new TenantRenamed(tenant.Name));
+        await db.SaveChangesAsync(cancellationToken);
+        await identity.StaffInvitations.Where(i => i.TenantId == id && i.AcceptedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.TenantName, tenant.Name), cancellationToken);
+
+        var operatorPerson = await users.FindByIdAsync(PersonOf(user).ToString());
+        await audit.RecordAsync(id, "tenant.renamed", $"Paddockside changed the business's name from {before} to {tenant.Name}", "Tenant", id,
+            actor: (operatorPerson!.Id, $"Paddockside: {operatorPerson.Email}"), kind: AuditActorKind.Operator, cancellationToken: cancellationToken);
+        return Results.Ok(new TenantRenamed(tenant.Name));
     }
 
     private static async Task<IResult> Operators(ClaimsPrincipal user, PaddocksideIdentityDbContext identity, TimeProvider clock, CancellationToken cancellationToken)

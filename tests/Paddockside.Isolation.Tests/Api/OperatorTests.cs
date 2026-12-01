@@ -112,4 +112,33 @@ public sealed partial class OperatorTests(IsolationDatabase db, ApiFactoryFixtur
         Assert.True(person.IsOperator);
         Assert.False(await identity.Memberships.AnyAsync(m => m.PersonId == person.Id)); // the product, not a tenant
     }
+
+    [Fact]
+    public async Task An_operator_can_change_a_business_name_and_it_changes_everywhere_but_the_short_name()
+    {
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var adminEmail = $"principal-{suffix}@stud.test";
+        var tenant = (await (await ops.PostApiAsync("/api/ops/tenants", new { name = $"Hillside (demo) {suffix}", slug = $"hs{suffix}", adminEmail }))
+            .Content.ReadFromJsonAsync<TenantCreated>())!;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ops.PostApiAsync($"/api/ops/tenants/{tenant.Id}/name", new { name = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ops.PostApiAsync($"/api/ops/tenants/{tenant.Id}/name", new { name = "Hillside <b>" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ops.PostApiAsync($"/api/ops/tenants/{tenant.Id}/name", new { name = $"  Hillside Stud {suffix} " })).StatusCode);
+
+        var row = (await ops.GetFromJsonAsync<List<TenantRow>>("/api/ops/tenants"))!.Single(r => r.Id == tenant.Id);
+        Assert.Equal(($"Hillside Stud {suffix}", $"hs{suffix}"), (row.Name, row.Slug));
+
+        // The invitation not yet taken up says the new name too, and the change is in the business's audit log.
+        await using var scope = Api.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<PaddocksideIdentityDbContext>();
+        Assert.Equal($"Hillside Stud {suffix}", (await identity.StaffInvitations.SingleAsync(i => i.TenantId == tenant.Id)).TenantName);
+        var log = await scope.ServiceProvider.GetRequiredService<Paddockside.Infrastructure.Persistence.TenantScopedDb>().For(tenant.Id)
+            .AuditEntries.Where(e => e.Action == "tenant.renamed").Select(e => e.Summary).ToListAsync();
+        Assert.Equal([$"Paddockside changed the business's name from Hillside (demo) {suffix} to Hillside Stud {suffix}"], log);
+
+        // Nobody else can.
+        using var admin = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostApiAsync($"/api/ops/tenants/{db.A.TenantId}/name", new { name = "Mine now" })).StatusCode);
+    }
 }
