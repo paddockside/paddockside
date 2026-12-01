@@ -116,3 +116,31 @@ public sealed class DigestPreference
 
     public DigestFrequency Frequency { get; set; }
 }
+
+/// <summary>
+/// A message's one-line summary for the summary emails, written once (by AI) and kept, so a message in both the team's
+/// email and someone's own is only paid for once. <see cref="Key"/> names the message ("stream:…", "reply:…").
+/// </summary>
+public sealed class MessageSummary
+{
+    public const int KeyLength = 80, SummaryLength = 300;
+
+    /// <summary>For EF Core materialisation.</summary>
+    private MessageSummary() { }
+
+    public MessageSummary(Guid tenantId, string key, string summary, DateTimeOffset at)
+    {
+        (TenantId, Key, CreatedAt) = (tenantId, key, at);
+        Summary = summary.Length <= SummaryLength ? summary : summary[..SummaryLength];
+    }
+
+    public Guid Id { get; } = Guid.CreateVersion7();
+
+    public Guid TenantId { get; }
+
+    public string Key { get; } = "";
+
+    public string Summary { get; } = "";
+
+    public DateTimeOffset CreatedAt { get; }
+}

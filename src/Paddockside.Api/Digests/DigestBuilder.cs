@@ -30,7 +30,10 @@ public static class DigestBuilder
 
     /// <param name="For">Whose it is, for their own email: the member of staff who sent what it replies to.</param>
     /// <param name="Path">Where it's dealt with, on the staff app ("events/…").</param>
-    public sealed record Item(Kind Kind, DateTimeOffset At, string Title, string Detail, string Path, Guid? For);
+    /// <param name="Key">For a message from someone: how its one-line summary is kept (MessageSummary).</param>
+    /// <param name="Text">For a message from someone: its words, to be summarised.</param>
+    public sealed record Item(Kind Kind, DateTimeOffset At, string Title, string Detail, string Path, Guid? For, string? Key = null, string? From = null,
+        string? About = null, string? Text = null);
 
     /// <param name="Waiting">How many client messages are waiting for a reply in all, however old.</param>
     /// <param name="Sorting">How many emails are waiting to be placed in all.</param>
@@ -87,7 +90,7 @@ public static class DigestBuilder
             var b = bodies[w.ItemId];
             Guid? whose = b.InReplyToId is { } r && senders.TryGetValue(r, out var person) ? person : null;
             items.Add(new Item(Kind.Waiting, b.RecordedAt, $"{w.From} on {On(w.HorseId, w.EventId)}", $"{Excerpt(b.Body ?? b.Title ?? "")}\n{Words.Recently(w.At, now)}",
-                Path(w.HorseId, w.EventId), whose));
+                Path(w.HorseId, w.EventId), whose, $"stream:{w.ItemId}", w.From, On(w.HorseId, w.EventId), Text(b.Title, b.Body)));
         }
 
         // Clients' replies to emails and invitations sent to them, by the page they're answered on.
@@ -101,17 +104,20 @@ public static class DigestBuilder
         foreach (var r in replies)
         {
             var about = r.SocialEventId is { } s ? socials.GetValueOrDefault(s) ?? r.Subject : r.Subject;
-            items.Add(new Item(Kind.Waiting, r.Reply.ReceivedAt, $"{names.GetValueOrDefault(r.Reply.PartyId) ?? r.Reply.FromAddress} replied about {about}",
+            var who = names.GetValueOrDefault(r.Reply.PartyId) ?? r.Reply.FromAddress;
+            items.Add(new Item(Kind.Waiting, r.Reply.ReceivedAt, $"{who} replied about {about}",
                 $"{Excerpt(r.Reply.Body)}\n{Words.Recently(r.Reply.ReceivedAt, now)}",
                 r.SocialEventId is { } social ? $"social/{social}#messages-heading" : $"mailouts/{r.Reply.MailoutId}",
-                staffByEmail.TryGetValue(r.SentBy.Trim().ToLowerInvariant(), out var sender) ? sender : null));
+                staffByEmail.TryGetValue(r.SentBy.Trim().ToLowerInvariant(), out var sender) ? sender : null,
+                $"reply:{r.Reply.Id}", who, about, Text(r.Reply.Subject, r.Reply.Body)));
         }
 
         var freshIds = fresh.Select(w => w.ItemId).ToHashSet();
         foreach (var x in contactsIn.Where(x => !freshIds.Contains(x.Item.Id)))
             items.Add(new Item(Kind.Contact, x.Item.RecordedAt, $"{Role(x.Role)} {x.Item.AuthorName ?? ""} on {On(x.Item.HorseId, x.Item.EventId)}".Replace("  ", " "),
                 $"{(x.Item.Title is { Length: > 0 } t ? t + ": " : "")}{Excerpt(x.Item.Body)}\n{Words.Recently(x.Item.RecordedAt, now)}",
-                Path(x.Item.HorseId, x.Item.EventId), null));
+                Path(x.Item.HorseId, x.Item.EventId), null, $"stream:{x.Item.Id}", $"{Role(x.Role)} {x.Item.AuthorName}".Trim(), On(x.Item.HorseId, x.Item.EventId),
+                Text(x.Item.Title, x.Item.Body)));
 
         // Email nobody could place: from, subject, to the queue.
         var unplaced = await db.InboundMessages.AsNoTracking()
@@ -164,6 +170,8 @@ public static class DigestBuilder
         var allUnplaced = await db.InboundMessages.CountAsync(m => m.State == InboundState.Pending || m.State == InboundState.Suggested, cancellationToken);
         return new Found(items.OrderBy(i => i.Kind).ThenByDescending(i => i.At).ToList(), waiting.Count + allReplies, allUnplaced);
     }
+
+    private static string Text(string? subject, string? body) => subject is { Length: > 0 } s && !(body ?? "").StartsWith(s, StringComparison.Ordinal) ? $"{s}: {body}" : body ?? "";
 
     private static string By(string sentBy) => string.IsNullOrWhiteSpace(sentBy) ? "" : $", sent by {sentBy}";
 

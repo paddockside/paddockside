@@ -1203,6 +1203,38 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.ToTable("MediaUploads");
                 });
 
+            modelBuilder.Entity("Paddockside.Domain.MessageSummary", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("MessageSummaries");
+                });
+
             modelBuilder.Entity("Paddockside.Domain.NotificationPreference", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2499,6 +2531,15 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .HasForeignKey("StreamItemId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Paddockside.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paddockside.Domain.MessageSummary", b =>
+                {
                     b.HasOne("Paddockside.Domain.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

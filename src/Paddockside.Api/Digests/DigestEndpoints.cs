@@ -94,7 +94,7 @@ public static class DigestEndpoints
 
     /// <summary>What the team's email (admins), or the person's own, would hold if it went now. Nothing is sent or recorded.</summary>
     private static async Task<IResult> Preview(bool? team, ClaimsPrincipal user, PaddocksideDbContext db, PaddocksideIdentityDbContext identity, OwnerEmailRenderer renderer,
-        IOptions<EmailOptions> options, TimeProvider clock, CancellationToken cancellationToken)
+        IOptions<EmailOptions> options, IDigestWriter writer, TimeProvider clock, CancellationToken cancellationToken)
     {
         var forTeam = team == true;
         if (forTeam && !IsAdmin(user)) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can preview the team's email.");
@@ -114,6 +114,13 @@ public static class DigestEndpoints
             .GroupBy(x => x.Email!.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().PersonId);
         var found = await DigestBuilder.FindAsync(db, from, now, byEmail, cancellationToken);
         var email = DigestRunner.Compose(tenant, found, from, now, person, options.Value.PortalBaseUrl);
+        if (email is not null)
+        {
+            // As it would go, AI summaries included (kept, so the real email reuses them).
+            var (worded, intro, ai) = await DigestWording.ApplyAsync(db, writer, tenant, found, DigestRunner.Shows(person), person is null, now, cancellationToken);
+            email = DigestRunner.Compose(tenant, worded, from, now, person, options.Value.PortalBaseUrl, intro, ai);
+        }
+
         if (email is null)
             return Results.Content($"<!DOCTYPE html><html lang=\"en-AU\"><meta charset=\"utf-8\"><title>Nothing new</title><body style=\"font-family:sans-serif;padding:24px\">" +
                                    $"<p>Nothing new since {System.Net.WebUtility.HtmlEncode(Words.Recently(from, now).ToLowerInvariant())}, so no email would go now.</p></body></html>", "text/html");

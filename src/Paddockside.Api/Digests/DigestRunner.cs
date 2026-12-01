@@ -20,6 +20,7 @@ public sealed class DigestRunner(
     TenantMailer mailer,
     IEmailSender sender,
     OwnerEmailRenderer renderer,
+    IDigestWriter writer,
     IOptions<EmailOptions> options,
     ILogger<DigestRunner> logger)
 {
@@ -137,13 +138,16 @@ public sealed class DigestRunner(
         IReadOnlyDictionary<string, Guid> byEmail, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var found = await DigestBuilder.FindAsync(db, run.From, run.To, byEmail, cancellationToken);
-        var email = Compose(tenant, found, run.From, run.To, person?.PersonId, options.Value.PortalBaseUrl);
-        if (email is null)
+        if (Compose(tenant, found, run.From, run.To, person?.PersonId, options.Value.PortalBaseUrl) is null)
         {
             run.Sent(0, now);
             await db.SaveChangesAsync(cancellationToken);
             return 0;
         }
+
+        // Only now, with something to send, are the AI's words asked for.
+        var (worded, intro, ai) = await DigestWording.ApplyAsync(db, writer, tenant, found, Shows(person?.PersonId), person is null, now, cancellationToken);
+        var email = Compose(tenant, worded, run.From, run.To, person?.PersonId, options.Value.PortalBaseUrl, intro, ai)!;
 
         var rendered = renderer.RenderDigest(EmailBrand.Of(tenant), email);
         var sent = 0;
@@ -176,7 +180,8 @@ public sealed class DigestRunner(
     /// The email for what was found: the team's has everything; a person's has only what's waiting for them. Null when
     /// there's nothing to say.
     /// </summary>
-    public static DigestEmail? Compose(Tenant tenant, DigestBuilder.Found found, DateTimeOffset from, DateTimeOffset to, Guid? personId, string? baseUrl)
+    public static DigestEmail? Compose(Tenant tenant, DigestBuilder.Found found, DateTimeOffset from, DateTimeOffset to, Guid? personId, string? baseUrl,
+        string? intro = null, bool ai = false)
     {
         var root = baseUrl is { Length: > 0 } b ? b.TrimEnd('/') + "/" : null;
         string? Link(string path) => root is null ? null : root + path;
@@ -194,7 +199,7 @@ public sealed class DigestRunner(
                 $"{(mine.Count == 1 ? "A client has" : "Clients have")} replied to something you sent, and nobody has answered yet. " +
                 "Each is only listed here once; it stays on its event until it's answered.",
                 [new DigestSection("Waiting for you", mine)], null, null, null,
-                $"You're getting this because you're on the staff of {tenant.Name}.", settings);
+                $"You're getting this because you're on the staff of {tenant.Name}.{(ai ? AiNote : "")}", settings);
         }
 
         var waiting = Of(DigestBuilder.Kind.Waiting);
@@ -209,7 +214,8 @@ public sealed class DigestRunner(
         if (sorting.Count > 0) parts.Add($"{sorting.Count} to sort");
         if (sent.Count > 0) parts.Add($"{sent.Count} sent");
         var summary = string.Join(", ", parts);
-        var lead = waiting.Count + contacts.Count + sorting.Count == 0
+        var lead = intro is { Length: > 0 } ? intro
+            : waiting.Count + contacts.Count + sorting.Count == 0
             ? "Nothing new came in. Here's what the team sent."
             : $"New {since.ToLowerInvariant()}: {summary}. Each line opens the place to deal with it.";
         var footer = found.Waiting > 0 || found.Sorting > 0
@@ -222,8 +228,15 @@ public sealed class DigestRunner(
                 new DigestSection("Emails to sort", sorting),
                 new DigestSection("Sent by the team", sent),
             ],
-            footer, Link("today"), "Open Today", $"This goes to {tenant.Name}'s own address at set times. An admin can change the times.", settings);
+            footer, Link("today"), "Open Today", $"This goes to {tenant.Name}'s own address at set times. An admin can change the times.{(ai ? AiNote : "")}", settings);
     }
+
+    /// <summary>Said whenever the AI wrote any of it.</summary>
+    public const string AiNote = " The summaries are written by AI from the messages: open one to read it in full.";
+
+    /// <summary>What an email shows: the team's everything; a person's only replies waiting for them.</summary>
+    public static Func<DigestBuilder.Item, bool> Shows(Guid? personId) =>
+        personId is null ? _ => true : i => i.Kind == DigestBuilder.Kind.Waiting && i.For == personId;
 
     private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
 }

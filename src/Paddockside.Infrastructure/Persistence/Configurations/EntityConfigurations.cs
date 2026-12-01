@@ -113,6 +113,18 @@ internal sealed class DigestRunConfiguration : IEntityTypeConfiguration<DigestRu
     }
 }
 
+internal sealed class MessageSummaryConfiguration : IEntityTypeConfiguration<MessageSummary>
+{
+    public void Configure(EntityTypeBuilder<MessageSummary> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.Key).HasMaxLength(MessageSummary.KeyLength).IsUnicode(false);
+        b.Property(x => x.Summary).HasMaxLength(MessageSummary.SummaryLength);
+        b.Property(x => x.CreatedAt);
+        b.HasIndex("TenantId", nameof(MessageSummary.Key)).IsUnique();
+    }
+}
+
 internal sealed class DigestPreferenceConfiguration : IEntityTypeConfiguration<DigestPreference>
 {
     public void Configure(EntityTypeBuilder<DigestPreference> b)

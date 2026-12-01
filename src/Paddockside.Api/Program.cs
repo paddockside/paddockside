@@ -62,6 +62,8 @@ builder.Services.AddHostedService<EmailDispatchService>();
 builder.Services.AddInbound(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddHostedService<InboundProcessingService>();
 builder.Services.AddHostedService<HorseInboxBackfill>();
+builder.Services.Configure<Paddockside.Api.Digests.AnthropicOptions>(builder.Configuration.GetSection("Anthropic")); // Key Vault: Anthropic--ApiKey
+builder.Services.AddSingleton<Paddockside.Api.Digests.IDigestWriter, Paddockside.Api.Digests.ClaudeDigestWriter>();
 builder.Services.AddScoped<Paddockside.Api.Digests.DigestRunner>();
 builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
