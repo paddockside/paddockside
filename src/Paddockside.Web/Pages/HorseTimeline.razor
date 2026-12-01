@@ -35,10 +35,17 @@
                 <h1>@_horse.Name</h1>
                 <p class="text-text-muted">@HeaderLine</p>
             </div>
-            @if (!_creating)
-            {
-                <button type="button" class="btn-primary" @onclick="StartCreating">New event</button>
-            }
+            <div class="flex flex-wrap gap-3">
+                @if (CanSend)
+                {
+                    @* The phone has this at the foot of the screen (SendUpdateBar); on a desktop it's here. Same page, General chosen. *@
+                    <a href="horses/@Id/update" class="btn-primary hidden lg:inline-flex">Send update</a>
+                }
+                @if (!_creating)
+                {
+                    <button type="button" class="@(CanSend ? "btn-secondary" : "btn-primary")" @onclick="StartCreating">New event</button>
+                }
+            </div>
         </div>
 
         @if (_creating && _types is not null)

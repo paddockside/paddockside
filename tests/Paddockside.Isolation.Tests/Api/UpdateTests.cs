@@ -114,7 +114,7 @@ public sealed partial class OwnerSignInTests
         var options = (await staff.GetFromJsonAsync<UpdateChoices>($"{path}/options"))!;
         Assert.Equal((true, 2), (options.Managed, options.Owners.Count));
         Assert.Contains(options.Events, e => e.Id == seed.EventId);
-        Assert.Null(options.Events.Single(e => e.Title == "General updates").Id); // always offered, even before there's been one
+        Assert.Equal(("General updates", (Guid?)null), (options.Events[0].Title, options.Events[0].Id)); // first, and offered even before there's been one
 
         // Who it would go to, before there is one; asking makes nothing.
         var who = await staff.PostApiAsync($"{path}/recipients", new { eventId = (Guid?)null, scope = "Owners", media = true });

@@ -27,7 +27,7 @@ public static class UpdateEndpoints
 
     public sealed record UpdateOwner(Guid Id, string Name);
 
-    /// <param name="Events">The likeliest first; "General updates" is always one of them.</param>
+    /// <param name="Events">"General updates" first, then the open events, nearest to today first.</param>
     public sealed record UpdateOptions(string Horse, bool Managed, IReadOnlyList<UpdateEvent> Events, IReadOnlyList<UpdateOwner> Owners);
 
     /// <param name="EventId">Null for General updates.</param>
@@ -38,9 +38,6 @@ public static class UpdateEndpoints
     public sealed record UpdateRecipients(Guid? EventId, string Scope, string? Step, string? Channel, IReadOnlyList<Guid>? NamedParties, bool Media);
 
     public sealed record Sent(Guid ItemId, Guid EventId, int Recipients);
-
-    /// <summary>How near an event's date has to be for it to be what an update is most likely about.</summary>
-    private const int LikelyDays = 14;
 
     private static readonly string[] CanPost = [nameof(MemberRole.Coordinator), nameof(MemberRole.Manager), nameof(MemberRole.TenantAdmin)];
 
@@ -68,9 +65,8 @@ public static class UpdateEndpoints
         var dated = open.Where(e => !e.Standing).OrderBy(Away).ThenByDescending(e => e.OpenedAt).ToList();
         var standing = open.FirstOrDefault(e => e.Standing);
         var general = new UpdateEvent(standing?.Id, DomainEvent.StandingTitle, "Anything not about one event", [], new Dictionary<string, EventEndpoints.PromptRequest>());
-        var likely = dated.Where(e => Away(e) <= LikelyDays).Select(ToOption).ToList();
-        var others = dated.Where(e => Away(e) > LikelyDays).Select(ToOption).ToList();
-        return Results.Ok(new UpdateOptions(horse.Name, horse.CurrentManagementPeriod is not null, [.. likely, general, .. others], owners));
+        // General first, and chosen unless the update was started from an event; then the events, today's first (David, 1 Dec 2026).
+        return Results.Ok(new UpdateOptions(horse.Name, horse.CurrentManagementPeriod is not null, [general, .. dated.Select(ToOption)], owners));
 
         UpdateEvent ToOption(DomainEvent e)
         {
