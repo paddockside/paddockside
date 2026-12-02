@@ -18,6 +18,15 @@ public sealed record SessionInfo(string Email, string TenantName, string Role, b
 /// <summary>A client message waiting for a reply, on Home: <see cref="Mine"/> when it answers something this person sent.</summary>
 public sealed record HomeWaiting(string Title, string Summary, string When, string Path, bool Fresh, bool Mine);
 
+/// <param name="In">They wrote to us; otherwise we sent it.</param>
+public sealed record SearchActivity(bool In, string Title, string Detail, string When, string Path);
+
+public sealed record SearchClient(Guid Id, string Name, string Detail, List<SearchActivity> Latest);
+
+public sealed record SearchHit(string Kind, Guid Id, string Title, string Detail, string Path);
+
+public sealed record SearchResults(string Query, List<SearchClient> Clients, List<SearchHit> Others);
+
 public sealed record HomeSocial(Guid Id, string Title, string When, string Count);
 
 public sealed record HomeTop(List<HomeWaiting> Mine, int Others, List<HomeWaiting> FromContacts, List<HomeSocial> ThisWeek);
@@ -693,6 +702,8 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<TodayPage>> TodayAsync() => GetAsync<TodayPage>("api/today");
 
     public Task<ApiResult<HomeTop>> HomeAsync() => GetAsync<HomeTop>("api/home");
+
+    public Task<ApiResult<SearchResults>> SearchAsync(string q) => GetAsync<SearchResults>($"api/search?q={Uri.EscapeDataString(q)}");
 
     public Task<ApiResult<List<HomeWaiting>>> AllWaitingAsync() => GetAsync<List<HomeWaiting>>("api/home/waiting");
 

@@ -8,16 +8,22 @@
 *@
 <header class="relative z-30 border-b border-border-subtle bg-surface-default" @onkeydown="Key">
     <div class="flex min-w-0 items-center justify-between gap-2 bg-surface-default px-4 py-2 sm:gap-3 sm:px-6">
-        @* On a phone there's room for one or the other: the square logo if there is one, otherwise the name (initials on the narrowest). *@
+        @* The business's square logo (or its initials), then search, then the menu (search added 3 Dec 2026). *@
         @if (Me.SquareLogoUrl is { } logo)
         {
-            <img src="@logo" alt="" class="size-[40px] shrink-0 rounded-control" />
-            <span class="line-clamp-2 min-w-0 flex-1 break-words text-small font-heading leading-tight max-[639px]:sr-only sm:text-title">@Me.TenantName</span>
+            <img src="@logo" alt="@Me.TenantName" class="size-[40px] shrink-0 rounded-control" />
         }
         else
         {
-            <span aria-hidden="true" class="grid size-[40px] shrink-0 place-items-center min-[360px]:hidden rounded-control bg-action-secondary-bg font-heading text-text-primary sm:grid">@Monogram</span>
-            <span class="line-clamp-2 min-w-0 flex-1 break-words text-small font-heading leading-tight max-[359px]:sr-only sm:text-title">@Me.TenantName</span>
+            <span class="grid size-[40px] shrink-0 place-items-center rounded-control bg-action-secondary-bg font-heading text-text-primary" title="@Me.TenantName"><span aria-hidden="true">@Monogram</span><span class="sr-only">@Me.TenantName</span></span>
+        }
+        @if (!OnSearch)
+        {
+            <SearchField />
+        }
+        else
+        {
+            <span class="flex-1"></span>
         }
 
         <button @ref="_button" type="button" class="btn-secondary min-h-[48px] shrink-0 !px-3" aria-expanded="@(_open ? "true" : "false")" aria-controls="staff-menu" @onclick="() => _open = !_open">
@@ -77,6 +83,8 @@
     [Parameter] public EventCallback<TenantOption> OnSwitchTenant { get; set; }
 
     [Parameter] public EventCallback OnSignOut { get; set; }
+
+    private bool OnSearch => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == "search";
 
     private string Monogram => string.Concat(Me.TenantName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
 

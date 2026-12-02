@@ -1,0 +1,9 @@
+@* The search field at the top of every staff page (David, 3 Dec 2026): it opens Search, ready to type. *@
+<a href="search" class="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-pill border border-border-strong bg-surface-raised px-4 text-text-muted hover:border-action-primary-bg @Class">
+    <svg class="shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+    <span class="truncate">Search clients, horses, events</span>
+</a>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+}

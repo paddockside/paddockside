@@ -1,0 +1,167 @@
+@page "/search"
+@implements IDisposable
+@inject PaddocksideApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Search · Paddockside</PageTitle>
+
+@*
+    Search (David, 3 Dec 2026, the mobile redesign): type a name, see it as you type. Clients first, the closest with what's
+    gone back and forth with them lately; then horses, events, social events and client lists. The words typed are kept in
+    the address, so Back comes back to the same results.
+*@
+<div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+    <form role="search" class="relative" @onsubmit="() => RunAsync(0)" @onsubmit:preventDefault>
+        <label for="search-box" class="sr-only">Search clients, horses, events and lists</label>
+        <svg class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input id="search-box" @ref="_box" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+               class="input min-h-[52px] w-full rounded-pill !pl-12 text-body"
+               placeholder="Search clients, horses, events" value="@_q" @oninput="Typed" />
+    </form>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    else if (_q.Trim().Length < 2)
+    {
+        <p class="text-text-muted">Type a name: a client (or their email), a horse, an event, a social event or a client list.</p>
+    }
+    else if (_results is { } r && r.Query == _q)
+    {
+        @if (r.Clients.Count == 0 && r.Others.Count == 0)
+        {
+            <p class="text-text-muted">Nothing called "@r.Query". Try part of the name, or an email address.</p>
+        }
+
+        @if (r.Clients.Count > 0)
+        {
+            <section class="grid gap-2" aria-labelledby="clients-found">
+                <h2 id="clients-found" class="@Heading">Clients</h2>
+                <ul class="grid gap-2">
+                    @foreach (var c in r.Clients)
+                    {
+                        <li class="rounded-card border @(c == r.Clients[0] ? "border-action-primary-bg" : "border-border-subtle") bg-surface-raised">
+                            <a href="clients/@c.Id" class="flex items-center gap-3 px-4 py-3 hover:bg-surface-sunken">
+                                <span class="grid size-[40px] shrink-0 place-items-center rounded-pill bg-action-primary-bg text-small font-strong text-action-primary-fg" aria-hidden="true">@Initials(c.Name)</span>
+                                <span class="grid min-w-0">
+                                    <span class="font-strong">@c.Name</span>
+                                    <span class="truncate text-small text-text-muted">@c.Detail</span>
+                                </span>
+                            </a>
+                            @if (c.Latest.Count > 0)
+                            {
+                                <ul class="grid border-t border-border-subtle" aria-label="Latest with @c.Name">
+                                    @foreach (var a in c.Latest)
+                                    {
+                                        <li class="border-b border-border-subtle last:border-b-0">
+                                            <a href="@a.Path" class="flex items-start gap-3 px-4 py-2 hover:bg-surface-sunken">
+                                                <span class="mt-[2px] grid size-[24px] shrink-0 place-items-center rounded-pill @(a.In ? "bg-status-warning-bg text-status-warning-fg" : "bg-action-secondary-bg text-action-primary-bg")">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)(a.In ? "<path d=\"M17 7L7 17\"></path><path d=\"M16 17H7V8\"></path>" : "<path d=\"M7 17L17 7\"></path><path d=\"M8 7h9v9\"></path>"))</svg>
+                                                    <span class="sr-only">@(a.In ? "From them" : "From us")</span>
+                                                </span>
+                                                <span class="grid min-w-0">
+                                                    <span class="text-small font-strong">@a.Title <span class="font-normal text-text-muted">· @a.When</span></span>
+                                                    <span class="line-clamp-2 text-small text-text-muted">@a.Detail</span>
+                                                </span>
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
+        @foreach (var group in r.Others.GroupBy(o => o.Kind))
+        {
+            <section class="grid gap-2" aria-label="@KindHeading(group.Key)">
+                <h2 class="@Heading">@KindHeading(group.Key)</h2>
+                <ul class="card grid !p-0">
+                    @foreach (var hit in group)
+                    {
+                        <li class="border-b border-border-subtle last:border-b-0">
+                            <a href="@hit.Path" class="grid gap-[2px] px-4 py-3 hover:bg-surface-sunken">
+                                <span class="font-strong">@hit.Title</span>
+                                <span class="text-small text-text-muted">@hit.Detail</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+    else
+    {
+        <p class="text-text-muted" role="status">Searching…</p>
+    }
+</div>
+
+@code {
+    private const string Heading = "text-small font-strong uppercase tracking-wide text-text-muted";
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+
+    private string _q = "";
+    private SearchResults? _results;
+    private string? _error;
+    private ElementReference _box;
+    private CancellationTokenSource? _typing;
+
+    private static string KindHeading(string kind) => kind switch { "Horse" => "Horses", "Event" => "Events", "Social" => "Social events", _ => "Client lists" };
+
+    private static string Initials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => char.IsLetter(w[0])).Take(2).Select(w => char.ToUpperInvariant(w[0]))) is { Length: > 0 } i ? i : "?";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Current is null && await Session.RefreshAsync() is null)
+        {
+            Navigation.NavigateTo("sign-in");
+            return;
+        }
+
+        _q = Query ?? "";
+        if (_q.Trim().Length >= 2) await RunAsync(0);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await _box.FocusAsync();
+    }
+
+    private Task Typed(ChangeEventArgs e)
+    {
+        _q = e.Value?.ToString() ?? "";
+        return RunAsync(250);
+    }
+
+    /// <summary>Searches once typing pauses; a newer search replaces an older one.</summary>
+    private async Task RunAsync(int pause)
+    {
+        _typing?.Cancel();
+        var mine = _typing = new CancellationTokenSource();
+        var q = _q;
+        if (q.Trim().Length < 2) { _results = null; Remember(q); return; }
+        try
+        {
+            if (pause > 0) await Task.Delay(pause, mine.Token);
+            var result = await Api.SearchAsync(q);
+            if (mine.IsCancellationRequested) return;
+            if (result.Succeeded) (_results, _error) = (result.Value, null);
+            else _error = result.Error;
+            Remember(q);
+            StateHasChanged();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void Remember(string q) => Navigation.NavigateTo(q.Trim().Length == 0 ? "search" : $"search?q={Uri.EscapeDataString(q)}", replace: true);
+
+    public void Dispose() => _typing?.Cancel();
+}

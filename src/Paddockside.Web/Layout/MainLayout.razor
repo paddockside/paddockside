@@ -141,6 +141,12 @@
             <div></div>
         }
 
+        @* On a wide screen, search across the top (3 Dec 2026); on a phone it's in the row above. *@
+        @if (Session.Current is not null && !OnSearch)
+        {
+            <div class="hidden px-6 pt-4 lg:flex"><SearchField Class="max-w-xl" /></div>
+        }
+
         @if (FullBleed)
         {
             <main class="min-w-0 flex-1">@Body</main>
@@ -203,6 +209,8 @@
             return path is ["horses" or "events", _] && Guid.TryParse(path[1], out _);
         }
     }
+
+    private bool OnSearch => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == "search";
 
     private string? AccountCurrent => IsCurrent("account") ? "page" : null;
 

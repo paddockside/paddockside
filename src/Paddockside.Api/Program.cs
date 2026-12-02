@@ -170,6 +170,7 @@ app.MapReplyToSenderEndpoints();
 app.MapInboundEndpoints();
 app.MapTodayEndpoints();
 Paddockside.Api.Today.HomeEndpoints.MapHomeEndpoints(app);
+Paddockside.Api.Search.SearchEndpoints.MapSearchEndpoints(app);
 app.MapReportEndpoints();
 app.MapContactEndpoints();
 app.MapStatusEndpoints();
