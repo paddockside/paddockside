@@ -3,17 +3,16 @@
 @inject SessionState Session
 @inject NavigationManager Navigation
 
-<PageTitle>Today · Paddockside</PageTitle>
+<PageTitle>Home · Paddockside</PageTitle>
 
 @*
-    Today, the staff home (search-reporting.md §3): "Runners and trials today and tomorrow with their event stage;
-    important messages not yet delivered to everyone; pending queue count and oldest age; dormant events; drafts
-    awaiting open; integration health. Nothing else." The screen a racing manager opens at 7 am: the runners on the
-    left, what needs a look on the right, in the staff mockup's style.
+    Home, the old Today (search-reporting.md §3), first in the bar at the foot (David, 3 Dec 2026, the mobile redesign):
+    what's waiting for you first, then race days, what trainers sent, and this week's social events; what needs a look
+    after that. The screen a racing manager opens at 7 am.
 *@
 <div class="grid gap-6">
     <header class="grid gap-1">
-        <h1>Today</h1>
+        <h1>Home</h1>
         @if (_page is not null)
         {
             <p class="text-text-muted">@_page.Date</p>
@@ -32,8 +31,70 @@
     {
         <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
             <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+                @if (_home is { } home)
+                {
+                    <section class="grid gap-2" aria-labelledby="waiting-heading">
+                        <h2 id="waiting-heading" class="@SideHeading">Waiting for you@(home.Mine.Count > 0 ? $" · {home.Mine.Count}" : null)</h2>
+                        @if (home.Mine.Count == 0)
+                        {
+                            <p class="text-text-muted">No client is waiting on a reply to anything you sent.</p>
+                        }
+                        <ul class="grid gap-2">
+                            @foreach (var w in home.Mine)
+                            {
+                                <li>@Waiting(w)</li>
+                            }
+                        </ul>
+                        @if (home.Others > 0)
+                        {
+                            <a href="waiting" class="justify-self-start text-small font-strong text-action-primary-bg underline underline-offset-4">
+                                @(home.Others == 1 ? "1 more message is" : $"{home.Others} more messages are") waiting for the team
+                            </a>
+                        }
+                    </section>
+                }
+
                 @Runners("Racing today", _page.Today, "No runners or trials today.")
                 @Runners("Tomorrow", _page.Tomorrow, "Nothing tomorrow.")
+
+                @if (_home is { FromContacts.Count: > 0 } withContacts)
+                {
+                    <section class="grid gap-2" aria-labelledby="contacts-heading">
+                        <h2 id="contacts-heading" class="@SideHeading">From trainers and others</h2>
+                        <ul class="grid gap-2">
+                            @foreach (var c in withContacts.FromContacts)
+                            {
+                                <li>
+                                    <a href="@c.Path" class="grid gap-1 rounded-card border border-border-subtle bg-surface-raised px-4 py-3 hover:border-border-strong">
+                                        <span class="font-strong">@c.Title</span>
+                                        <span>@c.Summary</span>
+                                        <span class="text-small text-text-muted">@c.When</span>
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+
+                @if (_home is { ThisWeek.Count: > 0 } withSocial)
+                {
+                    <section class="grid gap-2" aria-labelledby="social-week-heading">
+                        <h2 id="social-week-heading" class="@SideHeading">Social this week</h2>
+                        <ul class="grid gap-2">
+                            @foreach (var s in withSocial.ThisWeek)
+                            {
+                                <li>
+                                    <a href="social/@s.Id" class="grid gap-1 rounded-card border border-border-subtle bg-surface-raised px-4 py-3 hover:border-border-strong">
+                                        <span class="font-strong">@s.Title</span>
+                                        <span class="text-small text-text-muted">@s.When</span>
+                                        <span class="text-small">@s.Count</span>
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+
                 @Runners("Coming up this week", _page.ComingUp ?? [], "Nothing else in the next seven days.")
 
                 @if (_page.Undelivered.Count > 0)
@@ -154,10 +215,24 @@
             return;
         }
 
+        var home = Api.HomeAsync();
         var result = await Api.TodayAsync();
         if (result.Succeeded) _page = result.Value;
         else _error = result.Error;
+        _home = (await home).Value;
     }
+
+    private HomeTop? _home;
+
+    /// <summary>A message waiting for a reply: amber while it's under 72 hours old, quieter after.</summary>
+    public static RenderFragment Waiting(HomeWaiting w) => __builder =>
+    {
+        <a href="@w.Path" class="grid gap-1 px-4 py-3 @(w.Fresh ? "rounded-none border-l-4 border-l-status-warning-fg bg-status-warning-bg" : "rounded-card border border-border-subtle bg-surface-raised") hover:underline">
+            <span class="font-strong">@w.Title</span>
+            <span>@w.Summary</span>
+            <span class="text-small @(w.Fresh ? "text-status-warning-fg" : "text-text-muted")">@w.When@(w.Mine ? " · a reply to you" : null)</span>
+        </a>
+    };
 
     /// <summary>A day's runners: the horse, the race and its time, where it is up to, and any step not received.</summary>
     private RenderFragment Runners(string heading, List<TodayRunner> runners, string empty) => __builder =>

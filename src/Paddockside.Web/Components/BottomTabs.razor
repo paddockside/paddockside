@@ -1,0 +1,54 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@*
+    The bar at the foot of every staff page on a phone or tablet (David, 3 Dec 2026, the mobile redesign): Home, Horses,
+    Create in the middle, Social, Clients. Everything else is under the menu at the top. Read-only staff have no Create.
+*@
+<nav aria-label="Main" class="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface-raised pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <ul class="mx-auto grid h-[64px] max-w-xl grid-cols-5 items-center">
+        @for (var i = 0; i < StaffNav.Tabs.Count; i++)
+        {
+            if (i == 2)
+            {
+                <li class="grid place-items-center">
+                    @if (CanCreate)
+                    {
+                        <button type="button" class="-mt-[22px] grid size-[56px] place-items-center rounded-pill border-4 border-surface-default bg-action-primary-bg text-action-primary-fg"
+                                aria-label="Create" aria-haspopup="dialog" @onclick="() => OnCreate.InvokeAsync()">
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)StaffNav.CreateIcon)</svg>
+                        </button>
+                    }
+                </li>
+            }
+
+            var link = StaffNav.Tabs[i];
+            var current = IsCurrent(link.Href);
+            <li class="grid">
+                <a href="@link.Href" aria-current="@(current ? "page" : null)"
+                   class="flex min-h-[56px] flex-col items-center justify-center gap-[2px] text-[11px] leading-none @(current ? "font-strong text-action-primary-bg" : "text-text-muted")">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="@(current ? "2.25" : "1.75")" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)link.Icon)</svg>
+                    <span>@link.Label</span>
+                </a>
+            </li>
+        }
+    </ul>
+</nav>
+
+@code {
+    [Parameter] public bool CanCreate { get; set; }
+
+    [Parameter] public EventCallback OnCreate { get; set; }
+
+    private bool IsCurrent(string href)
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+        return path == href || path.StartsWith(href + "/", StringComparison.Ordinal) || (href == "horses" && path.StartsWith("events/", StringComparison.Ordinal));
+    }
+
+    protected override void OnInitialized() => Navigation.LocationChanged += Moved;
+
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Navigation.LocationChanged -= Moved;
+}

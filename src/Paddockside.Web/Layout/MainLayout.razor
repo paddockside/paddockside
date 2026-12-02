@@ -32,7 +32,18 @@
             </div>
 
             <nav aria-label="Main" class="grid gap-1">
-                @foreach (var link in StaffNav.First.Concat(StaffNav.Rest))
+                @foreach (var link in StaffNav.Tabs)
+                {
+                    @NavItem(link)
+                }
+                @if (CanCreate)
+                {
+                    <button type="button" class="my-2 flex min-h-control items-center gap-3 rounded-control bg-surface-raised px-3 font-strong text-action-primary-bg" aria-haspopup="dialog" @onclick="() => _creating = true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)StaffNav.CreateIcon)</svg>
+                        Create
+                    </button>
+                }
+                @foreach (var link in StaffNav.More)
                 {
                     @NavItem(link)
                 }
@@ -139,13 +150,23 @@
             <main class="mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8">@Body</main>
         }
 
-        @* Room on a phone for the Send update bar, where a page has one. *@
-        <SiteFooter Class="@($"border-t border-border-subtle px-4 pt-1 sm:px-6 {(HasSendBar ? "pb-[112px] lg:pb-1" : "pb-[max(4px,env(safe-area-inset-bottom))]")}")" />
+        @* Room on a phone for the bar at the foot, and the Send update bar above it where a page has one. *@
+        <SiteFooter Class="@($"border-t border-border-subtle px-4 pt-1 sm:px-6 lg:pb-1 {(Session.Current is null ? "pb-[max(4px,env(safe-area-inset-bottom))]" : HasSendBar ? "pb-[calc(176px+env(safe-area-inset-bottom))]" : "pb-[calc(76px+env(safe-area-inset-bottom))]")}")" />
     </div>
 </div>
 
+@if (Session.Current is not null)
+{
+    <BottomTabs CanCreate="CanCreate" OnCreate="() => _creating = true" />
+    <CreateSheet Open="_creating" OnClose="() => _creating = false" />
+}
+
 @code {
     private IReadOnlyList<TenantOption> _otherTenants = [];
+    private bool _creating;
+
+    /// <summary>Read-only staff, and an operator on a support session, start nothing.</summary>
+    private bool CanCreate => Session.Current is { Role: not "Viewer", SupportUntil: null };
     private int _pending;
 
     /// <summary>The event page brings its own columns (centre and right panel), so it is not boxed in.</summary>

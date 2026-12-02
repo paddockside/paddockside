@@ -1,0 +1,143 @@
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    Create (David, 3 Dec 2026, the mobile redesign): one place to start anything. A horse event (race, trial, scan…), a social
+    event, or an email to a list (the "general event": a newsletter, or "anyone near Randwick, come down"); and quickly, an
+    update to a horse's owners or a new client. A sheet from the foot of a phone; a dialog on a wide screen.
+*@
+@if (Open)
+{
+    <div class="fixed inset-0 z-50 flex items-end justify-center bg-[rgb(0_0_0/0.45)] lg:items-center lg:p-6" @onclick="CloseAsync" @onkeydown="KeyAsync">
+        <div role="dialog" aria-modal="true" aria-labelledby="create-heading" @onclick:stopPropagation
+             class="grid max-h-[88dvh] w-full max-w-lg grid-rows-[auto_minmax(0,1fr)] gap-3 rounded-t-[22px] bg-surface-default px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 shadow-overlay lg:rounded-card lg:px-6 lg:pb-6 lg:pt-5">
+            <div class="grid gap-3">
+                <span class="mx-auto h-[4px] w-[40px] rounded-pill bg-border-strong lg:hidden" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-3">
+                    @if (_picking is not null)
+                    {
+                        <button type="button" class="btn-link min-h-[44px]" @onclick="() => (_picking, _focus) = (null, true)">Back</button>
+                    }
+                    <h2 id="create-heading" class="flex-1 text-title" tabindex="-1" @ref="_heading">@(_picking is null ? "Create" : _picking == Pick.Event ? "New event: which horse?" : "Send an update: which horse?")</h2>
+                    <button type="button" class="btn-link min-h-[44px]" @onclick="CloseAsync">Close</button>
+                </div>
+            </div>
+
+            <div class="grid content-start gap-3 overflow-y-auto overscroll-contain">
+                @if (_picking is null)
+                {
+                    <ul class="grid gap-2">
+                        @Choice("Horse event", "Race, trial, scan, sale: for one horse", Horse, () => StartPicking(Pick.Event))
+                        @Choice("Social event", "Lunch, golf day, stable visit, tour", Glass, () => Go("social?new=true"))
+                        @Choice("Email a list", "A newsletter, or a one-off to a client list", Send, () => Go("mailouts/new"))
+                    </ul>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" class="btn-secondary min-h-[48px]" @onclick="() => StartPicking(Pick.Update)">Send an update</button>
+                        <button type="button" class="btn-secondary min-h-[48px]" @onclick='() => Go("clients?add=true")'>Add a client</button>
+                    </div>
+                }
+                else
+                {
+                    <label class="sr-only" for="create-horse-filter">Find a horse</label>
+                    <input id="create-horse-filter" @ref="_input" class="input" placeholder="Start typing a name" autocomplete="off" @bind="_filter" @bind:event="oninput" />
+                    @if (_horses is null)
+                    {
+                        <p class="text-text-muted" role="status">Loading…</p>
+                    }
+                    else if (Shown.Count == 0)
+                    {
+                        <p class="text-text-muted">No horse matches "@_filter".</p>
+                    }
+                    else
+                    {
+                        <ul class="grid">
+                            @foreach (var h in Shown)
+                            {
+                                <li class="border-b border-border-subtle last:border-b-0">
+                                    <button type="button" class="flex min-h-[52px] w-full items-center justify-between gap-3 px-1 text-left hover:bg-surface-sunken" @onclick="() => Chosen(h)">
+                                        <span class="font-strong">@h.Name</span>
+                                        <span class="text-small text-text-muted">@(h.CurrentOwners == 1 ? "1 owner" : $"{h.CurrentOwners} owners")</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Pick { Event, Update }
+
+    private const string Horse = "<path d=\"M6 4v7a6 6 0 0 0 12 0V4\"></path><path d=\"M4 4h4\"></path><path d=\"M16 4h4\"></path>";
+    private const string Glass = "<path d=\"M7 3h10l-1 7a4 4 0 0 1-8 0z\"></path><path d=\"M12 14v6\"></path><path d=\"M8 21h8\"></path>";
+    private const string Send = "<path d=\"M21 3L3 10l7 3 3 7z\"></path><path d=\"M10 13l4-4\"></path>";
+
+    private Pick? _picking;
+    private List<HorseSummary>? _horses;
+    private string _filter = "";
+    private ElementReference _heading, _input;
+    private bool _focus, _focusInput;
+
+    [Parameter] public bool Open { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private List<HorseSummary> Shown => (_horses ?? [])
+        .Where(h => _filter.Length == 0 || h.Name.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase))
+        .OrderBy(h => h.Name).ToList();
+
+    private RenderFragment Choice(string title, string detail, string icon, Action pick) => __builder =>
+    {
+        <li>
+            <button type="button" class="flex w-full items-center gap-3 rounded-card border border-border-subtle bg-surface-raised px-4 py-3 text-left hover:border-border-strong" @onclick="pick">
+                <span class="grid size-[40px] shrink-0 place-items-center rounded-pill bg-action-secondary-bg text-action-primary-bg" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">@((MarkupString)icon)</svg>
+                </span>
+                <span class="grid">
+                    <span class="font-strong">@title</span>
+                    <span class="text-small text-text-muted">@detail</span>
+                </span>
+            </button>
+        </li>
+    };
+
+    protected override void OnParametersSet()
+    {
+        if (!Open) (_picking, _filter) = (null, "");
+        else _focus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Open) return;
+        if (_focusInput && _picking is not null) { _focusInput = false; await _input.FocusAsync(); return; }
+        if (!_focus) return;
+        _focus = false;
+        await _heading.FocusAsync();
+    }
+
+    private async void StartPicking(Pick pick)
+    {
+        (_picking, _filter, _focusInput) = (pick, "", true);
+        if (_horses is null)
+        {
+            _horses = (await Api.HorsesAsync()).Value ?? [];
+            StateHasChanged();
+        }
+    }
+
+    private void Chosen(HorseSummary horse) => Go(_picking == Pick.Event ? $"horses/{horse.Id}?new=event" : $"horses/{horse.Id}/update");
+
+    private void Go(string href)
+    {
+        Navigation.NavigateTo(href);
+        _ = OnClose.InvokeAsync();
+    }
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+}

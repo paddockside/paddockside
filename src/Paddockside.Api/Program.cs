@@ -169,6 +169,7 @@ app.MapEventLifecycleEndpoints();
 app.MapReplyToSenderEndpoints();
 app.MapInboundEndpoints();
 app.MapTodayEndpoints();
+Paddockside.Api.Today.HomeEndpoints.MapHomeEndpoints(app);
 app.MapReportEndpoints();
 app.MapContactEndpoints();
 app.MapStatusEndpoints();

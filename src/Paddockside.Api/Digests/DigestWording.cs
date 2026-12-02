@@ -61,6 +61,15 @@ public static class DigestWording
         return (found with { Items = items }, intro, worded);
     }
 
+    /// <summary>The summaries already written for these items, put in; nothing is asked of the AI (for screens).</summary>
+    public static async Task<IReadOnlyList<DigestBuilder.Item>> StoredAsync(PaddocksideDbContext db, IReadOnlyList<DigestBuilder.Item> items, CancellationToken cancellationToken)
+    {
+        var keys = items.Where(i => i.Key is not null).Select(i => i.Key!).Distinct().ToList();
+        if (keys.Count == 0) return items;
+        var summaries = await db.MessageSummaries.AsNoTracking().Where(s => keys.Contains(s.Key)).ToDictionaryAsync(s => s.Key, s => s.Summary, cancellationToken);
+        return items.Select(i => i.Key is { } key && summaries.TryGetValue(key, out var summary) ? i with { Detail = summary + (char)10 + i.Detail.Split((char)10)[^1] } : i).ToList();
+    }
+
     private static string Heading(DigestBuilder.Kind kind) => kind switch
     {
         DigestBuilder.Kind.Waiting => "Waiting for a reply",

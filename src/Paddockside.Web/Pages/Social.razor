@@ -130,6 +130,18 @@
     private string? _error;
     private bool _creating;
 
+    /// <summary>From Create, "Social event" (3 Dec 2026): the form, open.</summary>
+    [SupplyParameterFromQuery(Name = "new")] public bool? New { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (New == true && CanEdit)
+        {
+            _creating = true;
+            Navigation.NavigateTo("social", replace: true);
+        }
+    }
+
     private static List<SocialSummary> FreshFirst(IEnumerable<SocialSummary> events)
     {
         var all = events.ToList();

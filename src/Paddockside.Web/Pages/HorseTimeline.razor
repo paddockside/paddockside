@@ -714,5 +714,14 @@
         var events = await Api.HorseEventsAsync(Id);
         if (events.Succeeded) { _events = events.Value; Rail.Show(StaffRail.From(_horse!, _events!, null)); }
         else _error = events.Error;
+
+        // From Create, "Horse event" (David, 3 Dec 2026): the new event form, open. The address is tidied so Back doesn't reopen it.
+        if (New == "event" && !_creating)
+        {
+            await StartCreating();
+            Navigation.NavigateTo($"horses/{Id}", replace: true);
+        }
     }
+
+    [SupplyParameterFromQuery(Name = "new")] public string? New { get; set; }
 }

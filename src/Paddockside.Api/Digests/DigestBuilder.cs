@@ -43,8 +43,9 @@ public static class DigestBuilder
     /// Everything new between <paramref name="from"/> and <paramref name="to"/>. <paramref name="staffByEmail"/> turns the
     /// address an email to clients was sent by into who sent it.
     /// </summary>
+    /// <param name="incomingOnly">Only what came in (waiting, from contacts, to sort), not what the team sent: for the Home screen.</param>
     public static async Task<Found> FindAsync(PaddocksideDbContext db, DateTimeOffset from, DateTimeOffset to, IReadOnlyDictionary<string, Guid> staffByEmail,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool incomingOnly = false)
     {
         var now = to;
         var items = new List<Item>();
@@ -68,11 +69,11 @@ public static class DigestBuilder
         contactsIn = contactsIn.Where(x => x.To is null || x.To > x.Item.OccurredAt).GroupBy(x => x.Item.Id).Select(g => g.First()).ToList();
 
         // What staff sent on horses, and events opened.
-        var sent = await db.StreamItems.AsNoTracking()
+        var sent = incomingOnly ? [] : await db.StreamItems.AsNoTracking()
             .Where(i => i.Direction == StreamItemDirection.Outbound && (i.Kind == StreamItemKind.Message || i.Kind == StreamItemKind.Media)
                         && i.Scope != StreamItemScope.Internal && i.RecordedAt >= from && i.RecordedAt < to)
             .ToListAsync(cancellationToken);
-        var opened = await db.Events.AsNoTracking().Where(e => e.OpenedAt >= from && e.OpenedAt < to && e.Status != EventStatus.Draft && !e.Standing)
+        var opened = incomingOnly ? [] : await db.Events.AsNoTracking().Where(e => e.OpenedAt >= from && e.OpenedAt < to && e.Status != EventStatus.Draft && !e.Standing)
             .ToListAsync(cancellationToken);
 
         var horseIds = fresh.Select(w => w.HorseId).Concat(contactsIn.Select(x => x.Item.HorseId)).Concat(sent.Select(i => i.HorseId)).Concat(opened.Select(e => e.HorseId))
@@ -146,7 +147,7 @@ public static class DigestBuilder
             items.Add(new Item(Kind.Sent, e.OpenedAt!.Value, $"New event on {Horse(e.HorseId)}: {e.Title}",
                 $"{EventTypes.Find(e.EventType).Name}{(e.KeyDate is { } k ? $", {Words.Day(k, now)}" : "")}", $"events/{e.Id}", null));
 
-        var mailouts = await db.Mailouts.AsNoTracking().Where(m => m.CreatedAt >= from && m.CreatedAt < to).ToListAsync(cancellationToken);
+        var mailouts = incomingOnly ? [] : await db.Mailouts.AsNoTracking().Where(m => m.CreatedAt >= from && m.CreatedAt < to).ToListAsync(cancellationToken);
         var mailoutIds = mailouts.Select(m => m.Id).ToList();
         var counts = (await db.MailoutRecipients.AsNoTracking().Where(r => mailoutIds.Contains(r.MailoutId) && r.Status != MailoutRecipientStatus.Skipped)
             .GroupBy(r => r.MailoutId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken)).ToDictionary(x => x.Key, x => x.Count);
@@ -163,7 +164,7 @@ public static class DigestBuilder
                 : new Item(Kind.Sent, m.CreatedAt, $"Email to clients: {m.Subject}", $"To {people}{By(m.SentBy)}", $"mailouts/{m.Id}", null));
         }
 
-        foreach (var e in await db.SocialEvents.AsNoTracking().Where(e => e.CreatedAt >= from && e.CreatedAt < to).ToListAsync(cancellationToken))
+        foreach (var e in incomingOnly ? [] : await db.SocialEvents.AsNoTracking().Where(e => e.CreatedAt >= from && e.CreatedAt < to).ToListAsync(cancellationToken))
             items.Add(new Item(Kind.Sent, e.CreatedAt, $"New social event: {e.Title}", Social.SocialEndpoints.When(e), $"social/{e.Id}", null));
 
         var allReplies = await db.MailoutReplies.CountAsync(r => r.HandledAt == null, cancellationToken);

@@ -15,6 +15,13 @@ public sealed record SessionInfo(string Email, string TenantName, string Role, b
 /// <param name="Status">Where it's up to now; null until staff first set it.</param>
 /// <param name="Stale">Unchanged for four weeks: worth checking.</param>
 /// <param name="NextEvent">"Randwick, Race 6 · Saturday 21 November · next: Accepted".</param>
+/// <summary>A client message waiting for a reply, on Home: <see cref="Mine"/> when it answers something this person sent.</summary>
+public sealed record HomeWaiting(string Title, string Summary, string When, string Path, bool Fresh, bool Mine);
+
+public sealed record HomeSocial(Guid Id, string Title, string When, string Count);
+
+public sealed record HomeTop(List<HomeWaiting> Mine, int Others, List<HomeWaiting> FromContacts, List<HomeSocial> ThisWeek);
+
 public sealed record HorseSummary(Guid Id, string Name, bool Managed, DateTimeOffset? ManagedSince, int CurrentOwners,
     HorseStatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null, WaitingSummary? Waiting = null);
 
@@ -684,6 +691,10 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<InboundCounts>> InboundCountsAsync() => GetAsync<InboundCounts>("api/inbound/counts");
 
     public Task<ApiResult<TodayPage>> TodayAsync() => GetAsync<TodayPage>("api/today");
+
+    public Task<ApiResult<HomeTop>> HomeAsync() => GetAsync<HomeTop>("api/home");
+
+    public Task<ApiResult<List<HomeWaiting>>> AllWaitingAsync() => GetAsync<List<HomeWaiting>>("api/home/waiting");
 
     /// <summary>An admin closes an event now; a reason is needed if it isn't finished. Nothing is sent.</summary>
     public Task<ApiResult<object>> CloseEventAsync(Guid id, string? reason) => PostAsync<object>($"api/events/{id}/close", new { reason });

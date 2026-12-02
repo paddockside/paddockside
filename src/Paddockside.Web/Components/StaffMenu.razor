@@ -2,9 +2,9 @@
 @inject NavigationManager Navigation
 
 @*
-    The top of every staff page on a phone or tablet: the business, Today, Horses, and everything else under Menu
-    (David, 26 Nov 2026). One row, so the page itself starts near the top. While it's shut, Menu carries the count of
-    what's waiting in Pending.
+    The top of every staff page on a phone or tablet: the business, and everything not in the bar at the foot under Menu
+    (David, 26 Nov 2026; the main places moved to the foot, 3 Dec 2026). While it's shut, Menu carries the count of what's
+    waiting in Pending.
 *@
 <header class="relative z-30 border-b border-border-subtle bg-surface-default" @onkeydown="Key">
     <div class="flex min-w-0 items-center justify-between gap-2 bg-surface-default px-4 py-2 sm:gap-3 sm:px-6">
@@ -20,14 +20,6 @@
             <span class="line-clamp-2 min-w-0 flex-1 break-words text-small font-heading leading-tight max-[359px]:sr-only sm:text-title">@Me.TenantName</span>
         }
 
-        <nav aria-label="Main" class="flex shrink-0 items-center">
-            @foreach (var link in StaffNav.First)
-            {
-                var current = IsCurrent(link.Href);
-                <a href="@link.Href" aria-current="@(current ? "page" : null)"
-                   class="flex min-h-[48px] items-center px-2 font-strong sm:px-3 @(current ? "text-action-primary-bg underline decoration-2 underline-offset-8" : "text-text-primary")">@link.Label</a>
-            }
-        </nav>
         <button @ref="_button" type="button" class="btn-secondary min-h-[48px] shrink-0 !px-3" aria-expanded="@(_open ? "true" : "false")" aria-controls="staff-menu" @onclick="() => _open = !_open">
             @(_open ? "Close" : "Menu")
             @if (Waiting > 0 && !_open)
@@ -42,7 +34,7 @@
         <div class="fixed inset-0 -z-10 bg-[rgb(0_0_0/0.45)]" aria-hidden="true" @onclick="Close"></div>
         <div id="staff-menu" class="absolute inset-x-0 top-full grid max-h-[calc(100dvh-5rem)] gap-4 overflow-y-auto overscroll-contain border-b border-border-subtle bg-surface-raised px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 shadow-overlay sm:px-6">
             <nav aria-label="More" class="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-2 gap-y-1 sm:grid-cols-3">
-                @foreach (var link in StaffNav.Rest)
+                @foreach (var link in StaffNav.More)
                 {
                     @Item(link)
                 }
