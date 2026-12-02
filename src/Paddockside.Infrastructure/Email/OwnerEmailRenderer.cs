@@ -276,7 +276,8 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var whyLine = $"You are receiving this because you are on {tenant.Name}'s mailing list.";
         var html = new StringBuilder();
         html.Append(Paragraph($"Hi {recipient.FirstName},"));
-        foreach (var paragraph in Paragraphs(mailout.Body)) html.Append(Paragraph(paragraph));
+        var linkColour = EmailPalette.For(tenant.BrandColour).Line;
+        foreach (var paragraph in Paragraphs(mailout.Body)) html.Append(LinkedParagraph(paragraph, linkColour));
         if (rsvp is { Buttons: true })
         {
             var palette = EmailPalette.For(tenant.BrandColour);
@@ -311,7 +312,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var whyLine = $"You are receiving this because you wrote to {tenant.Name}.";
 
         var html = new StringBuilder().Append(Paragraph($"Hi {recipient.FirstName},"));
-        foreach (var paragraph in Paragraphs(answer.Body)) html.Append(Paragraph(paragraph));
+        foreach (var paragraph in Paragraphs(answer.Body)) html.Append(LinkedParagraph(paragraph, EmailPalette.For(tenant.BrandColour).Line));
         foreach (var paragraph in Paragraphs(answer.Signature)) html.Append(Paragraph(paragraph));
 
         var text = new StringBuilder().AppendLine($"Hi {recipient.FirstName},").AppendLine();
@@ -365,6 +366,32 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
     private static readonly string Font = $"font-family:{E(T.FontUi)}";
 
     private static string Paragraph(string text) => $"<p style=\"margin:0 0 {T.Space4};\">{Lines(text)}</p>";
+
+    /// <summary>A web address written in the words (https://…): a punctuation mark after it stays outside the link.</summary>
+    private static readonly System.Text.RegularExpressions.Regex WebAddress =
+        new(@"https?://[^\s<>""]+?(?=[.,;:!?)\]""']*(?:\s|$))", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// A paragraph whose web addresses are links (David, 3 Dec 2026: a Google Doc in a mailout). Only http and https, the
+    /// address shown as written, everything else encoded as ever.
+    /// </summary>
+    private static string LinkedParagraph(string text, string colour)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n').Select(line =>
+        {
+            var html = new StringBuilder();
+            var at = 0;
+            foreach (System.Text.RegularExpressions.Match m in WebAddress.Matches(line))
+            {
+                html.Append(E(line[at..m.Index]))
+                    .Append($"<a href=\"{E(m.Value)}\" style=\"color:{colour};text-decoration:underline;word-break:break-all;\">{E(m.Value)}</a>");
+                at = m.Index + m.Length;
+            }
+
+            return html.Append(E(line[at..])).ToString();
+        });
+        return $"<p style=\"margin:0 0 {T.Space4};\">{string.Join("<br>", lines)}</p>";
+    }
 
     private static string Small(string text) =>
         $"<p style=\"margin:0 0 {T.Space4};font-size:{T.TextSizeBody};line-height:{T.LeadingBody};color:{T.ColorTextMuted};\">{E(text)}</p>";
