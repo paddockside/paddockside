@@ -30,7 +30,7 @@ public sealed class ShopfrontTests(IsolationDatabase db, ApiFactoryFixture api) 
         Assert.Equal("text/html", page.Content.Headers.ContentType!.MediaType);
         var html = await page.Content.ReadAsStringAsync();
         Assert.Contains("Every owner in the loop", html);
-        Assert.Contains("$149", html);
+        Assert.Contains("$59", html);
         Assert.Equal("text/css", (await www.GetAsync("/site.css")).Content.Headers.ContentType!.MediaType);
         // Search engines: robots.txt points to the sitemap, which lists the www home page.
         var robots = await www.GetAsync("/robots.txt");
