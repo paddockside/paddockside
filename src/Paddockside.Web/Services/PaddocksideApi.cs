@@ -59,7 +59,7 @@ public sealed record SocialAttendeeLine(Guid PartyId, string Name, string? Email
 public sealed record SocialInvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients, bool ToGuests = false, string? Who = null);
 
 public sealed record SocialDetail(SocialSummary Event, string? Time, string? EndDate, string? Notes, List<SocialAttendeeLine> Attendees,
-    List<SocialInvitationLine> Invitations, int Maybe, int NotComing, List<MailoutConversation>? Conversations = null);
+    List<SocialInvitationLine> Invitations, int Maybe, int NotComing, List<MailoutConversation>? Conversations = null, int InvitationsSent = 0, int InvitationsOpened = 0);
 
 public sealed record SocialRequest(string Title, string Kind, string Date, string? Time, string? EndDate, string? Venue, int? Places, string? Notes);
 
@@ -226,7 +226,11 @@ public sealed record MailoutPreview(int Chosen, int Sending, List<MailoutReason>
 
 public sealed record MailoutSummary(Guid Id, string Subject, string Audience, string Sent, string SentBy, int Recipients, int Delivered, int Opened, int Replies, string? Horse, int Waiting = 0);
 
-public sealed record MailoutRecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At);
+/// <param name="Code">Queued, Sent, Delivered, Opened, Bounced or Skipped, for filtering.</param>
+public sealed record MailoutRecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "");
+
+/// <summary>How a mailout did (3 Dec 2026): <see cref="Opens"/> are counts in each 4 hours of its first 2 days.</summary>
+public sealed record MailoutStats(int Sent, int Sending, int Delivered, int Opened, int Replied, int Bounced, int LeftOut, int NotOpened, List<int> Opens);
 
 /// <param name="Out">Staff's answer; otherwise what they wrote.</param>
 public sealed record MailoutMessage(Guid Id, bool Out, string Who, string At, string Body, string? Delivery = null, string? Note = null, List<string>? Files = null);
@@ -241,7 +245,7 @@ public sealed record SenderView(string? Address, string? Name, string TenantName
 
 public sealed record MailoutDetail(Guid Id, string Subject, string Body, string Audience, string Sent, string SentBy, Guid? HorseId, string? Horse, string Summary,
     List<MailoutRecipientLine> Recipients, List<MailoutConversation> Conversations, string? Signature = null, List<MailoutAttachmentView>? Attachments = null,
-    Guid? SocialEventId = null, string? SocialEvent = null);
+    Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null);
 
 /// <param name="Size">"340 KB".</param>
 public sealed record MailoutAttachmentView(Guid Id, string FileName, string Size, long Bytes);

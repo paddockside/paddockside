@@ -44,7 +44,8 @@ public static class SocialEndpoints
     public sealed record InvitationLine(Guid MailoutId, string Subject, string Sent, int Recipients, bool ToGuests = false, string? Who = null);
 
     public sealed record SocialDetail(SocialSummary Event, string? Time, string? EndDate, string? Notes, IReadOnlyList<AttendeeLine> Attendees,
-        IReadOnlyList<InvitationLine> Invitations, int Maybe, int NotComing, IReadOnlyList<MailoutConversations.Conversation>? Conversations = null);
+        IReadOnlyList<InvitationLine> Invitations, int Maybe, int NotComing, IReadOnlyList<MailoutConversations.Conversation>? Conversations = null,
+        int InvitationsSent = 0, int InvitationsOpened = 0);
 
     public sealed record AddRequest(IReadOnlyList<Guid>? ClientIds, IReadOnlyList<Guid>? ListIds = null);
 
@@ -165,7 +166,10 @@ public static class SocialEndpoints
             mailouts.Select(m => new InvitationLine(m.Id, m.Subject, Words.DayAndTime(m.CreatedAt, now), counts.GetValueOrDefault(m.Id), m.IsToGuests,
                 m.IsToGuests ? m.Audience[Mailout.GuestsPrefix.Length..] : null)).ToList(),
             attendees.Count(a => a.Status == AttendeeStatus.Maybe), attendees.Count(a => a.Status == AttendeeStatus.NotComing),
-            await MailoutConversations.ForAsync(db, mailoutIds, now, cancellationToken)));
+            await MailoutConversations.ForAsync(db, mailoutIds, now, cancellationToken),
+            // How many of the invitations (not later messages to the guests) went, and were opened (3 Dec 2026, the event's report).
+            deliveries.Count(d => !mailouts.Single(m => m.Id == d.Key.MailoutId).IsToGuests && d.Value is not (MailoutRecipientStatus.Skipped or MailoutRecipientStatus.Queued)),
+            deliveries.Count(d => !mailouts.Single(m => m.Id == d.Key.MailoutId).IsToGuests && d.Value == MailoutRecipientStatus.Opened)));
     }
 
     private static async Task<IResult> Create(SocialRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,

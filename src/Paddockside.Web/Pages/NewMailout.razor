@@ -172,6 +172,7 @@
         }
 
         _people = Selection.Take();
+        if (Selection.TakeDraft() is { } draft) (_subject, _body) = draft; // "Email the ones who didn't open"
         _lists = (await Api.ClientListsAsync()).Value ?? [];
         _horses = (await Api.HorsesAsync()).Value ?? [];
         _savedSignature = (await Api.SignatureAsync()).Value?.Text ?? "";

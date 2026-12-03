@@ -44,11 +44,19 @@ public static class MailoutEndpoints
     public sealed record MailoutSummary(Guid Id, string Subject, string Audience, string Sent, string SentBy, int Recipients, int Delivered, int Opened, int Replies,
         string? Horse, int Waiting = 0);
 
-    public sealed record RecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At);
+    /// <param name="Code">The status as a word for filtering: Queued, Sent, Delivered, Opened, Bounced, Skipped.</param>
+    public sealed record RecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "");
+
+    /// <summary>
+    /// How a mailout did, at a glance (David, 3 Dec 2026): how many it went to, were delivered, opened (roughly: some mail
+    /// programs open everything), replied, bounced and were left out; and opens in each 4 hours of its first 2 days.
+    /// </summary>
+    /// <param name="NotOpened">Sent or delivered, not opened: who "Email the ones who didn't open" goes to.</param>
+    public sealed record MailoutStats(int Sent, int Sending, int Delivered, int Opened, int Replied, int Bounced, int LeftOut, int NotOpened, IReadOnlyList<int> Opens);
 
     public sealed record MailoutDetail(Guid Id, string Subject, string Body, string Audience, string Sent, string SentBy, Guid? HorseId, string? Horse,
         string Summary, IReadOnlyList<RecipientLine> Recipients, IReadOnlyList<MailoutConversations.Conversation> Conversations, string? Signature = null,
-        IReadOnlyList<AttachmentView>? Attachments = null, Guid? SocialEventId = null, string? SocialEvent = null);
+        IReadOnlyList<AttachmentView>? Attachments = null, Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null);
 
     public sealed record Created(Guid Id, int Sending);
 
@@ -208,9 +216,37 @@ public static class MailoutEndpoints
         return Results.Ok(new MailoutDetail(mailout.Id, mailout.Subject, mailout.Body, mailout.Audience, Words.DayAndTime(mailout.CreatedAt, now), mailout.SentBy,
             mailout.HorseId, horse, string.Join(" · ", parts),
             recipients.OrderBy(r => r.Status == MailoutRecipientStatus.Skipped).ThenBy(r => names.GetValueOrDefault(r.PartyId))
-                .Select(r => new RecipientLine(r.PartyId, names.GetValueOrDefault(r.PartyId) ?? "Unknown", r.Address, StatusWords(r.Status), r.Note, Formatting.Words.Recently(r.StatusAt, now)))
+                .Select(r => new RecipientLine(r.PartyId, names.GetValueOrDefault(r.PartyId) ?? "Unknown", r.Address, StatusWords(r.Status), r.Note,
+                    Formatting.Words.Recently(r.StatusAt, now), r.Status.ToString()))
                 .ToList(),
-            conversations, mailout.Signature, files.Select(ToView).ToList(), mailout.SocialEventId, social));
+            conversations, mailout.Signature, files.Select(ToView).ToList(), mailout.SocialEventId, social, Stats(mailout, recipients, conversations.Count)));
+    }
+
+    /// <summary>Opens are counted in 4-hour steps over the first 2 days.</summary>
+    public static readonly TimeSpan OpensStep = TimeSpan.FromHours(4);
+
+    public const int OpensSteps = 12;
+
+    private static MailoutStats Stats(Mailout mailout, IReadOnlyList<MailoutRecipient> recipients, int replied)
+    {
+        int Count(params MailoutRecipientStatus[] statuses) => recipients.Count(r => statuses.Contains(r.Status));
+        var opens = new int[OpensSteps];
+        foreach (var r in recipients.Where(r => r.Status == MailoutRecipientStatus.Opened))
+        {
+            var step = (int)Math.Floor((r.StatusAt - mailout.CreatedAt) / OpensStep);
+            if (step is >= 0 and < OpensSteps) opens[step]++;
+        }
+
+        return new MailoutStats(
+            recipients.Count - Count(MailoutRecipientStatus.Skipped, MailoutRecipientStatus.Queued),
+            Count(MailoutRecipientStatus.Queued),
+            Count(MailoutRecipientStatus.Delivered, MailoutRecipientStatus.Opened),
+            Count(MailoutRecipientStatus.Opened),
+            replied,
+            Count(MailoutRecipientStatus.Bounced),
+            Count(MailoutRecipientStatus.Skipped),
+            Count(MailoutRecipientStatus.Sent, MailoutRecipientStatus.Delivered),
+            opens);
     }
 
     /// <summary>A file chosen while writing a mailout (multipart, field <c>file</c>): stored now, sent with the mailout it ends up in.</summary>

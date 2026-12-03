@@ -2,14 +2,16 @@
 @inject PaddocksideApi Api
 @inject SessionState Session
 @inject NavigationManager Navigation
+@inject MailoutSelection Selection
 
 <PageTitle>@(_mailout?.Subject ?? "Mailout") · Paddockside</PageTitle>
 
 @*
-    One mailout: what it said, who it was for, how it did ("Sent to 212 · 198 delivered · 120 opened · 9 replied ·
-    5 left out"), every reply with staff's answers, and everyone it went to with what happened, the people left out first with why.
+    One mailout (David, 3 Dec 2026, made easier to read): how it did at a glance (sent, delivered, opened, replied, and when
+    people opened it), then tabs: the replies, with staff's answers; everyone it went to, filtered by what happened, with
+    "Email the ones who didn't open"; and the email itself. The replies open first when any are waiting.
 *@
-<div class="grid max-w-4xl gap-6">
+<div class="grid grid-cols-[minmax(0,1fr)] gap-5 lg:max-w-5xl">
     <a href="mailouts" class="btn-link justify-self-start">← Mailouts</a>
 
     @if (_error is not null)
@@ -23,8 +25,8 @@
     else
     {
         <header class="grid gap-1">
+            <p class="text-small text-text-muted">Sent @m.Sent by @m.SentBy · to @m.Audience</p>
             <h1>@m.Subject</h1>
-            <p class="text-text-muted">To @m.Audience · sent @m.Sent by @m.SentBy</p>
             @if (m.HorseId is { } horseId)
             {
                 <p class="text-small">About <a href="horses/@horseId" class="underline underline-offset-4">@m.Horse</a></p>
@@ -33,61 +35,120 @@
             {
                 <p class="text-small">@(m.Audience.StartsWith("Guests: ") ? "To the guests of" : "Invitation to") <a href="social/@socialId" class="underline underline-offset-4">@m.SocialEvent</a></p>
             }
-            <p class="font-strong">@m.Summary</p>
         </header>
 
-        <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="replies-heading">
-            <h2 id="replies-heading" class="text-title">Replies (@m.Conversations.Count)</h2>
-            <MailoutConversations Conversations="m.Conversations" CanAnswer="CanAnswer" OnChanged="LoadAsync" />
-        </section>
-
-        <details class="card">
-            <summary class="cursor-pointer font-strong">What it said</summary>
-            <div class="mt-3 whitespace-pre-line break-words">@m.Body</div>
-            @if (m.Signature is not null)
-            {
-                <div class="mt-4 whitespace-pre-line break-words text-text-muted">@m.Signature</div>
-            }
-        </details>
-
-        @if (m.Attachments is { Count: > 0 } files)
+        @if (m.Stats is { } s)
         {
-            <section class="card grid gap-2" aria-labelledby="files-heading">
-                <h2 id="files-heading" class="text-title">Attached</h2>
-                <ul class="grid gap-1">
-                    @foreach (var file in files)
+            <section class="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-label="How it did">
+                <div class="card grid gap-3">
+                    <dl class="grid grid-cols-4 gap-2">
+                        @Figure(s.Sent.ToString("N0"), "sent", null)
+                        @Figure(Percent(s.Delivered, s.Sent), "delivered", null)
+                        @Figure(Percent(s.Opened, s.Sent), "opened (approx.)", "text-action-primary-bg")
+                        @Figure(Percent(s.Replied, s.Sent), "replied", "text-status-warning-fg")
+                    </dl>
+                    @* One bar: delivered (pale), opened (solid), replied (amber), each from the left as a share of those sent. *@
+                    <div class="relative h-[10px] overflow-hidden rounded-pill bg-action-secondary-bg" role="img"
+                         aria-label="@($"Of {s.Sent} sent: {s.Delivered} delivered, {s.Opened} opened, {s.Replied} replied")">
+                        <div class="absolute inset-y-0 left-0 bg-action-primary-bg opacity-40" style="width:@Width(s.Delivered, s.Sent)"></div>
+                        <div class="absolute inset-y-0 left-0 bg-action-primary-bg" style="width:@Width(s.Opened, s.Sent)"></div>
+                        <div class="absolute inset-y-0 left-0 bg-status-warning-fg" style="width:@Width(s.Replied, s.Sent)"></div>
+                    </div>
+                    <p class="text-small text-text-muted">
+                        @string.Join(" · ", new[]
+                        {
+                            s.Sending > 0 ? $"{s.Sending} still sending" : null,
+                            s.Bounced > 0 ? $"{s.Bounced} bounced" : null,
+                            s.LeftOut > 0 ? $"{s.LeftOut} left out (no email, or unsubscribed)" : null,
+                        }.Where(x => x is not null).DefaultIfEmpty("Nobody bounced or was left out."))
+                    </p>
+                </div>
+                <div class="card grid content-start gap-2">
+                    <p class="text-small text-text-muted">Opens, first 2 days</p>
+                    @if (s.Opened == 0)
                     {
-                        <li><a href="api/mailouts/attachments/@file.Id" class="underline underline-offset-4" download="@file.FileName">@file.FileName</a> <span class="text-small text-text-muted">(@file.Size)</span></li>
+                        <p class="text-small text-text-muted">No opens yet.</p>
+                    }
+                    else
+                    {
+                        var most = Math.Max(1, s.Opens.Max());
+                        <div class="flex h-[56px] items-end gap-[3px]" role="img" aria-label="@($"Opens in each 4 hours: {string.Join(", ", s.Opens)}")">
+                            @foreach (var n in s.Opens)
+                            {
+                                <div class="flex-1 rounded-t-[2px] bg-action-primary-bg" style="height:@(n == 0 ? "2px" : $"{Math.Max(6, n * 100 / most)}%")" title="@n"></div>
+                            }
+                        </div>
+                        <div class="flex justify-between text-small text-text-muted"><span>When it went</span><span>2 days later</span></div>
+                    }
+                </div>
+            </section>
+        }
+
+        @* The sections, as tabs: what belongs together, with its actions. *@
+        <div role="tablist" aria-label="Mailout" class="flex gap-1 overflow-x-auto border-b border-border-subtle">
+            @Tab("Replies", m.Conversations.Count(c => c.Waiting) is > 0 and var w ? w : null, m.Conversations.Count)
+            @Tab("People", null, m.Recipients.Count)
+            @Tab("The email", null, null)
+        </div>
+
+        @if (_tab == "Replies")
+        {
+            <section role="tabpanel" aria-label="Replies" class="grid grid-cols-[minmax(0,1fr)] gap-3">
+                <MailoutConversations Conversations="m.Conversations" CanAnswer="CanAnswer" OnChanged="LoadAsync" />
+            </section>
+        }
+        else if (_tab == "People")
+        {
+            var shown = m.Recipients.Where(r => _filter is null || Filters[_filter].Contains(r.Code)).ToList();
+            <section role="tabpanel" aria-label="People" class="grid grid-cols-[minmax(0,1fr)] gap-3">
+                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Show">
+                    @Chip(null, "Everyone", m.Recipients.Count)
+                    @foreach (var (key, codes) in Filters)
+                    {
+                        var count = m.Recipients.Count(r => codes.Contains(r.Code));
+                        if (count > 0)
+                        {
+                            @Chip(key, key, count)
+                        }
+                    }
+                </div>
+                @if (CanResend && m.Stats is { NotOpened: > 0 } st)
+                {
+                    <button type="button" class="btn-secondary min-h-[44px] justify-self-start" @onclick="EmailThoseWhoDidNotOpen">Email the @st.NotOpened who didn't open…</button>
+                }
+                <ul class="card grid !p-0">
+                    @foreach (var r in shown)
+                    {
+                        <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle px-4 py-3 last:border-b-0">
+                            <a href="clients/@r.PartyId" class="font-strong underline-offset-4 hover:underline">@r.Name</a>
+                            <span class="text-small @(r.Code is "Bounced" ? "font-strong text-status-danger-fg" : r.Code is "Skipped" ? "text-status-warning-fg" : "text-text-muted")">
+                                @r.Status@(r.Note is null ? null : $": {r.Note}") · @r.At
+                            </span>
+                        </li>
                     }
                 </ul>
             </section>
         }
-
-        <section class="card grid gap-3" aria-labelledby="who-heading">
-            <h2 id="who-heading" class="text-title">Who it went to (@m.Recipients.Count)</h2>
-            <table class="w-full border-collapse text-small">
-                <caption class="sr-only">Everyone this mailout was for, and what happened</caption>
-                <thead>
-                    <tr class="text-left text-text-muted">
-                        <th scope="col" class="py-2 pr-4 font-strong">Name</th>
-                        <th scope="col" class="py-2 pr-4 font-strong">What happened</th>
-                        <th scope="col" class="hidden py-2 font-strong sm:table-cell">When</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var r in m.Recipients)
-                    {
-                        <tr class="border-t border-border-subtle">
-                            <td class="py-2 pr-4"><a href="clients/@r.PartyId" class="underline-offset-4 hover:underline">@r.Name</a></td>
-                            <td class="py-2 pr-4 @(r.Status is "Bounced" ? "font-strong text-status-danger-fg" : r.Status is "Left out" ? "text-status-warning-fg" : null)">
-                                @r.Status@(r.Note is null ? null : $": {r.Note}")
-                            </td>
-                            <td class="hidden py-2 text-text-muted sm:table-cell">@r.At</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </section>
+        else
+        {
+            <section role="tabpanel" aria-label="The email" class="card grid gap-4">
+                <div class="whitespace-pre-line break-words">@m.Body</div>
+                @if (m.Signature is not null)
+                {
+                    <div class="whitespace-pre-line break-words text-text-muted">@m.Signature</div>
+                }
+                @if (m.Attachments is { Count: > 0 } files)
+                {
+                    <div class="grid gap-1 border-t border-border-subtle pt-3">
+                        <p class="text-small font-strong">Attached</p>
+                        @foreach (var file in files)
+                        {
+                            <a href="api/mailouts/attachments/@file.Id" class="justify-self-start underline underline-offset-4" download="@file.FileName">@file.FileName <span class="text-small text-text-muted">(@file.Size)</span></a>
+                        }
+                    </div>
+                }
+            </section>
+        }
     }
 </div>
 
@@ -96,6 +157,18 @@
 
     private MailoutDetail? _mailout;
     private string? _error;
+    private string? _tab;
+    private string? _filter;
+
+    /// <summary>The People tab's filters, by what happened.</summary>
+    private static readonly Dictionary<string, string[]> Filters = new()
+    {
+        ["Opened"] = ["Opened"],
+        ["Not opened"] = ["Sent", "Delivered"],
+        ["Still sending"] = ["Queued"],
+        ["Bounced"] = ["Bounced"],
+        ["Left out"] = ["Skipped"],
+    };
 
     protected override async Task OnParametersSetAsync()
     {
@@ -113,7 +186,51 @@
         var result = await Api.MailoutAsync(Id);
         if (result.Succeeded) _mailout = result.Value;
         else _error = result.Error;
+        // The replies first when someone's waiting for an answer (or anyone has replied); otherwise the people.
+        _tab ??= _mailout is { } m && m.Conversations.Count > 0 ? "Replies" : "People";
     }
 
     private bool CanAnswer => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
+
+    /// <summary>A plain mailout only: an invitation's guests are written to from the event.</summary>
+    private bool CanResend => CanAnswer && _mailout is { SocialEventId: null };
+
+    private static string Percent(int part, int whole) => whole == 0 ? "–" : $"{Math.Round(part * 100.0 / whole)}%";
+
+    private static string Width(int part, int whole) => whole == 0 ? "0%" : $"{Math.Min(100, part * 100.0 / whole):0.#}%";
+
+    private void EmailThoseWhoDidNotOpen()
+    {
+        if (_mailout is not { } m) return;
+        Selection.Set(m.Recipients.Where(r => r.Code is "Sent" or "Delivered").Select(r => (r.PartyId, r.Name)), (m.Subject, m.Body));
+        Navigation.NavigateTo("mailouts/new");
+    }
+
+    private RenderFragment Figure(string value, string label, string? colour) => __builder =>
+    {
+        <div class="grid">
+            <dt class="order-2 text-small text-text-muted">@label</dt>
+            <dd class="order-1 text-heading font-heading tabular-nums leading-tight @colour">@value</dd>
+        </div>
+    };
+
+    private RenderFragment Tab(string name, int? waiting, int? count) => __builder =>
+    {
+        var on = _tab == name;
+        <button type="button" role="tab" aria-selected="@(on ? "true" : "false")" @onclick="() => _tab = name"
+                class="-mb-px flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 @(on ? "border-action-primary-bg font-strong text-action-primary-bg" : "border-transparent text-text-muted")">
+            @name@(count is { } c ? $" {c}" : null)
+            @if (waiting is { } w)
+            {
+                <span class="rounded-pill bg-status-warning-fg px-2 text-small font-strong text-surface-raised">@w<span class="sr-only"> waiting for a reply</span></span>
+            }
+        </button>
+    };
+
+    private RenderFragment Chip(string? key, string label, int count) => __builder =>
+    {
+        var on = _filter == key;
+        <button type="button" aria-pressed="@(on ? "true" : "false")" @onclick="() => _filter = key"
+                class="min-h-[36px] rounded-pill border px-3 text-small @(on ? "border-action-primary-bg bg-action-primary-bg text-action-primary-fg" : "border-border-strong")">@label @count</button>
+    };
 }

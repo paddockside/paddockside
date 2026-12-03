@@ -56,24 +56,65 @@
             <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_saved</p>
         }
 
-        <section class="grid gap-3 sm:grid-cols-4" aria-label="So far">
-            <div class="card grid gap-1">
-                <span class="text-small text-text-muted">@(e.Places is null ? "Coming" : "Places taken")</span>
-                <span class="text-heading font-heading tabular-nums">@(e.Places is { } places ? $"{e.Coming} of {places}" : $"{e.Coming}")</span>
+        @* At a glance (David, 3 Dec 2026): places taken, everyone by their answer, and how many opened the invitation. *@
+        <section class="card grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]" aria-label="So far">
+            @{
+                var taken = e.Places is { } cap && cap > 0 ? Math.Min(100, e.Coming * 100.0 / cap) : (double?)null;
+            }
+            <svg width="88" height="88" viewBox="0 0 36 36" role="img" aria-label="@(e.Places is { } p ? $"{e.Coming} of {p} places taken" : $"{e.Coming} coming")">
+                <circle cx="18" cy="18" r="15.9" fill="none" class="stroke-action-secondary-bg" stroke-width="4" />
+                @if (taken is { } pct)
+                {
+                    <circle cx="18" cy="18" r="15.9" fill="none" class="stroke-action-primary-bg" stroke-width="4" stroke-linecap="round"
+                            stroke-dasharray="@($"{pct:0.#} {100 - pct:0.#}")" stroke-dashoffset="25" />
+                }
+                <text x="18" y="17.5" text-anchor="middle" font-size="8" font-weight="700" class="fill-text-primary">@e.Coming</text>
+                <text x="18" y="24" text-anchor="middle" font-size="4.2" class="fill-text-muted">@(e.Places is { } places ? $"of {places} places" : "coming")</text>
+            </svg>
+            <div class="grid min-w-0 gap-2">
+                @{
+                    var parts = new (string Label, int Count, string Colour)[]
+                    {
+                        ("Coming", _event.Attendees.Count(a => a.Status == "Coming"), "bg-action-primary-bg"),
+                        ("Maybe", _event.Maybe, "bg-action-primary-bg opacity-50"),
+                        ("Can't come", _event.NotComing, "bg-border-strong"),
+                        ("Still to answer", e.Invited, "bg-status-warning-bg"),
+                        ("Waiting list", _event.Attendees.Count(a => a.Status == "Waiting"), "bg-status-warning-fg"),
+                        ("Not invited yet", e.Unsent, "bg-surface-sunken"),
+                    };
+                    var everyone = Math.Max(1, parts.Sum(x => x.Count));
+                }
+                <div class="flex h-[12px] overflow-hidden rounded-pill bg-surface-sunken" role="img" aria-label="@string.Join(", ", parts.Where(x => x.Count > 0).Select(x => $"{x.Label} {x.Count}"))">
+                    @foreach (var part in parts.Where(x => x.Count > 0))
+                    {
+                        <div class="@part.Colour" style="width:@($"{part.Count * 100.0 / everyone:0.#}%")"></div>
+                    }
+                </div>
+                <p class="flex flex-wrap gap-x-3 gap-y-1 text-small text-text-muted">
+                    @foreach (var part in parts.Where(x => x.Count > 0))
+                    {
+                        <span class="inline-flex items-center gap-1"><span class="size-[10px] rounded-pill @part.Colour" aria-hidden="true"></span>@part.Label @part.Count</span>
+                    }
+                </p>
             </div>
-            <div class="card grid gap-1">
-                <span class="text-small text-text-muted">Waiting to hear</span>
-                <span class="text-heading font-heading tabular-nums">@e.Invited</span>
-            </div>
-            <div class="card grid gap-1">
-                <span class="text-small text-text-muted">Maybe · not coming</span>
-                <span class="text-heading font-heading tabular-nums">@_event.Maybe · @_event.NotComing</span>
-            </div>
-            <div class="card grid gap-1">
-                <span class="text-small text-text-muted">Waiting list (places)</span>
-                <span class="text-heading font-heading tabular-nums">@e.Waiting</span>
-            </div>
+            @if (_event.InvitationsSent > 0)
+            {
+                <p class="col-span-2 grid text-small text-text-muted lg:col-span-1 lg:text-right">
+                    <span class="text-heading font-heading leading-tight text-text-primary tabular-nums">@($"{Math.Round(_event.InvitationsOpened * 100.0 / _event.InvitationsSent)}%")</span>
+                    opened the invitation (approx.)
+                </p>
+            }
         </section>
+
+        <div role="tablist" aria-label="Social event" class="flex gap-1 overflow-x-auto border-b border-border-subtle">
+            @Tab("Guests", null, _event.Attendees.Count)
+            @Tab("Messages", _event.Conversations?.Count(c => c.Waiting) is > 0 and var waiting ? waiting : null, _event.Conversations?.Count ?? 0)
+            @Tab("Emails sent", null, _event.Invitations.Count)
+            @Tab("Details", null, null)
+        </div>
+
+        @if (_tab == "Guests")
+        {
 
         <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="to-invite-heading">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -118,16 +159,17 @@
                         <button type="button" class="btn-secondary min-h-[40px] px-4" @onclick="() => _messaging = true">Message the guests…</button>
                     }
                 </div>
-                @if (_event.Invitations.Count > 0)
-                {
-                    <p class="text-small text-text-muted">
-                        @foreach (var i in _event.Invitations)
+                <div class="flex flex-wrap gap-2" role="group" aria-label="Show">
+                    @Chip(null, "Everyone", Invited.Count)
+                    @foreach (var (code, label) in AnswerChips)
+                    {
+                        if (Invited.Count(a => a.Status == code) is > 0 and var n)
                         {
-                            <a href="mailouts/@i.MailoutId" class="mr-4 inline-block underline underline-offset-4">@(i.ToGuests ? $"“{i.Subject}” to {i.Who}" : "Invitation") sent to @(i.Recipients == 1 ? "1 person" : $"{i.Recipients} people"), @Since(i.Sent)</a>
+                            @Chip(code, label, n)
                         }
-                    </p>
-                }
-                @Rows(Invited)
+                    }
+                </div>
+                @Rows(Invited.Where(a => _answer is null || a.Status == _answer).ToList())
             </section>
         }
 
@@ -139,15 +181,44 @@
             </section>
         }
 
-        @if (_event.Invitations.Count > 0)
+        }
+        else if (_tab == "Messages")
         {
-            <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="messages-heading">
-                <h2 id="messages-heading">Messages (@(_event.Conversations?.Count ?? 0))</h2>
+            <section role="tabpanel" class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="messages-heading">
+                <h2 id="messages-heading" class="sr-only">Messages</h2>
+                @if (CanEdit && Invited.Count > 0)
+                {
+                    <button type="button" class="btn-secondary min-h-[44px] justify-self-start px-4" @onclick="() => _messaging = true">Message the guests…</button>
+                }
                 <MailoutConversations Conversations="@(_event.Conversations ?? [])" CanAnswer="CanEdit" OnChanged="LoadAsync"
                                       Empty="Nobody has written back yet. Replies to the invitation, or to a message to the guests, appear here, and you can answer them." />
             </section>
         }
-
+        else if (_tab == "Emails sent")
+        {
+            <section role="tabpanel" class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-label="Emails sent">
+                @if (_event.Invitations.Count == 0)
+                {
+                    <p class="text-text-muted">No invitation has gone yet. Add people on Guests, then send them the invitation.</p>
+                }
+                else
+                {
+                    <ul class="card grid !p-0">
+                        @foreach (var i in _event.Invitations)
+                        {
+                            <li class="border-b border-border-subtle last:border-b-0">
+                                <a href="mailouts/@i.MailoutId" class="grid gap-[2px] px-4 py-3 hover:bg-surface-sunken">
+                                    <span class="font-strong">@(i.ToGuests ? $"“{i.Subject}” to {i.Who}" : "The invitation")</span>
+                                    <span class="text-small text-text-muted">To @(i.Recipients == 1 ? "1 person" : $"{i.Recipients} people"), @Since(i.Sent). Open it for who opened and replied.</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+        else
+        {
         @if (_event.Notes is { } notes)
         {
             <section class="card grid gap-1" aria-label="Notes">
@@ -205,6 +276,7 @@
                 </form>
             </section>
         }
+        }
     }
 </div>
 
@@ -224,6 +296,35 @@
     private SocialDetail? _event;
     private string? _error, _saved, _note;
     private bool _editing, _adding, _busy, _messaging, _deleting;
+
+    /// <summary>The tab showing (3 Dec 2026): Messages first when someone's waiting for an answer, otherwise Guests.</summary>
+    private string? _tab;
+
+    /// <summary>On Guests, only those who gave this answer; null for everyone invited.</summary>
+    private string? _answer;
+
+    private static readonly (string Code, string Label)[] AnswerChips =
+        [("Coming", "Coming"), ("Maybe", "Maybe"), ("NotComing", "Can't come"), ("Invited", "Still to answer"), ("Waiting", "Waiting list")];
+
+    private RenderFragment Tab(string name, int? waiting, int? count) => __builder =>
+    {
+        var on = _tab == name;
+        <button type="button" role="tab" aria-selected="@(on ? "true" : "false")" @onclick="() => _tab = name"
+                class="-mb-px flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 @(on ? "border-action-primary-bg font-strong text-action-primary-bg" : "border-transparent text-text-muted")">
+            @name@(count is { } c ? $" {c}" : null)
+            @if (waiting is { } w)
+            {
+                <span class="rounded-pill bg-status-warning-fg px-2 text-small font-strong text-surface-raised">@w<span class="sr-only"> waiting for a reply</span></span>
+            }
+        </button>
+    };
+
+    private RenderFragment Chip(string? code, string label, int count) => __builder =>
+    {
+        var on = _answer == code;
+        <button type="button" aria-pressed="@(on ? "true" : "false")" @onclick="() => _answer = code"
+                class="min-h-[36px] rounded-pill border px-3 text-small @(on ? "border-action-primary-bg bg-action-primary-bg text-action-primary-fg" : "border-border-strong")">@label @count</button>
+    };
     private string _confirm = "";
     private Guid? _changing;
     private string _status = "Coming";
@@ -357,6 +458,7 @@
         var result = await Api.SocialEventAsync(Id);
         if (result.Succeeded) _event = result.Value;
         else _error = result.Error;
+        _tab ??= _event?.Conversations?.Any(c => c.Waiting) == true ? "Messages" : "Guests";
     }
 
     private async Task SavedAsync(Guid _)
