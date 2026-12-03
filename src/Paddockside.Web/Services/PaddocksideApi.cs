@@ -19,13 +19,13 @@ public sealed record SessionInfo(string Email, string TenantName, string Role, b
 public sealed record HomeWaiting(string Title, string Summary, string When, string Path, bool Fresh, bool Mine);
 
 /// <param name="In">They wrote to us; otherwise we sent it.</param>
-public sealed record SearchActivity(bool In, string Title, string Detail, string When, string Path);
+public sealed record SearchActivity(bool In, string Title, string Detail, string When, string Path, bool Waiting = false);
 
 public sealed record SearchClient(Guid Id, string Name, string Detail, List<SearchActivity> Latest);
 
 public sealed record SearchHit(string Kind, Guid Id, string Title, string Detail, string Path);
 
-public sealed record SearchResults(string Query, List<SearchClient> Clients, List<SearchHit> Others);
+public sealed record SearchResults(string Query, List<SearchClient> Clients, List<SearchHit> Others, List<SearchActivity>? Messages = null);
 
 public sealed record HomeSocial(Guid Id, string Title, string When, string Count);
 
@@ -566,6 +566,8 @@ public sealed class PaddocksideApi(HttpClient http)
     }
 
     public Task<ApiResult<ClientDetail>> ClientAsync(Guid id) => GetAsync<ClientDetail>($"api/clients/{id}");
+
+    public Task<ApiResult<List<SearchActivity>>> ClientLatestAsync(Guid id) => GetAsync<List<SearchActivity>>($"api/clients/{id}/latest");
 
     public Task<ApiResult<ClientCreated>> AddClientAsync(string name, string? email, string? mobile, string? howWeKnowThem, IEnumerable<Guid> listIds) =>
         PostAsync<ClientCreated>("api/clients", new { name, email, mobile, howWeKnowThem, listIds });

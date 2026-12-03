@@ -40,6 +40,51 @@
             <Error Message="@_error" />
         }
 
+        @* One tap to get in touch, on a phone especially (David, 3 Dec 2026, the mobile redesign). *@
+        @if (client.Email is not null || client.Mobile is not null)
+        {
+            <div class="grid grid-cols-3 gap-2 sm:max-w-md" role="group" aria-label="Get in touch">
+                @if (client.Email is { } address)
+                {
+                    <a href="mailto:@address" class="btn-secondary min-h-[48px]">Email</a>
+                }
+                @if (client.Mobile is { } mobile)
+                {
+                    <a href="tel:@Dial(mobile)" class="btn-secondary min-h-[48px]">Call</a>
+                    <a href="sms:@Dial(mobile)" class="btn-secondary min-h-[48px]">Text</a>
+                }
+            </div>
+        }
+
+        @* What's gone back and forth with them, newest first: theirs amber while it waits for an answer. *@
+        @if (_latest is { Count: > 0 } latest)
+        {
+            <section class="card grid gap-2 !p-0" aria-labelledby="latest-heading">
+                <h2 id="latest-heading" class="px-4 pt-4 text-title sm:px-6">Latest with @FirstName(client.Name)</h2>
+                <ul class="grid">
+                    @foreach (var a in latest)
+                    {
+                        <li class="border-t border-border-subtle @(a.Waiting ? "border-l-4 border-l-status-warning-fg bg-status-warning-bg" : null)">
+                            <a href="@a.Path" class="flex items-start gap-3 px-4 py-3 hover:underline sm:px-6">
+                                <span class="mt-[2px] grid size-[24px] shrink-0 place-items-center rounded-pill @(a.In ? "bg-status-warning-bg text-status-warning-fg" : "bg-action-secondary-bg text-action-primary-bg")">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)(a.In ? "<path d=\"M17 7L7 17\"></path><path d=\"M16 17H7V8\"></path>" : "<path d=\"M7 17L17 7\"></path><path d=\"M8 7h9v9\"></path>"))</svg>
+                                    <span class="sr-only">@(a.In ? "From them" : "From us")</span>
+                                </span>
+                                <span class="grid min-w-0 gap-[2px]">
+                                    <span class="text-small font-strong">@a.Title <span class="font-normal text-text-muted">· @a.When</span></span>
+                                    <span class="text-small">@a.Detail</span>
+                                    @if (a.Waiting)
+                                    {
+                                        <span class="text-small font-strong text-status-warning-fg">Waiting for a reply</span>
+                                    }
+                                </span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
         <section class="card grid gap-4" aria-labelledby="contact-heading">
             <div class="flex items-center justify-between gap-2">
                 <h2 id="contact-heading" class="text-title">Contact details</h2>
@@ -248,7 +293,16 @@
         if (!result.Succeeded) { _error = result.Error; return; }
         _client = result.Value;
         _lists = (await Api.ClientListsAsync()).Value ?? [];
+        _latest = (await Api.ClientLatestAsync(Id)).Value;
     }
+
+    private List<SearchActivity>? _latest;
+
+    /// <summary>"Jordan" from "Jordan Example": for "Latest with Jordan".</summary>
+    private static string FirstName(string name) => name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
+
+    /// <summary>A number a phone can dial: digits and a leading plus only.</summary>
+    private static string Dial(string number) => new(number.Where((c, i) => char.IsDigit(c) || (c == '+' && i == 0)).ToArray());
 
     private DetailsDraft _details = new();
 

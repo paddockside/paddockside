@@ -12,11 +12,13 @@ public sealed partial class OwnerSignInTests
 {
     private sealed record FoundActivity(bool In, string Title, string Detail, string When, string Path);
 
+    private sealed record ClientLatestLine(bool In, string Title, string Detail, string When, string Path, bool Waiting);
+
     private sealed record FoundClient(Guid Id, string Name, string Detail, List<FoundActivity> Latest);
 
     private sealed record FoundHit(string Kind, Guid Id, string Title, string Detail, string Path);
 
-    private sealed record Found(string Query, List<FoundClient> Clients, List<FoundHit> Others);
+    private sealed record Found(string Query, List<FoundClient> Clients, List<FoundHit> Others, List<FoundActivity>? Messages = null);
 
     [Fact]
     public async Task Search_finds_a_client_by_any_of_their_words_or_email_with_the_latest_to_and_fro_and_the_rest_by_name()
@@ -51,6 +53,12 @@ public sealed partial class OwnerSignInTests
         Assert.Contains(esprit.Others, h => h.Kind == "List" && h.Title == "Bel Esprit syndicate" && h.Detail == "Client list · 0 people");
         Assert.Contains((await SearchAsync(staff, "caulfield")).Others, h => h.Kind == "Event" && h.Path == $"events/{seed.EventId}");
 
+        // The words inside a message: "racing saturday" finds Ann's, with the words around it, linked to the event.
+        var inside = Assert.Single((await SearchAsync(staff, "racing saturday")).Messages!, m => m.Detail.Contains("still racing on Saturday"));
+        Assert.Equal((true, $"events/{seed.EventId}"), (inside.In, inside.Path));
+        Assert.StartsWith("Ann Owner on Bel Esprit", inside.Title);
+        Assert.Empty((await SearchAsync(staff, "racing sunday")).Messages!); // every word has to be in it
+
         // One letter is too little; another business sees none of it.
         var tiny = await SearchAsync(staff, "a");
         Assert.Empty(tiny.Clients);
@@ -59,5 +67,12 @@ public sealed partial class OwnerSignInTests
         var theirs = await SearchAsync(elsewhere, "owner ann");
         Assert.DoesNotContain(theirs.Clients, c => c.Id == seed.AnnId);
         Assert.DoesNotContain((await SearchAsync(elsewhere, "esprit")).Others, h => h.Id == seed.HorseId);
+        Assert.DoesNotContain((await SearchAsync(elsewhere, "racing saturday")).Messages!, m => m.Path == $"events/{seed.EventId}");
+
+        // Her page: the to and fro, her unanswered message marked as waiting; only her business's staff see it.
+        var latest = (await staff.GetFromJsonAsync<List<ClientLatestLine>>($"/api/clients/{seed.AnnId}/latest"))!;
+        Assert.Contains(latest, a => a.In && a.Waiting && a.Detail.Contains("still racing on Saturday"));
+        Assert.Contains(latest, a => !a.In && a.Title == "Update on Bel Esprit" && !a.Waiting);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await elsewhere.GetAsync($"/api/clients/{seed.AnnId}/latest")).StatusCode);
     }
 }
