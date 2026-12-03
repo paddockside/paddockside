@@ -23,6 +23,8 @@ public static class Shopfront
         [".txt"] = "text/plain; charset=utf-8", [".xml"] = "application/xml; charset=utf-8", // robots.txt and sitemap.xml, for search engines
     };
 
+    private static readonly HashSet<string> AppIcons = ["/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
+
     /// <summary>Serves the shopfront for www requests; everything else (and www's /api) goes on to the app.</summary>
     public static IApplicationBuilder UseShopfront(this IApplicationBuilder app, IWebHostEnvironment environment)
     {
@@ -39,7 +41,7 @@ public static class Shopfront
             }
 
             if (preview) path = path.Length <= 4 ? "/" : path[4..];
-            if (path == "/favicon.png") { await next(); return; } // the app's own icon
+            if (AppIcons.Contains(path)) { await next(); return; } // the app's own icons (Paddockside's artwork, 4 Dec 2026)
 
             var file = files.GetFileInfo(path == "/" ? "index.html" : path.TrimStart('/'));
             if (!file.Exists || file.IsDirectory || !Types.TryGetValue(Path.GetExtension(file.Name), out var type))
