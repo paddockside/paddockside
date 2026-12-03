@@ -31,12 +31,25 @@ resource apexA 'Microsoft.Network/dnsZones/A@2018-05-01' = {
   }
 }
 
-resource wwwA 'Microsoft.Network/dnsZones/A@2018-05-01' = {
+// The shopfront (3 Dec 2026): www is served by the same web app (Shopfront.cs), like app. Was an A record to the old
+// Crazy Domains host (103.67.235.120). asuid.www proves to App Service that we own it.
+resource wwwHost 'Microsoft.Network/dnsZones/CNAME@2018-05-01' = {
   parent: zone
   name: 'www'
   properties: {
-    TTL: 300
-    ARecords: [{ ipv4Address: '103.67.235.120' }]
+    TTL: 3600
+    CNAMERecord: { cname: 'app-paddockside-dev-cd63cr.azurewebsites.net' }
+  }
+}
+
+resource wwwHostVerification 'Microsoft.Network/dnsZones/TXT@2018-05-01' = {
+  parent: zone
+  name: 'asuid.www'
+  properties: {
+    TTL: 3600
+    TXTRecords: [
+      { value: ['11BFB042B5EC5DA5495C0DF00524CD78662E4692D59728123AFBF1762FFD858D'] }
+    ]
   }
 }
 
