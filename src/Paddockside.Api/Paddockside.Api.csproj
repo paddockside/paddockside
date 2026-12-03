@@ -20,4 +20,11 @@
     <ProjectReference Include="..\Paddockside.Web\Paddockside.Web.csproj" />
   </ItemGroup>
 
+  <!-- The shopfront at www.paddockside.com.au (Shopfront.cs): copied as-is, beside the app. -->
+  <ItemGroup>
+    <Content Remove="site\**" />
+    <None Remove="site\**" />
+    <None Include="site\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

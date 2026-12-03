@@ -126,6 +126,9 @@ else
 
 app.UseHttpsRedirection();
 
+// The shopfront at www.paddockside.com.au (3 Dec 2026): its own pages, before the app's.
+Paddockside.Api.Site.Shopfront.UseShopfront(app, app.Environment);
+
 // The Blazor app is served from here, so the session cookie never has to cross origins.
 app.UseBlazorFrameworkFiles();
 // The page, its stylesheets and scripts keep their names between releases, so browsers must check for a newer copy
@@ -171,6 +174,7 @@ app.MapInboundEndpoints();
 app.MapTodayEndpoints();
 Paddockside.Api.Today.HomeEndpoints.MapHomeEndpoints(app);
 Paddockside.Api.Search.SearchEndpoints.MapSearchEndpoints(app);
+Paddockside.Api.Site.Shopfront.MapShopfront(app);
 app.MapReportEndpoints();
 app.MapContactEndpoints();
 app.MapStatusEndpoints();
