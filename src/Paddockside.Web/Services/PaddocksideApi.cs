@@ -197,6 +197,9 @@ public sealed record ShareRecipient(Guid ClientId, decimal Percent);
 
 public sealed record ClientRow(Guid Id, string Name, string? Email, string? Mobile, string Status, string? Horses, bool SignedIn, bool EmailBounced, List<string> Lists);
 
+/// <param name="Total">How many match in all; <paramref name="Rows"/> is one page of them.</param>
+public sealed record ClientPage(List<ClientRow> Rows, int Total);
+
 public sealed record ClientHorse(Guid HorseId, string Name, string Share, string When);
 
 public sealed record ListRef(Guid Id, string Name);
@@ -563,6 +566,16 @@ public sealed class PaddocksideApi(HttpClient http)
         if (list is { } id) query.Add($"list={id}");
         if (!string.IsNullOrWhiteSpace(q)) query.Add($"q={Uri.EscapeDataString(q.Trim())}");
         return GetAsync<List<ClientRow>>(query.Count == 0 ? "api/clients" : $"api/clients?{string.Join('&', query)}");
+    }
+
+    /// <summary>One page of clients by name, with how many match in all (the Clients page: 100 at a time).</summary>
+    public Task<ApiResult<ClientPage>> ClientPageAsync(string? status, Guid? list, string? q, int skip, int take = 100)
+    {
+        var query = new List<string> { $"skip={skip}", $"take={take}" };
+        if (!string.IsNullOrEmpty(status)) query.Add($"status={Uri.EscapeDataString(status)}");
+        if (list is { } id) query.Add($"list={id}");
+        if (!string.IsNullOrWhiteSpace(q)) query.Add($"q={Uri.EscapeDataString(q.Trim())}");
+        return GetAsync<ClientPage>($"api/clients/page?{string.Join('&', query)}");
     }
 
     public Task<ApiResult<ClientDetail>> ClientAsync(Guid id) => GetAsync<ClientDetail>($"api/clients/{id}");

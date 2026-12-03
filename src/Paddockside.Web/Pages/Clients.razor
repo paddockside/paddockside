@@ -251,7 +251,7 @@
             </div>
         }
 
-        <p class="text-small text-text-muted">@_clients.Count @(_clients.Count == 1 ? "client" : "clients")</p>
+        <p class="text-small text-text-muted">@(_total == 1 ? "1 client" : $"{_total:N0} clients")@(_clients.Count < _total ? $", the first {_clients.Count:N0} shown" : null)</p>
         <ul class="card grid !p-0">
             @foreach (var client in _clients)
             {
@@ -291,6 +291,14 @@
                 </li>
             }
         </ul>
+
+        @* 100 at a time (David, 3 Dec 2026): the whole list at once was slow with a couple of thousand clients. *@
+        @if (_clients.Count < _total)
+        {
+            <button type="button" class="btn-secondary min-h-[48px] justify-self-center px-6" disabled="@_loadingMore" @onclick="LoadMoreAsync">
+                @(_loadingMore ? "Loading…" : $"Show {Math.Min(Page, _total - _clients.Count)} more")
+            </button>
+        }
     }
 </div>
 
@@ -298,6 +306,9 @@
     private static readonly (string? Value, string Label)[] Statuses = [(null, "Everyone"), ("Current owner", "Current owners"), ("Past owner", "Past owners"), ("Prospect", "Prospects")];
 
     private List<ClientRow>? _clients;
+    private int _total;
+    private bool _loadingMore;
+    private const int Page = 100;
     private List<ClientListView>? _lists;
     private string? _status;
     private Guid? _list;
@@ -345,11 +356,31 @@
 
     private async Task LoadAsync()
     {
-        var clients = await Api.ClientsAsync(_status, _list, _q);
+        var lists = Api.ClientListsAsync();
+        var clients = await Api.ClientPageAsync(_status, _list, _q, 0, Page);
         if (!clients.Succeeded) { _error = clients.Error; return; }
-        _clients = clients.Value;
-        _lists = (await Api.ClientListsAsync()).Value ?? [];
-        _selected.IntersectWith(_clients!.Select(c => c.Id));
+        (_clients, _total) = (clients.Value!.Rows, clients.Value.Total);
+        _lists = (await lists).Value ?? [];
+        _selected.IntersectWith(_clients.Select(c => c.Id));
+    }
+
+    /// <summary>The next 100, added below the ones showing.</summary>
+    private async Task LoadMoreAsync()
+    {
+        if (_clients is null) return;
+        _loadingMore = true;
+        try
+        {
+            var more = await Api.ClientPageAsync(_status, _list, _q, _clients.Count, Page);
+            if (!more.Succeeded) { _error = more.Error; return; }
+            var known = _clients.Select(c => c.Id).ToHashSet();
+            _clients.AddRange(more.Value!.Rows.Where(c => !known.Contains(c.Id)));
+            _total = more.Value.Total;
+        }
+        finally
+        {
+            _loadingMore = false;
+        }
     }
 
     private async Task FilterAsync(string? status, Guid? list)

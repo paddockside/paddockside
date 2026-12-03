@@ -56,6 +56,7 @@ public static class ClientEndpoints
     {
         var clients = app.MapGroup("/api/clients").RequireAuthorization(StaffPolicy.Name);
         clients.MapGet("/", List);
+        clients.MapGet("/page", Page);
         clients.MapPost("/", Create);
         clients.MapGet("/{id:guid}", Get);
         clients.MapPut("/{id:guid}", Update);
@@ -91,8 +92,19 @@ public static class ClientEndpoints
                 x.Standing.Current.Count > 0 ? string.Join(" · ", x.Standing.Current.Select(h => $"{h.Name} {h.Share}"))
                 : x.Standing.Past.Count > 0 ? $"Owned {string.Join(", ", x.Standing.Past.Select(h => h.Name))}" : null,
                 x.Party.PersonId is not null, x.Party.PrimaryEmail is { IsDeliverable: false },
-                world.Lists.Where(l => l.Members.Any(m => m.PartyId == x.Party.Id)).Select(l => l.Name).Order().ToList()))
+                world.ListsOf(x.Party.Id).Select(l => l.Name).Order().ToList()))
             .ToList();
+    }
+
+    /// <param name="Total">How many match in all; <paramref name="Rows"/> is one page of them.</param>
+    public sealed record ClientPage(IReadOnlyList<ClientRow> Rows, int Total);
+
+    /// <summary>One page of the Clients page's list, by name (David, 3 Dec 2026: the first 100, then 100 more at a time).</summary>
+    private static async Task<ClientPage> Page(string? status, Guid? list, string? q, int? skip, int? take, PaddocksideDbContext db, CancellationToken cancellationToken)
+    {
+        var all = await List(status, list, q, db, cancellationToken);
+        var size = Math.Clamp(take ?? 100, 1, 500);
+        return new ClientPage(all.Skip(Math.Max(0, skip ?? 0)).Take(size).ToList(), all.Count);
     }
 
     private static async Task<IResult> Get(Guid id, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
@@ -115,7 +127,7 @@ public static class ClientEndpoints
             invitationWords, party.PersonId is null && standing.Status == CurrentOwner && party.PrimaryEmail is not null,
             standing.Current.Select(h => new ClientHorse(h.HorseId, h.Name, h.Share, $"since {Words.Day(h.At, now)}")).ToList(),
             standing.Past.Select(h => new ClientHorse(h.HorseId, h.Name, h.Share, $"until {Words.Day(h.At, now)}")).ToList(),
-            world.Lists.Where(l => l.Members.Any(m => m.PartyId == id)).OrderBy(l => l.Name).Select(l => new ListRef(l.Id, l.Name)).ToList(),
+            world.ListsOf(id).OrderBy(l => l.Name).Select(l => new ListRef(l.Id, l.Name)).ToList(),
             party.UnsubscribedAt is { } gone ? $"Unsubscribed from mailouts {Words.Recently(gone, now).ToLowerInvariant()}" : null,
             new ClientDetails(party.Title, party.Company, party.Address, party.Notes, party.OtherPhones, party.Website, party.Social, party.SourceGroups)));
     }
@@ -381,14 +393,22 @@ public static class ClientEndpoints
 
         public List<ClientList> Lists { get; } = lists;
 
+        /// <summary>Everyone's shares, by person and horse, worked out once (3 Dec 2026: per client it was every client times every share).</summary>
+        private readonly Lazy<ILookup<Guid, (Horse Horse, List<ManagedInterest> Interests)>> _holdings = new(() => horses
+            .SelectMany(h => h.Interests.GroupBy(i => i.PartyId).Select(g => (Party: g.Key, Horse: h, Interests: g.ToList())))
+            .ToLookup(x => x.Party, x => (x.Horse, x.Interests)));
+
+        private readonly Lazy<ILookup<Guid, ClientList>> _listsOf = new(() => lists.SelectMany(l => l.Members.Select(m => (m.PartyId, List: l))).ToLookup(x => x.PartyId, x => x.List));
+
+        /// <summary>The lists someone is on.</summary>
+        public IEnumerable<ClientList> ListsOf(Guid partyId) => _listsOf.Value[partyId].Distinct();
+
         public (string Status, List<Holding> Current, List<Holding> Past) Standing(Guid partyId)
         {
             var current = new List<Holding>();
             var past = new List<Holding>();
-            foreach (var horse in horses)
+            foreach (var (horse, theirs) in _holdings.Value[partyId])
             {
-                var theirs = horse.Interests.Where(i => i.PartyId == partyId).ToList();
-                if (theirs.Count == 0) continue;
                 var period = horse.CurrentManagementPeriod;
                 var now = theirs.Where(i => period is not null && i.ManagementPeriodId == period.Id && i.IsActive).ToList();
                 var pending = theirs.Where(i => period is not null && i.ManagementPeriodId == period.Id && i.State == InterestState.Pending).ToList();
