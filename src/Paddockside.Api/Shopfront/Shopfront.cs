@@ -20,6 +20,7 @@ public static class Shopfront
     {
         [".html"] = "text/html; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".js"] = "text/javascript; charset=utf-8",
         [".svg"] = "image/svg+xml", [".png"] = "image/png", [".jpg"] = "image/jpeg", [".webp"] = "image/webp", [".ico"] = "image/x-icon",
+        [".txt"] = "text/plain; charset=utf-8", [".xml"] = "application/xml; charset=utf-8", // robots.txt and sitemap.xml, for search engines
     };
 
     /// <summary>Serves the shopfront for www requests; everything else (and www's /api) goes on to the app.</summary>

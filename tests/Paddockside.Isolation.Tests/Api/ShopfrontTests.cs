@@ -32,6 +32,14 @@ public sealed class ShopfrontTests(IsolationDatabase db, ApiFactoryFixture api) 
         Assert.Contains("Every owner in the loop", html);
         Assert.Contains("$149", html);
         Assert.Equal("text/css", (await www.GetAsync("/site.css")).Content.Headers.ContentType!.MediaType);
+        // Search engines: robots.txt points to the sitemap, which lists the www home page.
+        var robots = await www.GetAsync("/robots.txt");
+        Assert.Equal((HttpStatusCode.OK, "text/plain"), (robots.StatusCode, robots.Content.Headers.ContentType!.MediaType));
+        Assert.Contains("Sitemap: https://www.paddockside.com.au/sitemap.xml", await robots.Content.ReadAsStringAsync());
+        var sitemap = await www.GetAsync("/sitemap.xml");
+        Assert.Equal((HttpStatusCode.OK, "application/xml"), (sitemap.StatusCode, sitemap.Content.Headers.ContentType!.MediaType));
+        Assert.Contains("<loc>https://www.paddockside.com.au/</loc>", await sitemap.Content.ReadAsStringAsync());
+
         var lost = await www.GetAsync("/no-such-page");
         Assert.Equal((HttpStatusCode.Redirect, "/"), (lost.StatusCode, lost.Headers.Location!.OriginalString));
 
