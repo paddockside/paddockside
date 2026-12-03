@@ -1,0 +1,204 @@
+@page "/usage"
+@inject PaddocksideApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<PageTitle>Plan and usage · Paddockside</PageTitle>
+
+@*
+    Plan and usage (David, 4 Dec 2026), for admins and managers: this month's emails against the plan's allowance, which
+    day they went and what they were, the horses the plan counts, and for admins a way to ask for more until buying
+    online arrives with Stripe. Sending never stops at the allowance; extra emails go on the bill.
+*@
+<div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+    <header class="grid gap-1">
+        <h1>Plan and usage</h1>
+        @if (_usage is { } top)
+        {
+            <p class="text-text-muted">@top.Month</p>
+        }
+    </header>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    else if (_usage is not { } u)
+    {
+        <p class="text-text-muted" role="status">Loading…</p>
+    }
+    else
+    {
+        var scale = Math.Max(u.Allowance, u.Projected);
+        var over = u.Used > u.Allowance;
+        var heading = over ? "text-status-danger-fg" : u.Percent >= 80 ? "text-status-warning-fg" : "text-text-primary";
+
+        <section class="card grid gap-4" aria-labelledby="emails-heading">
+            <h2 id="emails-heading" class="sr-only">Emails this month</h2>
+            <p class="flex flex-wrap items-baseline gap-x-3">
+                <span class="font-heading text-[2.75rem] leading-none tabular-nums @heading">@u.Used.ToString("N0")</span>
+                <span class="text-text-muted">of @u.Allowance.ToString("N0") emails this month</span>
+            </p>
+
+            @* One bar on a scale wide enough for whichever is bigger, the allowance or where the month is heading: what's been
+               sent (solid), the rest of the month at this rate (pale), and a tick where the allowance ends. *@
+            <div class="grid gap-1">
+                <div class="relative h-[14px] overflow-hidden rounded-pill bg-action-secondary-bg" role="img"
+                     aria-label="@($"{u.Used:N0} sent of an allowance of {u.Allowance:N0}; on track for {u.Projected:N0}")">
+                    <div class="absolute inset-y-0 left-0 bg-action-primary-bg opacity-25" style="width:@Width(u.Projected, scale)"></div>
+                    <div class="absolute inset-y-0 left-0 @(over ? "bg-status-danger-fg" : "bg-action-primary-bg")" style="width:@Width(u.Used, scale)"></div>
+                    @if (scale > u.Allowance)
+                    {
+                        <div class="absolute inset-y-0 w-[2px] bg-text-primary" style="left:@Width(u.Allowance, scale)"></div>
+                    }
+                </div>
+                <div class="flex justify-between text-small text-text-muted">
+                    <span>1 @u.Month.Split(' ')[0][..3]</span>
+                    <span>@(scale > u.Allowance ? $"Allowance ends at the line" : $"{u.Allowance:N0}")</span>
+                </div>
+            </div>
+
+            <p>@Outlook(u)</p>
+        </section>
+
+        <section class="card grid gap-3" aria-labelledby="days-heading">
+            <h2 id="days-heading" class="text-body font-strong">Emails each day</h2>
+            @{
+                var most = Math.Max(1, u.Days.Max());
+            }
+            <div class="flex h-[88px] items-end gap-[2px]" role="img" aria-label="@($"Emails each day this month: {string.Join(", ", u.Days.Take(u.Today))}")">
+                @for (var d = 0; d < u.DaysInMonth; d++)
+                {
+                    var n = u.Days[d];
+                    var future = d + 1 > u.Today;
+                    <div class="flex-1 rounded-t-[2px] @(future ? "bg-border-subtle" : d + 1 == u.Today ? "bg-action-primary-bg opacity-60" : "bg-action-primary-bg")"
+                         style="height:@(future || n == 0 ? "2px" : $"{Math.Max(4, n * 100 / most)}%")" title="@(future ? null : $"{d + 1}: {n:N0}")"></div>
+                }
+            </div>
+            <div class="flex justify-between text-small text-text-muted"><span>1 @u.Month.Split(' ')[0][..3]</span><span>Busiest day: @most.ToString("N0")</span><span>@u.DaysInMonth @u.Month.Split(' ')[0][..3]</span></div>
+        </section>
+
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+            <section class="card grid content-start gap-3" aria-labelledby="kinds-heading">
+                <h2 id="kinds-heading" class="text-body font-strong">What they were</h2>
+                <dl class="grid gap-2">
+                    @foreach (var line in u.ByKind)
+                    {
+                        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+                            <dt>@line.Label</dt>
+                            <dd class="tabular-nums">@line.Count.ToString("N0")</dd>
+                            <div class="col-span-2 h-[6px] overflow-hidden rounded-pill bg-action-secondary-bg" aria-hidden="true">
+                                <div class="h-full bg-action-primary-bg" style="width:@Width(line.Count, Math.Max(1, u.Used))"></div>
+                            </div>
+                        </div>
+                    }
+                </dl>
+                <p class="text-small text-text-muted">Texts this month: @u.Texts.ToString("N0"). Texts don't count toward the email allowance; they're charged separately.</p>
+            </section>
+
+            <section class="card grid content-start gap-3" aria-labelledby="plan-heading">
+                <h2 id="plan-heading" class="text-body font-strong">Your plan</h2>
+                <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+                    <dt class="text-text-muted">Plan</dt>
+                    <dd>@(u.Quoted ? $"{u.PlanName}, quoted for you" : u.PlanName)</dd>
+                    <dt class="text-text-muted">Price</dt>
+                    <dd>@Price(u)</dd>
+                    <dt class="text-text-muted">Horses</dt>
+                    <dd>@u.CountedHorses under management@(u.HorseLimit is { } limit ? $", of up to {limit}" : null)</dd>
+                    <dt class="text-text-muted">Emails</dt>
+                    <dd>@u.Allowance.ToString("N0") a month@(u.Quoted ? null : ": 5,000 for every 15 horses")</dd>
+                </dl>
+                @if (u.BetterPlan is { } better)
+                {
+                    <p class="rounded-control bg-status-warning-bg px-3 py-2 text-status-warning-fg">
+                        You manage more horses than this plan includes. We'll be in touch about moving to @better.
+                    </p>
+                }
+                <details class="text-small">
+                    <summary class="cursor-pointer underline underline-offset-4">What counts</summary>
+                    <div class="mt-2 grid gap-2 text-text-muted">
+                        <p>Every email your business sends to clients: owner updates, answers to owners, mailouts and the answers to their replies, social event invitations and messages, and invitations to the owners' portal.</p>
+                        <p>Not counted: sign-in links and codes, password resets, staff invitations and your staff's summary emails.</p>
+                        <p>Horses count while they're under your management and not retired. Sold and retired horses don't count.</p>
+                    </div>
+                </details>
+            </section>
+        </div>
+
+        <section class="card grid gap-3" aria-labelledby="more-heading">
+            <h2 id="more-heading" class="text-body font-strong">Going over</h2>
+            <p>Sending never stops. Emails past your allowance cost $@u.ExtraPerThousand.ToString("0") for each 1,000, plus GST, on your next bill. Buying more online is coming soon.</p>
+            @if (u.CanAskForMore)
+            {
+                @if (_asked)
+                {
+                    <p class="rounded-control bg-status-success-bg px-3 py-2 text-status-success-fg" role="status">Sent. We'll reply by email within one business day.</p>
+                }
+                else
+                {
+                    <form class="grid gap-2" @onsubmit="AskAsync" @onsubmit:preventDefault>
+                        <label for="more-message">Ask us for more emails, or a different plan</label>
+                        <textarea id="more-message" rows="3" maxlength="2000" class="rounded-control border border-border-strong bg-surface-raised px-3 py-2"
+                                  placeholder="For example: we send a monthly report to every client." @bind="_message"></textarea>
+                        @if (_askError is not null)
+                        {
+                            <Error Message="@_askError" />
+                        }
+                        <button type="submit" class="btn-primary justify-self-start" disabled="@_busy">@(_busy ? "Sending…" : "Ask for more")</button>
+                    </form>
+                }
+            }
+            else if (Session.Current?.Role != "TenantAdmin")
+            {
+                <p class="text-small text-text-muted">Your admin can ask us for more.</p>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private UsageView? _usage;
+    private string? _error;
+    private string? _message;
+    private string? _askError;
+    private bool _busy;
+    private bool _asked;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Current is null && await Session.RefreshAsync() is null)
+        {
+            Navigation.NavigateTo("sign-in");
+            return;
+        }
+
+        var result = await Api.UsageAsync();
+        if (result.Succeeded) _usage = result.Value;
+        else _error = result.Error;
+    }
+
+    private async Task AskAsync()
+    {
+        _busy = true;
+        _askError = null;
+        var result = await Api.AskForMoreAsync(_message);
+        _busy = false;
+        if (result.Succeeded) _asked = true;
+        else _askError = result.Error;
+    }
+
+    private static string Width(int part, int whole) => whole <= 0 ? "0%" : $"{Math.Min(100, part * 100.0 / whole):0.#}%";
+
+    private static string Price(UsageView u) =>
+        u.Billing == "Yearly" && !u.Quoted ? $"${u.MonthlyPrice * 12:N0} a year, plus GST" : $"${u.MonthlyPrice:0.##} a month, plus GST";
+
+    /// <summary>Where the month is heading, in a sentence.</summary>
+    private static string Outlook(UsageView u)
+    {
+        if (u.Used > u.Allowance)
+            return $"You're {u.Used - u.Allowance:N0} past your allowance, about ${u.ExtraSoFar:N0} extra so far. At this rate the month ends near {u.Projected:N0}, about ${u.ExtraProjected:N0} extra.";
+        if (u.Projected > u.Allowance)
+            return $"At this rate you'll send about {u.Projected:N0} this month, {u.Projected - u.Allowance:N0} past your allowance: about ${u.ExtraProjected:N0} extra.";
+        return $"At this rate you'll send about {u.Projected:N0} this month, within your allowance.";
+    }
+}

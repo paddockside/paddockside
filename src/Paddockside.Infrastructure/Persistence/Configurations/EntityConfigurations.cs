@@ -34,6 +34,12 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.SenderProblem).HasMaxLength(Tenant.SenderProblemLength);
         b.Property(x => x.DigestHours).HasMaxLength(100).IsUnicode(false);
         b.Ignore(x => x.DigestTimes);
+        b.Property(x => x.Plan).AsString().HasDefaultValue(PlanSize.Small).HasSentinel((PlanSize)(-1));
+        b.Property(x => x.Billing).AsString().HasDefaultValue(BillingCycle.Monthly).HasSentinel((BillingCycle)(-1));
+        b.Property(x => x.CustomEmailAllowance);
+        b.Property(x => x.CustomMonthlyPrice).HasPrecision(10, 2);
+        b.Property(x => x.PlanNote).HasMaxLength(Tenant.PlanNoteLength);
+        b.Ignore(x => x.MonthlyPrice);
         // Slugs form reply addresses, so two tenants can never share one. (Empty = set before slugs existed.)
         b.HasIndex(x => x.Slug).IsUnique().HasFilter("[Slug] <> ''");
     }

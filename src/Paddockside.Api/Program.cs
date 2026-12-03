@@ -67,6 +67,7 @@ builder.Services.AddSingleton<Paddockside.Api.Digests.IDigestWriter, Paddockside
 builder.Services.AddScoped<Paddockside.Api.Digests.DigestRunner>();
 builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
+builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
 
 // Staff sign-in: password + mandatory TOTP (identity-access.md §4.2).
 builder.Services
@@ -195,6 +196,7 @@ app.MapAccountEndpoints();
 app.MapEmailPictures();
 app.MapMemberEndpoints();
 app.MapOperatorEndpoints();
+Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 app.MapOperatorEmailEndpoints();
 app.MapOperatorSenderEndpoints();
 app.MapSupportSessionEndpoints();

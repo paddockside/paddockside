@@ -1,0 +1,39 @@
+@implements IDisposable
+@inject PaddocksideApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+@*
+    For an admin, once this month's emails pass 80% of the plan's allowance (David, 4 Dec 2026): a line across the top,
+    asked once when the app opens. Sending never stops; this is so the bill isn't a surprise.
+*@
+@if (_notice is { } n && !_hidden && !OnUsage)
+{
+    var over = n.Percent >= 100;
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-small sm:px-6 @(over ? "bg-status-danger-bg text-status-danger-fg" : "bg-status-warning-bg text-status-warning-fg")" role="status">
+        <span class="font-strong">
+            @(over ? $"This month's emails are past your plan's allowance: {n.Used:N0} of {n.Allowance:N0}." : $"You've used {n.Percent}% of this month's emails: {n.Used:N0} of {n.Allowance:N0}.")
+        </span>
+        <a href="usage" class="underline underline-offset-4">See plan and usage</a>
+        <button type="button" class="ml-auto underline underline-offset-4" @onclick="() => _hidden = true">Hide</button>
+    </div>
+}
+
+@code {
+    private UsageNotice? _notice;
+    private bool _hidden;
+
+    private bool OnUsage => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == "usage";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += Changed;
+        if (Session.Current is not { Role: "TenantAdmin", SupportUntil: null }) return;
+        var result = await Api.UsageNoticeAsync();
+        if (result.Succeeded) _notice = result.Value;
+    }
+
+    private void Changed(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Navigation.LocationChanged -= Changed;
+}

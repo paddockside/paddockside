@@ -374,7 +374,22 @@ public sealed record TenantRenamed(string Name);
 
 public sealed record TenantRow(
     Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
-    int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld);
+    int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
+    PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth);
+
+/// <summary>A business's plan, as Paddockside set it (David, 4 Dec 2026).</summary>
+public sealed record PlanView(string Plan, string PlanName, string Billing, int? CustomEmailAllowance, decimal? CustomMonthlyPrice, decimal MonthlyPrice, string? Note);
+
+public sealed record UsageLine(string Kind, string Label, int Count);
+
+/// <summary>Plan and usage: this month's emails against the allowance (UsageEndpoints).</summary>
+public sealed record UsageView(
+    string Month, string Plan, string PlanName, string Billing, decimal MonthlyPrice, bool Quoted,
+    int CountedHorses, int? HorseLimit, string? BetterPlan,
+    int Allowance, int Used, int Projected, int Percent, decimal ExtraSoFar, decimal ExtraProjected, decimal ExtraPerThousand,
+    List<UsageLine> ByKind, List<int> Days, int DaysInMonth, int Today, int Texts, bool CanAskForMore);
+
+public sealed record UsageNotice(int Percent, int Used, int Allowance);
 
 public sealed record OperatorRow(string Email, bool IsYou);
 
@@ -679,6 +694,13 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<DigestSettings>> DigestSettingsAsync() => GetAsync<DigestSettings>("api/account/digest");
 
+    public Task<ApiResult<UsageView>> UsageAsync() => GetAsync<UsageView>("api/account/usage");
+
+    /// <summary>For an admin, how near the allowance the business is, once past 80%; nothing otherwise.</summary>
+    public Task<ApiResult<UsageNotice>> UsageNoticeAsync() => GetAsync<UsageNotice>("api/account/usage/notice");
+
+    public Task<ApiResult<object>> AskForMoreAsync(string? message) => PostAsync<object>("api/account/usage/more", new { message });
+
     public Task<ApiResult<object>> SaveDigestFrequencyAsync(string frequency) => PutAsync<object>("api/account/digest", new { frequency });
 
     public Task<ApiResult<object>> SaveDigestHoursAsync(IReadOnlyList<int> hours) => PutAsync<object>("api/account/digest/hours", new { hours });
@@ -899,6 +921,9 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<OperatorMe>> OperatorMeAsync() => GetAsync<OperatorMe>("api/ops/me");
 
     public Task<ApiResult<List<TenantRow>>> OperatorTenantsAsync() => GetAsync<List<TenantRow>>("api/ops/tenants");
+
+    public Task<ApiResult<PlanView>> SetPlanAsync(Guid id, string plan, string billing, int? customEmailAllowance, decimal? customMonthlyPrice, string? note) =>
+        PutAsync<PlanView>($"api/ops/tenants/{id}/plan", new { plan, billing, customEmailAllowance, customMonthlyPrice, note });
 
     public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
         PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });

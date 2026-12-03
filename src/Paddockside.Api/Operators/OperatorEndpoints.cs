@@ -20,7 +20,8 @@ public static class OperatorEndpoints
 
     public sealed record TenantRow(
         Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
-        int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld);
+        int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
+        Billing.UsageEndpoints.PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth);
 
     public sealed record OperatorRow(string Email, bool IsYou);
 
@@ -50,10 +51,13 @@ public static class OperatorEndpoints
     private static Guid PersonOf(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     /// <summary>Every tenant, with counts only (the rule in the class summary).</summary>
-    private static async Task<IResult> Tenants(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, TimeProvider clock, CancellationToken cancellationToken)
+    private static async Task<IResult> Tenants(TenantScopedDb tenants, UsageReader reader, PaddocksideIdentityDbContext identity, TimeProvider clock, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var overviews = await tenants.TenantOverviewsAsync(now.AddDays(-30), cancellationToken);
+        var plans = (await tenants.AllTenantsAsync(cancellationToken)).ToDictionary(t => t.Id);
+        var (from, to, _) = Billing.UsageEndpoints.MonthOf(now);
+        var usage = await reader.ReadAsync(null, from, to, cancellationToken);
         var memberships = await identity.Memberships.Where(m => m.Status == MembershipStatus.Active)
             .GroupBy(m => new { m.TenantId, Owner = m.Role == MemberRole.Owner || m.Role == MemberRole.OwnerDelegate })
             .Select(g => new { g.Key.TenantId, g.Key.Owner, Count = g.Count() })
@@ -67,7 +71,9 @@ public static class OperatorEndpoints
             memberships.Where(m => m.TenantId == t.Id && !m.Owner).Sum(m => m.Count),
             memberships.Where(m => m.TenantId == t.Id && m.Owner).Sum(m => m.Count),
             waiting.GetValueOrDefault(t.Id),
-            t.EmailsSent, t.EmailsDelivered, t.EmailsBounced, t.EmailsWaiting, t.InboundPending, t.InboundHeld)).ToList());
+            t.EmailsSent, t.EmailsDelivered, t.EmailsBounced, t.EmailsWaiting, t.InboundPending, t.InboundHeld,
+            Billing.UsageEndpoints.View(plans[t.Id]), usage[t.Id].CountedHorses, usage[t.Id].EmailCount, plans[t.Id].EmailAllowance(usage[t.Id].CountedHorses),
+            usage[t.Id].Texts.Count)).ToList());
     }
 
     /// <summary>Onboards a tenant: creates it and invites its first tenant admin.</summary>

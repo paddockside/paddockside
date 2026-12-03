@@ -1857,10 +1857,24 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Billing")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("Monthly");
+
                     b.Property<string>("BrandColour")
                         .HasMaxLength(7)
                         .IsUnicode(false)
                         .HasColumnType("varchar(7)");
+
+                    b.Property<int?>("CustomEmailAllowance")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("CustomMonthlyPrice")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
 
                     b.Property<string>("DigestHours")
                         .HasMaxLength(100)
@@ -1893,6 +1907,17 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("Small");
+
+                    b.Property<string>("PlanNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<bool>("PriorManagementPeriodsVisible")
                         .HasColumnType("bit");

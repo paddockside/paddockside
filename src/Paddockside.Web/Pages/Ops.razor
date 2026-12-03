@@ -33,6 +33,7 @@
                             <th scope="col" class="py-2 pr-4 font-strong">Business</th>
                             <th scope="col" class="py-2 pr-4 font-strong">Since</th>
                             <th scope="col" class="py-2 pr-4 font-strong">Horses</th>
+                            <th scope="col" class="py-2 pr-4 font-strong">Plan, this month</th>
                             <th scope="col" class="py-2 pr-4 font-strong">Staff</th>
                             <th scope="col" class="py-2 pr-4 font-strong">Owners signed in</th>
                             <th scope="col" class="py-2 pr-4 font-strong">Email (30 days)</th>
@@ -62,7 +63,17 @@
                                     <span class="text-text-muted">@(t.Slug.Length > 0 ? $"{t.Slug}.in.paddockside.com.au" : "no short name")</span>
                                 </td>
                                 <td class="py-2 pr-4">@t.Created</td>
-                                <td class="py-2 pr-4">@t.Horses</td>
+                                <td class="py-2 pr-4">@t.CountedHorses counted<br /><span class="text-text-muted">@t.Horses in all</span></td>
+                                <td class="py-2 pr-4">
+                                    <span class="font-strong">@t.Plan.PlanName</span>@(t.Plan.Billing == "Yearly" ? ", yearly" : null)@(t.Plan.CustomEmailAllowance is not null || t.Plan.CustomMonthlyPrice is not null ? ", quoted" : null)
+                                    <button type="button" class="ml-2 text-text-muted underline underline-offset-4" aria-label="Change @t.Name's plan" @onclick="() => StartPlan(t)">Change</button>
+                                    <br />
+                                    <span class="@(t.EmailsThisMonth > t.Allowance ? "font-strong text-status-danger-fg" : t.EmailsThisMonth * 5 >= t.Allowance * 4 ? "font-strong text-status-warning-fg" : null)">@t.EmailsThisMonth.ToString("N0") of @t.Allowance.ToString("N0") emails</span>
+                                    @if (t.TextsThisMonth > 0)
+                                    {
+                                        <span class="text-text-muted"> · @t.TextsThisMonth.ToString("N0") texts</span>
+                                    }
+                                </td>
                                 <td class="py-2 pr-4">@t.Staff@(t.InvitationsWaiting > 0 ? $" (+{t.InvitationsWaiting} invited)" : null)</td>
                                 <td class="py-2 pr-4">@t.OwnersSignedIn</td>
                                 <td class="py-2 pr-4">
@@ -78,6 +89,41 @@
                                 </td>
                                 <td class="py-2">@t.InboundPending to place@(t.InboundHeld > 0 ? $" · {t.InboundHeld} held" : null)</td>
                             </tr>
+                            @if (_planning == t.Id)
+                            {
+                                <tr class="border-b border-border-subtle bg-surface-sunken">
+                                    <td colspan="8" class="p-3">
+                                        <form class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" @onsubmit="() => SavePlanAsync(t)" @onsubmit:preventDefault>
+                                            <label class="grid gap-1">Plan
+                                                <select class="min-h-[36px] rounded-control border border-border-strong bg-surface-raised px-2" @bind="_plan">
+                                                    <option value="Small">Up to 15 horses ($59)</option>
+                                                    <option value="Medium">16 to 50 horses ($89)</option>
+                                                    <option value="Large">51 or more horses ($129)</option>
+                                                </select>
+                                            </label>
+                                            <label class="grid gap-1">Pays
+                                                <select class="min-h-[36px] rounded-control border border-border-strong bg-surface-raised px-2" @bind="_billing">
+                                                    <option value="Monthly">Monthly</option>
+                                                    <option value="Yearly">Yearly (two months free)</option>
+                                                </select>
+                                            </label>
+                                            <label class="grid gap-1">Quoted emails a month <span class="text-text-muted">(empty: 5,000 per 15 horses)</span>
+                                                <input type="number" min="1" class="min-h-[36px] rounded-control border border-border-strong bg-surface-raised px-2" @bind="_allowance" />
+                                            </label>
+                                            <label class="grid gap-1">Quoted price a month, $ + GST <span class="text-text-muted">(empty: the plan's)</span>
+                                                <input type="number" min="0" step="0.01" class="min-h-[36px] rounded-control border border-border-strong bg-surface-raised px-2" @bind="_price" />
+                                            </label>
+                                            <label class="grid gap-1 lg:col-span-2">Note (only Paddockside sees it)
+                                                <input class="min-h-[36px] rounded-control border border-border-strong bg-surface-raised px-2" maxlength="300" @bind="_planNote" />
+                                            </label>
+                                            <div class="flex items-end gap-2">
+                                                <button type="submit" class="btn-primary min-h-[36px] px-3" disabled="@_busy">Save plan</button>
+                                                <button type="button" class="btn-secondary min-h-[36px] px-3" disabled="@_busy" @onclick="() => _planning = null">Cancel</button>
+                                            </div>
+                                        </form>
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
@@ -221,6 +267,12 @@
     private string? _slug;
     private string? _adminEmail;
     private Guid? _renaming;
+    private Guid? _planning;
+    private string _plan = "Small";
+    private string _billing = "Monthly";
+    private int? _allowance;
+    private decimal? _price;
+    private string? _planNote;
     private string? _newName;
     private string? _operatorEmail;
     private bool _busy;
@@ -257,6 +309,17 @@
             ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its admin."
             : $"{_name} is set up, but {result.Value.Problem}";
         (_name, _slug, _adminEmail) = (null, null, null);
+    });
+
+    private void StartPlan(TenantRow t) =>
+        (_planning, _plan, _billing, _allowance, _price, _planNote) = (t.Id, t.Plan.Plan, t.Plan.Billing, t.Plan.CustomEmailAllowance, t.Plan.CustomMonthlyPrice, t.Plan.Note);
+
+    private Task SavePlanAsync(TenantRow t) => Run(async () =>
+    {
+        var result = await Api.SetPlanAsync(t.Id, _plan, _billing, _allowance, _price, _planNote);
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = $"{t.Name} is on {result.Value!.PlanName}, {result.Value.Billing.ToLowerInvariant()}: ${result.Value.MonthlyPrice:0.##} a month plus GST.";
+        _planning = null;
     });
 
     private Task RenameAsync(TenantRow t) => Run(async () =>

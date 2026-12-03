@@ -126,6 +126,7 @@
             @if (Session.Current is not null && Session.Current.SupportUntil is null)
             {
                 <OutboxPill />
+                <UsageWarning />
             }
         </div>
         @if (Session.Current?.SupportUntil is { } until)

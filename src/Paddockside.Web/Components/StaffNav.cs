@@ -37,13 +37,15 @@ public static class StaffNav
 
     private static readonly StaffLink Staff = new("staff", "Staff", "<circle cx=\"9\" cy=\"8\" r=\"3\"></circle><path d=\"M3 20a6 6 0 0 1 12 0\"></path><path d=\"M16 4a3 3 0 0 1 0 6\"></path><path d=\"M18 14a5 5 0 0 1 3 6\"></path>");
     private static readonly StaffLink Audit = new("audit", "Audit log", "<path d=\"M8 6h12\"></path><path d=\"M8 12h12\"></path><path d=\"M8 18h12\"></path><path d=\"M4 6h.01\"></path><path d=\"M4 12h.01\"></path><path d=\"M4 18h.01\"></path>");
+    private static readonly StaffLink Usage = new("usage", "Plan and usage", "<path d=\"M4 20V10\"></path><path d=\"M10 20V4\"></path><path d=\"M16 20v-7\"></path><path d=\"M22 20H2\"></path>");
     private static readonly StaffLink Ops = new("ops", "Operator console", "<circle cx=\"12\" cy=\"12\" r=\"3\"></circle><path d=\"M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.4.9a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-.9-2 3.4 2 1.5A7 7 0 0 0 5 12a7 7 0 0 0 .1 1.2l-2 1.5 2 3.4 2.4-.9a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4.9 2-3.4-2-1.5A7 7 0 0 0 19 12z\"></path>");
 
     /// <summary>Administration, for whoever this is: none for most staff.</summary>
     public static IReadOnlyList<StaffLink> Administration(SessionInfo me)
     {
         var links = new List<StaffLink>();
-        if (me.Role == "TenantAdmin") links.AddRange([Staff, Audit]);
+        if (me.Role == "TenantAdmin") links.AddRange([Staff, Usage, Audit]);
+        else if (me.Role == "Manager") links.Add(Usage);
         if (me.IsOperator && me.SupportUntil is null) links.Add(Ops);
         return links;
     }

@@ -68,6 +68,13 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Every business, for the operator console's plans and warnings: settings only, nothing they've written.</summary>
+    public async Task<IReadOnlyList<Domain.Tenant>> AllTenantsAsync(CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        return await db.Tenants.IgnoreQueryFilters().AsNoTracking().ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// The operator console's view of every tenant (identity-access.md §7): its name and counts, nothing more. No
     /// horse, party, message or media content leaves here — only how many, and how email is faring.

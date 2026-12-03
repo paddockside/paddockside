@@ -99,6 +99,38 @@ public sealed class Tenant
 
     public void SetDigestHours(IEnumerable<int> hours) => DigestHours = DigestSchedule.Format(hours);
 
+    /// <summary>The business's plan (<see cref="Plans"/>), set by Paddockside in the operator console (David, 4 Dec 2026).</summary>
+    public PlanSize Plan { get; private set; }
+
+    public BillingCycle Billing { get; private set; }
+
+    /// <summary>A quoted allowance instead of 5,000 per 15 horses, for a heavy sender; null for the usual.</summary>
+    public int? CustomEmailAllowance { get; private set; }
+
+    /// <summary>A quoted monthly price instead of the plan's, AUD plus GST; null for the usual.</summary>
+    public decimal? CustomMonthlyPrice { get; private set; }
+
+    /// <summary>Paddockside's own note on the deal ("Quoted 4 Dec: monthly reports to all clients").</summary>
+    public string? PlanNote { get; private set; }
+
+    public const int PlanNoteLength = 300;
+
+    public void SetPlan(PlanSize plan, BillingCycle billing, int? customEmailAllowance, decimal? customMonthlyPrice, string? note)
+    {
+        if (!Enum.IsDefined(plan) || !Enum.IsDefined(billing)) throw new DomainException("Choose a plan.");
+        if (customEmailAllowance is < 1 or > 10_000_000) throw new DomainException("Type an email allowance between 1 and 10,000,000, or leave it empty.");
+        if (customMonthlyPrice is < 0 or > 100_000) throw new DomainException("Type a monthly price up to $100,000, or leave it empty.");
+        var written = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (written?.Length > PlanNoteLength) throw new DomainException($"Keep the note under {PlanNoteLength} characters.");
+        (Plan, Billing, CustomEmailAllowance, CustomMonthlyPrice, PlanNote) = (plan, billing, customEmailAllowance, customMonthlyPrice, written);
+    }
+
+    /// <summary>The emails a month included, for this many counted horses.</summary>
+    public int EmailAllowance(int countedHorses) => CustomEmailAllowance ?? Plans.Allowance(countedHorses);
+
+    /// <summary>The monthly price, AUD plus GST: quoted, or the plan's (a yearly plan's price spread over twelve months).</summary>
+    public decimal MonthlyPrice => CustomMonthlyPrice ?? (Billing == BillingCycle.Yearly ? Math.Round(Plans.Of(Plan).Yearly / 12m, 2) : Plans.Of(Plan).Monthly);
+
     /// <summary>A different address starts again: off, and to be tested. The name can change at any time.</summary>
     public void SetSender(string? address, string? name)
     {

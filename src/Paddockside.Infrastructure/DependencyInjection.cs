@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddDbContext<PaddocksideIdentityDbContext>(options =>
             options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
         services.AddScoped<TenantScopedDb>();
+        services.AddScoped<UsageReader>();
         return services;
     }
 
