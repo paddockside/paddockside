@@ -27,6 +27,15 @@ public enum OperatorAlertKind
     /// <summary>The business's own sender address was refused by the email provider.</summary>
     SenderRefused,
 
+    /// <summary>A card payment to Paddockside failed (Stripe retries it).</summary>
+    PaymentFailed,
+
+    /// <summary>The business cancelled its subscription.</summary>
+    Cancelled,
+
+    /// <summary>A new business signed up online.</summary>
+    SignedUp,
+
     /// <summary>Accepting the terms is switched on and the business's admin hasn't accepted the current version.</summary>
     TermsNotAccepted,
 

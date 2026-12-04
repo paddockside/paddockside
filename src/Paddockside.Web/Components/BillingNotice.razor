@@ -1,0 +1,50 @@
+@inject PaddocksideApi Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@*
+    For an admin of a business that signed up online (David, 4 Dec 2026): a line across the top in the last week of the free
+    trial, so the first charge isn't a surprise, and whenever a card payment has failed. Hidden on the Plan and usage page,
+    which says the same with the way to fix it.
+*@
+@if (_billing is { } b && !_hidden && !OnUsage)
+{
+    @if (b.Status == "PastDue")
+    {
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-status-danger-bg px-4 py-2 text-small text-status-danger-fg sm:px-6" role="status">
+            <span class="font-strong">Your last payment to Paddockside didn't go through. Update your card so nothing is interrupted.</span>
+            <a href="usage" class="underline underline-offset-4">Update your card</a>
+        </div>
+    }
+    else if (b is { Status: "Trialing", DaysLeft: { } days } && days <= RemindDays)
+    {
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-status-warning-bg px-4 py-2 text-small text-status-warning-fg sm:px-6" role="status">
+            <span class="font-strong">Your free trial ends on @b.TrialEnds. Your card will then be charged for your plan.</span>
+            <a href="usage" class="underline underline-offset-4">See your plan</a>
+            <button type="button" class="ml-auto underline underline-offset-4" @onclick="() => _hidden = true">Hide</button>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>The trial's last week (BillingEndpoints.RemindDays).</summary>
+    private const int RemindDays = 7;
+
+    private BillingView? _billing;
+    private bool _hidden;
+
+    private bool OnUsage => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == "usage";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += Changed;
+        if (Session.Current is not { Role: "TenantAdmin", SupportUntil: null }) return;
+        var result = await Api.BillingAsync();
+        if (result.Succeeded) _billing = result.Value;
+    }
+
+    private void Changed(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Navigation.LocationChanged -= Changed;
+}

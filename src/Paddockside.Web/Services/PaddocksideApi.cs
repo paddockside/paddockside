@@ -375,7 +375,9 @@ public sealed record TenantRenamed(string Name);
 public sealed record TenantRow(
     Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
     int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
-    PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth);
+    PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription = "None", string? TrialEnds = null);
+
+public sealed record StripeSetUp(List<string> Done);
 
 /// <summary>A business's plan, as Paddockside set it (David, 4 Dec 2026).</summary>
 public sealed record PlanView(string Plan, string PlanName, string Billing, int? CustomEmailAllowance, decimal? CustomMonthlyPrice, decimal MonthlyPrice, string? Note);
@@ -398,6 +400,11 @@ public sealed record UsageView(
     List<UsageLine> ByKind, List<int> Days, int DaysInMonth, int Today, int Texts, bool CanAskForMore);
 
 public sealed record UsageNotice(int Percent, int Used, int Allowance);
+
+/// <summary>A business's subscription: None (billed by Paddockside directly), Trialing, Active, PastDue or Cancelled.</summary>
+public sealed record BillingView(string Status, string? TrialEnds, int? DaysLeft, decimal MonthlyPrice, bool CanManage);
+
+public sealed record PortalStarted(string Url);
 
 /// <summary>Whether the signed-in person is asked to accept the terms now, and (for an admin) for the business too.</summary>
 public sealed record LegalStatus(bool Needed, string Version, string VersionLabel, bool ForBusiness, string TenantName);
@@ -712,6 +719,11 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<object>> AskForMoreAsync(string? message) => PostAsync<object>("api/account/usage/more", new { message });
 
+    public Task<ApiResult<BillingView>> BillingAsync() => GetAsync<BillingView>("api/account/billing");
+
+    /// <summary>Opens Stripe's billing page for the business: its address to go to.</summary>
+    public Task<ApiResult<PortalStarted>> BillingPortalAsync() => PostAsync<PortalStarted>("api/account/billing/portal", new { });
+
     public Task<ApiResult<LegalStatus>> StaffTermsAsync() => GetAsync<LegalStatus>("api/legal/staff");
 
     public Task<ApiResult<object>> AcceptStaffTermsAsync(string version, bool forBusiness) => PostAsync<object>("api/legal/staff", new { version, forBusiness });
@@ -942,6 +954,9 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<List<TenantRow>>> OperatorTenantsAsync() => GetAsync<List<TenantRow>>("api/ops/tenants");
 
     public Task<ApiResult<AlertsPage>> OperatorAlertsAsync() => GetAsync<AlertsPage>("api/ops/alerts");
+
+    /// <summary>Makes sure Stripe has Paddockside's products, prices, GST rate and billing page.</summary>
+    public Task<ApiResult<StripeSetUp>> SetUpStripeAsync() => PostAsync<StripeSetUp>("api/ops/billing/setup", new { });
 
     public Task<ApiResult<AlertsChecked>> CheckAlertsAsync() => PostAsync<AlertsChecked>("api/ops/alerts/check", new { });
 

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start your free trial · Paddockside</title>
+<meta name="description" content="Try Paddockside free for 30 days.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1F5C40">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="legal-top">
+  <div class="wrap">
+    <a class="brand" href="/">Paddockside</a>
+    <a href="/#pricing">Back to prices</a>
+  </div>
+</header>
+
+<main id="main" class="signup">
+  <h1>Start your 30-day free trial</h1>
+  <p class="signup__lede">Every feature, for your whole team. Nothing is charged for 30 days, and you can cancel any time before then.</p>
+
+  <form class="form signup__form" id="signup" novalidate>
+    <fieldset class="choice">
+      <legend>How many horses do you manage?</legend>
+      <label class="choice__option"><input type="radio" name="plan" value="small" checked><span><b>Up to 15</b><span class="choice__price" data-monthly="$59 a month" data-yearly="$590 a year">$59 a month</span></span></label>
+      <label class="choice__option"><input type="radio" name="plan" value="medium"><span><b>16 to 50</b><span class="choice__price" data-monthly="$89 a month" data-yearly="$890 a year">$89 a month</span></span></label>
+      <label class="choice__option"><input type="radio" name="plan" value="large"><span><b>51 or more</b><span class="choice__price" data-monthly="$129 a month" data-yearly="$1,290 a year">$129 a month</span></span></label>
+    </fieldset>
+
+    <fieldset class="choice choice--pair">
+      <legend>Pay</legend>
+      <label class="choice__option"><input type="radio" name="billing" value="monthly" checked><span><b>Monthly</b></span></label>
+      <label class="choice__option"><input type="radio" name="billing" value="yearly"><span><b>Yearly</b><span class="choice__price">two months free</span></span></label>
+    </fieldset>
+
+    <div class="form__row">
+      <label for="s-business">Business name</label>
+      <input id="s-business" name="business" autocomplete="organization" required maxlength="200">
+    </div>
+    <div class="form__pair">
+      <div class="form__row">
+        <label for="s-name">Your name</label>
+        <input id="s-name" name="name" autocomplete="name" required maxlength="100">
+      </div>
+      <div class="form__row">
+        <label for="s-email">Your email</label>
+        <input id="s-email" name="email" type="email" autocomplete="email" required maxlength="200">
+      </div>
+    </div>
+    <div class="form__trap" aria-hidden="true">
+      <label for="s-website">Leave this empty</label>
+      <input id="s-website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+
+    <p class="signup__summary" id="signup-summary" aria-live="polite">Free for 30 days, then $59 a month, plus GST.</p>
+    <p class="form__error" id="signup-error" role="alert" hidden></p>
+    <button type="submit" class="btn btn--wide">Continue to payment</button>
+    <p class="signup__small">You'll add your card on Stripe's secure page. We'll email your invitation to Paddockside as soon as you're done, and remind you a week before your trial ends. Prices are in Australian dollars, plus GST. Emails past your plan's allowance are $5 per 1,000, and texts are 15c each, from the end of your trial.</p>
+  </form>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__row">
+    <p class="brand brand--foot">Paddockside</p>
+    <p class="legal-links"><a href="terms">Terms</a><a href="fair-use">Fair use</a><a href="privacy">Privacy</a><a href="/#contact">Contact us</a></p>
+  </div>
+</footer>
+<script src="start.js"></script>
+</body>
+</html>

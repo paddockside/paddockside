@@ -40,6 +40,13 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Property(x => x.CustomMonthlyPrice).HasPrecision(10, 2);
         b.Property(x => x.PlanNote).HasMaxLength(Tenant.PlanNoteLength);
         b.Ignore(x => x.MonthlyPrice);
+        b.Property(x => x.StripeCustomerId).HasMaxLength(100).IsUnicode(false);
+        b.Property(x => x.StripeSubscriptionId).HasMaxLength(100).IsUnicode(false);
+        b.Property(x => x.StripeCheckoutId).HasMaxLength(200).IsUnicode(false);
+        b.HasIndex(x => x.StripeCheckoutId).IsUnique().HasFilter("[StripeCheckoutId] IS NOT NULL");
+        b.HasIndex(x => x.StripeCustomerId);
+        b.Property(x => x.Subscription).AsString().HasDefaultValue(SubscriptionStatus.None).HasSentinel((SubscriptionStatus)(-1));
+        b.Property(x => x.ExtrasBilledThrough).HasMaxLength(7).IsUnicode(false);
         b.Property(x => x.TermsVersion).HasMaxLength(20).IsUnicode(false);
         b.Property(x => x.TermsAcceptedBy).HasMaxLength(320);
         // Slugs form reply addresses, so two tenants can never share one. (Empty = set before slugs existed.)

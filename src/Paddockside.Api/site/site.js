@@ -57,3 +57,19 @@
     });
   });
 })();
+
+// Online sign-up (4 Dec 2026): Start your free trial shows once it's open (Signup:Open), and Talk to us becomes the second choice.
+(function () {
+  var trial = document.getElementById('trial');
+  if (!trial) return;
+  fetch('/api/signup/open').then(function (r) { return r.ok ? r.json() : null; }).then(function (body) {
+    if (!body || !body.open) return;
+    trial.hidden = false;
+    document.getElementById('soon').hidden = true;
+    var temp = document.getElementById('temp');
+    if (temp) temp.hidden = true;
+    var talk = document.getElementById('talk');
+    talk.textContent = 'Or talk to us first';
+    talk.classList.add('btn--outline');
+  }).catch(function () {});
+})();

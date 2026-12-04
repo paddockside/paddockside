@@ -1938,6 +1938,11 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("ExtrasBilledThrough")
+                        .HasMaxLength(7)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(7)");
+
                     b.Property<string>("FooterDetails")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -2006,6 +2011,28 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("StripeCheckoutId")
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("StripeCustomerId")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("StripeSubscriptionId")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Subscription")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("None");
+
                     b.Property<DateTimeOffset?>("TermsAcceptedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -2018,11 +2045,20 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<DateTimeOffset?>("TrialEndsAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Slug")
                         .IsUnique()
                         .HasFilter("[Slug] <> ''");
+
+                    b.HasIndex("StripeCheckoutId")
+                        .IsUnique()
+                        .HasFilter("[StripeCheckoutId] IS NOT NULL");
+
+                    b.HasIndex("StripeCustomerId");
 
                     b.ToTable("Tenants");
                 });

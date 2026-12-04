@@ -117,6 +117,11 @@
                                 <td class="py-2 pr-4">
                                     <span class="font-strong">@t.Plan.PlanName</span>@(t.Plan.Billing == "Yearly" ? ", yearly" : null)@(t.Plan.CustomEmailAllowance is not null || t.Plan.CustomMonthlyPrice is not null ? ", quoted" : null)
                                     <button type="button" class="ml-2 text-text-muted underline underline-offset-4" aria-label="Change @t.Name's plan" @onclick="() => StartPlan(t)">Change</button>
+                                    @if (t.Subscription != "None")
+                                    {
+                                        <br />
+                                        <span class="@(t.Subscription is "PastDue" or "Cancelled" ? "font-strong text-status-danger-fg" : "text-text-muted")">@(t.Subscription switch { "Trialing" => $"Free trial until {t.TrialEnds}", "Active" => "Paying by card", "PastDue" => "Payment failed", "Cancelled" => "Cancelled", _ => t.Subscription })</span>
+                                    }
                                     <br />
                                     <span class="@(t.EmailsThisMonth > t.Allowance ? "font-strong text-status-danger-fg" : t.EmailsThisMonth * 5 >= t.Allowance * 4 ? "font-strong text-status-warning-fg" : null)">@t.EmailsThisMonth.ToString("N0") of @t.Allowance.ToString("N0") emails</span>
                                     @if (t.TextsThisMonth > 0)
@@ -257,6 +262,7 @@
 
         <section class="card grid gap-4" aria-labelledby="onboard-heading">
             <h2 id="onboard-heading">Onboard a business</h2>
+            <p class="text-small text-text-muted">For a business on a quote. Businesses that sign up on the website are set up automatically. <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick="SetUpStripeAsync">Set up Stripe</button> makes sure Stripe has the plans, prices, GST and billing page; it's safe to run again.</p>
             <form class="grid gap-4 sm:grid-cols-2" @onsubmit="CreateAsync" @onsubmit:preventDefault>
                 <div class="grid gap-2">
                     <label for="tenant-name" class="font-strong">Business name</label>
@@ -366,6 +372,13 @@
 
     /// <summary>What could stop email for everyone, or is spam: red. The rest: amber.</summary>
     private static bool Serious(string kind) => kind is "Bounces" or "Complaints" or "ColdList" or "Stuck";
+
+    private Task SetUpStripeAsync() => Run(async () =>
+    {
+        var result = await Api.SetUpStripeAsync();
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = result.Value!.Done.Count == 0 ? "Stripe: all set." : "Stripe: " + string.Join(" ", result.Value.Done);
+    });
 
     private Task CheckNowAsync() => Run(async () =>
     {

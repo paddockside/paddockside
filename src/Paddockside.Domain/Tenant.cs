@@ -125,6 +125,33 @@ public sealed class Tenant
         (Plan, Billing, CustomEmailAllowance, CustomMonthlyPrice, PlanNote) = (plan, billing, customEmailAllowance, customMonthlyPrice, written);
     }
 
+    /// <summary>Signed up and billed through Stripe (4 Dec 2026): the Stripe customer, null for a business set up by Paddockside.</summary>
+    public string? StripeCustomerId { get; private set; }
+
+    public string? StripeSubscriptionId { get; private set; }
+
+    /// <summary>The Stripe checkout it signed up through, so a repeated notice from Stripe never makes a second business.</summary>
+    public string? StripeCheckoutId { get; private set; }
+
+    public SubscriptionStatus Subscription { get; private set; }
+
+    public DateTimeOffset? TrialEndsAt { get; private set; }
+
+    /// <summary>The last month ("2026-12") whose extra emails and texts have been billed.</summary>
+    public string? ExtrasBilledThrough { get; private set; }
+
+    public void SignedUp(string checkoutId, string customerId, string? subscriptionId) =>
+        (StripeCheckoutId, StripeCustomerId, StripeSubscriptionId) = (checkoutId, customerId, subscriptionId);
+
+    public void SubscriptionChanged(string? subscriptionId, SubscriptionStatus status, DateTimeOffset? trialEndsAt)
+    {
+        StripeSubscriptionId = subscriptionId ?? StripeSubscriptionId;
+        Subscription = status;
+        TrialEndsAt = trialEndsAt ?? TrialEndsAt;
+    }
+
+    public void ExtrasBilled(string month) => ExtrasBilledThrough = month;
+
     /// <summary>The version of Paddockside's terms the business accepted, by its admin (4 Dec 2026); null until then.</summary>
     public string? TermsVersion { get; private set; }
 

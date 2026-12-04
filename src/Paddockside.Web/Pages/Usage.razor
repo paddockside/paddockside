@@ -107,7 +107,23 @@
                     <dd>@u.CountedHorses under management@(u.HorseLimit is { } limit ? $", of up to {limit}" : null)</dd>
                     <dt class="text-text-muted">Emails</dt>
                     <dd>@u.Allowance.ToString("N0") a month@(u.Quoted ? null : ": 5,000 for every 15 horses")</dd>
+                    @if (_billing is { Status: not "None" } b)
+                    {
+                        <dt class="text-text-muted">Billing</dt>
+                        <dd>@BillingWords(b)</dd>
+                    }
                 </dl>
+                @if (_billing is { CanManage: true })
+                {
+                    <div class="grid gap-1">
+                        <button type="button" class="btn-secondary justify-self-start" disabled="@_opening" @onclick="OpenBillingAsync">@(_opening ? "Opening…" : "Manage billing")</button>
+                        <p class="text-small text-text-muted">Your card, tax invoices, monthly or yearly, and cancelling, on Stripe's secure page.</p>
+                        @if (_billingError is not null)
+                        {
+                            <Error Message="@_billingError" />
+                        }
+                    </div>
+                }
                 @if (u.BetterPlan is { } better)
                 {
                     <p class="rounded-control bg-status-warning-bg px-3 py-2 text-status-warning-fg">
@@ -127,7 +143,7 @@
 
         <section class="card grid gap-3" aria-labelledby="more-heading">
             <h2 id="more-heading" class="text-body font-strong">Going over</h2>
-            <p>Sending never stops. Emails past your allowance cost $@u.ExtraPerThousand.ToString("0") for each 1,000, plus GST, on your next bill. Buying more online is coming soon.</p>
+            <p>Sending never stops. Emails past your allowance cost $@u.ExtraPerThousand.ToString("0") for each 1,000, plus GST, billed after the month ends. Texts are 15c each, plus GST.@(_billing?.Status == "Trialing" ? " Nothing is charged during your free trial." : null)</p>
             @if (u.CanAskForMore)
             {
                 @if (_asked)
@@ -163,6 +179,9 @@
     private string? _askError;
     private bool _busy;
     private bool _asked;
+    private BillingView? _billing;
+    private bool _opening;
+    private string? _billingError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -175,6 +194,8 @@
         var result = await Api.UsageAsync();
         if (result.Succeeded) _usage = result.Value;
         else _error = result.Error;
+        var billing = await Api.BillingAsync();
+        if (billing.Succeeded) _billing = billing.Value;
     }
 
     private async Task AskAsync()
@@ -186,6 +207,26 @@
         if (result.Succeeded) _asked = true;
         else _askError = result.Error;
     }
+
+    /// <summary>Opens Stripe's billing page in this tab; it brings them back here.</summary>
+    private async Task OpenBillingAsync()
+    {
+        _opening = true;
+        _billingError = null;
+        var result = await Api.BillingPortalAsync();
+        if (result.Succeeded) { Navigation.NavigateTo(result.Value!.Url, forceLoad: true); return; }
+        _opening = false;
+        _billingError = result.Error;
+    }
+
+    private static string BillingWords(BillingView b) => b.Status switch
+    {
+        "Trialing" => $"Free trial until {b.TrialEnds}" + (b.DaysLeft is { } d ? $" ({d} day{(d == 1 ? "" : "s")} left)" : ""),
+        "Active" => "Paid by card",
+        "PastDue" => "A payment didn't go through. Update your card.",
+        "Cancelled" => "Cancelled",
+        _ => "Billed by Paddockside",
+    };
 
     private static string Width(int part, int whole) => whole <= 0 ? "0%" : $"{Math.Min(100, part * 100.0 / whole):0.#}%";
 

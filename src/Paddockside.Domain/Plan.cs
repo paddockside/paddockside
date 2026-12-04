@@ -33,6 +33,12 @@ public static class Plans
     /// <summary>What each 1,000 emails over the allowance cost, AUD plus GST.</summary>
     public const decimal ExtraPerThousand = 5m;
 
+    /// <summary>What each text costs, AUD plus GST (David, 4 Dec 2026).</summary>
+    public const decimal TextPrice = 0.15m;
+
+    /// <summary>The free trial on signing up online, card required (David, 4 Dec 2026). Nothing is charged during it.</summary>
+    public const int TrialDays = 30;
+
     public static readonly IReadOnlyList<PlanTerms> All =
     [
         new(PlanSize.Small, "Up to 15 horses", 15, 59m, 590m),
@@ -47,6 +53,9 @@ public static class Plans
 
     /// <summary>The emails a month included for this many counted horses: 5,000 for each 15, rounded up, and never less than 5,000.</summary>
     public static int Allowance(int horses) => Math.Max(1, (horses + HorsesPerBlock - 1) / HorsesPerBlock) * EmailsPerBlock;
+
+    /// <summary>The 1,000s over the allowance, each part of one counting as one.</summary>
+    public static int ExtraThousands(int emails, int allowance) => emails <= allowance ? 0 : (emails - allowance + 999) / 1_000;
 
     /// <summary>What the emails over the allowance cost: $5 for each 1,000 or part of one.</summary>
     public static decimal ExtraCost(int emails, int allowance) =>

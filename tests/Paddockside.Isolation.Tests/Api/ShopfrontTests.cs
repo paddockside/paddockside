@@ -41,7 +41,7 @@ public sealed class ShopfrontTests(IsolationDatabase db, ApiFactoryFixture api) 
         Assert.Contains("<loc>https://www.paddockside.com.au/</loc>", await sitemap.Content.ReadAsStringAsync());
 
         // The legal pages, at /terms and so on on www, and under /legal/ on the app's own address.
-        foreach (var page2 in new[] { "/terms", "/fair-use", "/privacy", "/owner-terms" })
+        foreach (var page2 in new[] { "/terms", "/fair-use", "/privacy", "/owner-terms", "/start", "/welcome", "/start.js" })
             Assert.Equal(HttpStatusCode.OK, (await www.GetAsync(page2)).StatusCode);
         Assert.Contains("Terms of Service", await (await www.GetAsync("/terms")).Content.ReadAsStringAsync());
         using (var onApp = Api.Browser())

@@ -21,7 +21,7 @@ public static class OperatorEndpoints
     public sealed record TenantRow(
         Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
         int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
-        Billing.UsageEndpoints.PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth);
+        Billing.UsageEndpoints.PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription, string? TrialEnds);
 
     public sealed record OperatorRow(string Email, bool IsYou);
 
@@ -73,7 +73,7 @@ public static class OperatorEndpoints
             waiting.GetValueOrDefault(t.Id),
             t.EmailsSent, t.EmailsDelivered, t.EmailsBounced, t.EmailsWaiting, t.InboundPending, t.InboundHeld,
             Billing.UsageEndpoints.View(plans[t.Id]), usage[t.Id].CountedHorses, usage[t.Id].EmailCount, plans[t.Id].EmailAllowance(usage[t.Id].CountedHorses),
-            usage[t.Id].Texts.Count)).ToList());
+            usage[t.Id].Texts.Count, plans[t.Id].Subscription.ToString(), Billing.BillingEndpoints.View(plans[t.Id], now, false).TrialEnds)).ToList());
     }
 
     /// <summary>Onboards a tenant: creates it and invites its first tenant admin.</summary>

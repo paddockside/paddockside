@@ -70,6 +70,10 @@ builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
 builder.Services.AddHostedService<Paddockside.Api.Operators.OperatorAlertService>();
+builder.Services.AddSingleton<Paddockside.Api.Billing.IStripeGateway, Paddockside.Api.Billing.StripeGateway>();
+builder.Services.AddScoped<Paddockside.Api.Billing.StripeNotices>();
+builder.Services.AddScoped<Paddockside.Api.Billing.ExtrasBilling>();
+builder.Services.AddHostedService<Paddockside.Api.Billing.ExtrasBillingService>();
 
 // Staff sign-in: password + mandatory TOTP (identity-access.md §4.2).
 builder.Services
@@ -201,6 +205,7 @@ app.MapOperatorEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
 Paddockside.Api.Legal.LegalEndpoints.MapLegalEndpoints(app);
+Paddockside.Api.Billing.BillingEndpoints.MapBillingEndpoints(app);
 app.MapOperatorEmailEndpoints();
 app.MapOperatorSenderEndpoints();
 app.MapSupportSessionEndpoints();

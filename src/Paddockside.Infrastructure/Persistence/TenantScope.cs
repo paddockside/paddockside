@@ -163,6 +163,16 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
         return ids.Count == 1 ? ids[0] : null;
     }
 
+    /// <summary>The business that signed up through a Stripe checkout, or that is a Stripe customer (4 Dec 2026).</summary>
+    public async Task<Guid?> TenantIdForStripeAsync(string? checkoutId, string? customerId, CancellationToken cancellationToken)
+    {
+        if (checkoutId is null && customerId is null) return null;
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        var query = db.Tenants.IgnoreQueryFilters();
+        query = checkoutId is not null ? query.Where(t => t.StripeCheckoutId == checkoutId) : query.Where(t => t.StripeCustomerId == customerId);
+        return await query.Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
+    }
+
     /// <summary>Inbound messages stored but not yet processed, e.g. queued in memory before a restart.</summary>
     public async Task<IReadOnlyList<(Guid TenantId, Guid Id)>> UnprocessedInboundAsync(int limit, CancellationToken cancellationToken)
     {

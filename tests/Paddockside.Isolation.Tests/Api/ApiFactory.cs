@@ -23,6 +23,9 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
     /// <summary>Records every email instead of sending it.</summary>
     public FakeEmailSender Emails { get; } = new();
 
+    /// <summary>Stands in for Stripe: never reaches it.</summary>
+    public FakeStripe Stripe { get; } = new();
+
     /// <summary>Records every text instead of sending it.</summary>
     public FakeSmsSender Texts { get; } = new();
 
@@ -50,6 +53,7 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
             services.AddSingleton<IBreachedPasswordList>(new FakeBreachedList());
             services.AddSingleton<IEmailSender>(Emails);
             services.AddSingleton<ISmsSender>(Texts);
+            services.AddSingleton<Paddockside.Api.Billing.IStripeGateway>(Stripe);
 
             // Inbound: files in a temp folder, the in-memory queue, and no background processor (tests drain it).
             services.AddSingleton<IInboundStore>(new FileInboundStore(InboundStoreRoot));
