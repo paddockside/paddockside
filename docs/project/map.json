@@ -88,8 +88,8 @@
     {
       "id": "behind-the-scenes",
       "name": "Behind the scenes",
-      "builds": [35, 36, 48, 82, 99, 109],
-      "summary": "The command-line operator tool, new app versions taking over at once, the database tool kept in step, the footer with About us and the build number (and the bar when Paddockside has been updated), and CLAUDE.md."
+      "builds": [35, 36, 48, 82, 99, 109, 128],
+      "summary": "The command-line operator tool, new app versions taking over at once, the database tool kept in step, the footer with About us and the build number (and the bar when Paddockside has been updated), CLAUDE.md, and this project page (build 128)."
     },
     {
       "id": "shopfront",
