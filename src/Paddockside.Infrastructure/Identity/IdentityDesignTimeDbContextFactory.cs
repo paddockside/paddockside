@@ -9,5 +9,6 @@ internal sealed class IdentityDesignTimeDbContextFactory : IDesignTimeDbContextF
     public PaddocksideIdentityDbContext CreateDbContext(string[] args) =>
         new(new DbContextOptionsBuilder<PaddocksideIdentityDbContext>()
             .UseSqlServer("Server=(localdb)\\Paddockside;Database=Paddockside;Integrated Security=true;TrustServerCertificate=true")
+            .AddInterceptors(new Paddockside.Infrastructure.Persistence.DesignTimeAccessToken())
             .Options);
 }

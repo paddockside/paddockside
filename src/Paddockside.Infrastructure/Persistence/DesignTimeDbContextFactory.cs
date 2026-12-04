@@ -14,6 +14,7 @@ internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<P
     {
         var options = new DbContextOptionsBuilder<PaddocksideDbContext>()
             .UseSqlServer("Server=(localdb)\\Paddockside;Database=Paddockside;Integrated Security=true;TrustServerCertificate=true")
+            .AddInterceptors(new DesignTimeAccessToken())
             .Options;
         return new PaddocksideDbContext(options, new NoTenant());
     }

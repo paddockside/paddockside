@@ -5,7 +5,8 @@
 #   ... deploy.ps1 -Rollback      put the last good package back (the database is NOT rolled back)
 # Order (each stops everything if it fails): checks, tests, both database updates, publish and package, stop, deploy, start,
 # wait for the new build number, smoke tests, then the logs since the deploy started.
-# Needs an Azure sign-in (az login) good for the database: no browser pop-up, so it can run unattended.
+# Needs an Azure sign-in (az login): the database updates use its access token (PADDOCKSIDE_SQL_TOKEN, see DesignTimeAccessToken),
+# so there is no browser pop-up and it can run unattended.
 # Leaves artifacts/deploy/last.json (the result) and a log per run. Exit 0 = live and clean, 2 = live but the logs need a look,
 # 1 = stopped (the stage is named).
 param([switch]$SkipTests, [switch]$Rollback, [switch]$Force, [switch]$Check)
@@ -13,7 +14,7 @@ param([switch]$SkipTests, [switch]$Rollback, [switch]$Force, [switch]$Check)
 $ErrorActionPreference = 'Stop'
 $Sub = 'paddockside-dev'; $Rg = 'rg-paddockside-dev'; $App = 'app-paddockside-dev-cd63cr'; $Appi = 'appi-paddockside-dev'
 $Site = 'https://app.paddockside.com.au'; $Www = 'https://www.paddockside.com.au'
-$Db = 'Server=tcp:sql-paddockside-dev-cd63cr.database.windows.net,1433;Initial Catalog=paddockside;Authentication=Active Directory Default;Encrypt=True;Connection Timeout=180'
+$Db = 'Server=tcp:sql-paddockside-dev-cd63cr.database.windows.net,1433;Initial Catalog=paddockside;Encrypt=True;Connection Timeout=180'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Out = Join-Path $Root 'artifacts\deploy'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -126,12 +127,16 @@ else {
 
     # ---- Database -------------------------------------------------------------------------------------------------------
     $script:Stage = 'database'
+    # The access token comes from the az sign-in and only lives in this process's environment; it is never shown or logged.
+    $env:PADDOCKSIDE_SQL_TOKEN = Ask 'az' @('account', 'get-access-token', '--resource', 'https://database.windows.net/', '--query', 'accessToken', '-o', 'tsv')
+    if (-not $env:PADDOCKSIDE_SQL_TOKEN) { Finish 1 'Could not get a database access token from the Azure sign-in. Run az login, then deploy again.' }
     foreach ($ctx in 'PaddocksideDbContext', 'PaddocksideIdentityDbContext') {
         Say "Database update: $ctx"
         Run 'dotnet' @('ef', 'database', 'update', '-p', 'src/Paddockside.Infrastructure', '-s', 'src/Paddockside.Infrastructure', '-c', $ctx, '--configuration', 'Release', '--connection', $Db) "The database update ($ctx)"
     }
 
     # ---- Publish and package ----------------------------------------------------------------------------------------------
+    Remove-Item Env:PADDOCKSIDE_SQL_TOKEN -ErrorAction SilentlyContinue
     $script:Stage = 'publish'
     $pub = Join-Path $Root 'artifacts\publish'
     if (Test-Path $pub) { Remove-Item -Recurse -Force $pub }
