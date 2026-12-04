@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paddockside project</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a private reference the owner uses daily, calm and dense
+   IDEA a race card: each section of work is a runner with its saddlecloth number, the season's form shown as a strip
+   PICTURE the season strip: every build as a block stacked on its day, 2 Oct to today, sections lit in silks gold
+   COLOUR paddock green #1F5C40 band, white ground, silks gold #F2B705 accent, turf #2E7A55 support
+   TYPE Barlow Condensed for names and numbers (race-card lettering) + Figtree for text
+   LAYOUT green band with title and the full-width strip; sticky links; race-card rows; three job columns; reference tables */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1511);--ink:light-dark(#15211b,#e6eee9);--soft:light-dark(#55665d,#9fb3a8);--line:light-dark(#dfe7e2,#24332b);--panel:light-dark(#f3f7f4,#131e18);--green:#1F5C40;--deep:light-dark(#1F5C40,#16432f);--turf:light-dark(#2E7A55,#58a87f);--silk:#F2B705;--blank:light-dark(#fff3cd,#3a3214)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.cond{font-family:"Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:-.01em;line-height:1.05;margin:0}
+a{color:var(--turf)}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--turf);background:transparent;color:var(--turf);cursor:pointer}
+button:hover{background:color-mix(in srgb,var(--turf) 10%,transparent)}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.go:hover{background:#174a33}
+:focus-visible{outline:3px solid var(--silk);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(24px,4vw,48px) max(4vw,16px)}
+.top{background:var(--deep);color:#fff;padding-bottom:20px}
+.head{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+.head h1{font-size:clamp(36px,5vw,52px);font-weight:700}
+.head p{margin:6px 0 0;color:#d4e6dc;font-size:17px}
+.quick{display:flex;flex-wrap:wrap;gap:8px}
+.quick a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:10px 14px;font-weight:600;font-size:15px}
+.quick a:hover{background:rgba(255,255,255,.1)}
+.fig{position:relative;height:230px;margin-top:22px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig rect{cursor:pointer}
+.tip{position:absolute;pointer-events:none;background:#fff;color:#15211b;border-radius:8px;padding:8px 10px;font-size:14px;max-width:300px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none;z-index:2}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:14px;color:#d4e6dc;align-items:center}
+.legend b{color:#fff}
+.legend button{min-height:36px;border-color:rgba(255,255,255,.5);color:#fff;font-size:14px;padding:0 12px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:0 max(4vw,16px)}
+nav a{flex:none;display:block;padding:16px 12px;font-weight:600;color:var(--ink);text-decoration:none;border-bottom:3px solid transparent}
+nav a:hover{border-color:var(--turf)}
+.sec-head{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;margin-bottom:18px}
+.sec-head h2{font-size:clamp(32px,4vw,44px);font-weight:700}
+.sec-head p{margin:4px 0 0;color:var(--soft);max-width:62ch}
+input[type=search]{font:16px Figtree,system-ui,sans-serif;min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:min(340px,100%)}
+.card{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 20px;padding:20px 0;border-top:1px solid var(--line)}
+.card.on .cloth{background:var(--silk);color:#15211b}
+.cloth{width:56px;height:56px;border-radius:8px;background:var(--green);color:#fff;display:grid;place-items:center;font:700 30px "Barlow Condensed",sans-serif;border:0;padding:0;min-height:0}
+.card h3{font-size:28px;font-weight:600}
+.meta{color:var(--soft);font-size:15px;margin:2px 0 8px}
+.card p.sum{margin:0;max-width:72ch}
+.acts{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+details{margin-top:10px}
+summary{cursor:pointer;font-weight:600;color:var(--turf);min-height:32px}
+.blist{list-style:none;padding:0;margin:8px 0 0;font-size:15px}
+.blist li{display:grid;grid-template-columns:3.2em 4.6em minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px dashed var(--line)}
+.blist .n{font:700 18px "Barlow Condensed",sans-serif;color:var(--turf)}
+.blist .d{color:var(--soft);white-space:nowrap}
+.empty{color:var(--soft);padding:20px 0}
+.jobs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.col h3{font-size:26px;font-weight:600;padding-bottom:8px;border-bottom:3px solid var(--green)}
+.col.you h3{border-color:var(--silk)}
+.job{padding:14px 0;border-bottom:1px solid var(--line)}
+.job b{display:block;font-size:17px}
+.job p{margin:4px 0 10px;color:var(--soft);font-size:15px}
+.job .sec{font-size:14px;color:var(--turf);font-weight:600}
+.job button{min-height:40px}
+.ref{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+.ref h3{font-size:26px;font-weight:600;margin-bottom:10px}
+.full{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;color:var(--soft);font-weight:600;border-bottom:2px solid var(--line);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--line);padding:10px 10px 10px 0;vertical-align:top}
+td code,.kname{font-family:Figtree,system-ui,sans-serif;font-weight:700;overflow-wrap:anywhere}
+.blank{background:var(--blank);border-radius:4px;padding:1px 6px;font-weight:600}
+.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.links a{display:block;text-decoration:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.links a b{color:var(--turf)}
+.links a span{display:block;color:var(--soft);font-size:14px}
+.links small{display:block;font-size:13px;color:var(--soft);margin-bottom:2px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;font-size:13px;overflow-x:auto;white-space:pre;margin:10px 0}
+ol.steps{padding-left:1.4em;margin:8px 0}
+ol.steps li{margin:4px 0}
+.next{background:var(--panel);border-top:1px solid var(--line)}
+.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.plan{border:1.5px dashed var(--turf);border-radius:10px;padding:20px}
+.plan h3{font-size:28px;font-weight:600}
+.plan ul{margin:10px 0 14px;padding-left:1.2em}
+.plan .state{font-weight:600;color:var(--turf)}
+footer{color:var(--soft);font-size:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--green);color:#fff;padding:12px 18px;border-radius:8px;font-weight:600;display:none;z-index:9;max-width:calc(100% - 32px)}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:10;padding:16px}
+.dlg>div{background:var(--bg);border-radius:12px;padding:20px;max-width:560px;width:100%}
+.dlg textarea{width:100%;min-height:140px;font:15px Figtree,system-ui,sans-serif;border:1.5px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);color:var(--ink)}
+@media(max-width:860px){.jobs,.ref,.plans{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.card{grid-template-columns:48px minmax(0,1fr)}.cloth{width:44px;height:44px;font-size:24px}.acts{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.fig{height:180px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;color:var(--soft);font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.fig rect{transition:fill .25s}}
+</style>
+</head>
+<body>
+<header class="top band">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>Paddockside project</h1>
+        <p id="lede">The build so far, what's still open, and where everything lives.</p>
+      </div>
+      <div class="quick">
+        <a href="https://app.paddockside.com.au">The app</a>
+        <a href="https://app.paddockside.com.au/ops">Operator console</a>
+        <a href="https://www.paddockside.com.au">Shopfront</a>
+      </div>
+    </div>
+    <div class="fig" id="fig"><svg id="strip" role="img" aria-label="Every build, by the day it was made"></svg><div class="tip" id="tip"></div></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</header>
+
+<nav aria-label="On this page"><div class="wrap">
+  <a href="#history">Build history</a><a href="#jobs">Open jobs</a><a href="#reference">Reference</a><a href="#health">Health and support</a>
+</div></nav>
+
+<main>
+  <section class="band" id="history"><div class="wrap">
+    <div class="sec-head">
+      <div><h2>Build history</h2><p>Every build sorted into sections of work. Search by word or build number, or pick a block on the strip above.</p></div>
+      <input type="search" id="q" placeholder="Search, e.g. Stripe or 99" aria-label="Search the build history">
+    </div>
+    <div id="cards"></div>
+  </div></section>
+
+  <section class="band" id="jobs" style="border-top:1px solid var(--line)"><div class="wrap">
+    <div class="sec-head"><div><h2>Open jobs</h2><p>Continue copies an opening message for a new chat with Claude, so it starts with the background.</p></div></div>
+    <div class="jobs" id="joblist"></div>
+  </div></section>
+
+  <section class="band" id="reference" style="border-top:1px solid var(--line)"><div class="wrap">
+    <div class="sec-head"><div><h2>Reference</h2><p>Names, places and how to change things. Key Vault keys are listed by name only: their values stay in Azure.</p></div></div>
+    <div class="ref">
+      <div><h3>The business</h3><table><tbody id="biz"></tbody></table></div>
+      <div><h3>Azure</h3><table><tbody id="res"></tbody></table></div>
+      <div class="full"><h3>Links</h3><div class="links" id="links"></div></div>
+      <div class="full">
+        <h3>Key Vault keys</h3>
+        <table class="stack"><thead><tr><th>Key</th><th>What it's for</th><th>How to change it</th></tr></thead><tbody id="keys"></tbody></table>
+        <p>To set a key, run these in PowerShell. The first asks for the value so it never shows on screen; the second restarts the app so it reads the new value.</p>
+        <pre id="setkey"></pre><button id="copyset">Copy the commands</button>
+      </div>
+      <div class="full"><h3>App settings</h3><p style="margin-top:0;color:var(--soft)">Plain settings on the web app, not secrets.</p><table class="stack"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody id="settings"></tbody></table></div>
+      <div class="full">
+        <h3>Deploy, by hand</h3>
+        <p>Until the one-step deploy is built. Database updates first, always stop and start.</p>
+        <pre id="deploy"></pre><button id="copydeploy">Copy the deploy commands</button>
+      </div>
+    </div>
+  </div></section>
+
+  <section class="band next" id="health"><div class="wrap">
+    <div class="sec-head"><div><h2>Health and support</h2><p>These two live in the operator console, because they need the service keys and run day and night.</p></div></div>
+    <div class="plans">
+      <div class="plan"><h3>Health and status</h3><p class="state">Next to build</p><ul><li>People online and businesses active</li><li>Security and usage warnings</li><li>Postmark, Azure, Twilio and Stripe: usage, spend and forecast</li><li>Fixes where safe; spending stays with you</li></ul><button class="go" data-prompt="Let's build the Health and status area of the Paddockside operator console. Read docs/project/map.json (jobs, group project) and start the design.">Start this build</button></div>
+      <div class="plan"><h3>Support inbox</h3><p class="state">After health</p><ul><li>Website enquiries and support requests kept in one place</li><li>Sorted by AI, simple ones answered</li><li>The rest passed to you</li></ul><button class="go" data-prompt="Let's build the Support inbox in the Paddockside operator console. Read docs/project/map.json (jobs, group project) and start the design.">Start this build</button></div>
+    </div>
+  </div></section>
+
+  <footer class="band"><div class="wrap" id="made"></div></footer>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div>
+  <h3 id="dlgt" class="cond" style="font-size:26px">Copy this into a new chat</h3>
+  <p>Copying wasn't allowed here. The message is selected: press Ctrl+C.</p>
+  <textarea id="dlgtext" readonly></textarea>
+  <p style="text-align:right;margin-bottom:0"><button id="dlgclose">Close</button></p>
+</div></div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fmt = (s, yr) => day(s).toLocaleDateString('en-AU', yr ? {day:'numeric',month:'short',year:'numeric'} : {day:'numeric',month:'short'});
+const byN = new Map(D.builds.map(b => [b.n, b]));
+const secOf = new Map();
+D.sections.forEach((s, i) => { s.no = i + 1; s.builds.forEach(n => secOf.set(n, s)); });
+const ranges = ns => { const out = []; let a = ns[0], p = ns[0]; for (const n of ns.slice(1).concat(Infinity)) { if (n === p + 1) { p = n; continue; } out.push(a === p ? a : a + '–' + p); a = p = n; } return out.join(', '); };
+const live = D.builds[D.builds.length - 1];
+let selected = null;
+
+$('lede').textContent = `${D.builds.length} builds since ${fmt(D.builds[0].date, true)}. Build ${live.n} is the latest, made ${fmt(live.date, true)}.`;
+
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
+async function copy(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done || 'Copied. Paste it into a new chat.'); }
+  catch { $('dlgtext').value = text; $('dlg').style.display = 'grid'; $('dlgtext').focus(); $('dlgtext').select(); }
+}
+$('dlgclose').addEventListener('click', () => $('dlg').style.display = 'none');
+
+const sectionPrompt = s => `Let's work on "${s.name}" in Paddockside (builds ${ranges(s.builds)}). Read its entry in docs/project/map.json and the commits for those builds, tell me in a few lines where it stands, then ask me what I'd like to change.`;
+const jobPrompt = j => `Let's pick up the Paddockside job "${j.title}": ${j.detail} Read docs/project/map.json and your notes, tell me where it stands and what's next.`;
+
+// The strip: each day from the first build to today is a column; each build is a block on its day.
+const days = []; { const d0 = day(D.builds[0].date), now = new Date(); now.setHours(0,0,0,0); for (let d = new Date(d0); d <= now; d.setDate(d.getDate() + 1)) days.push(new Date(d)); }
+const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const perDay = new Map(); D.builds.forEach(b => { if (!perDay.has(b.date)) perDay.set(b.date, []); perDay.get(b.date).push(b); });
+const most = Math.max(...[...perDay.values()].map(v => v.length));
+const busiest = [...perDay.entries()].find(([, v]) => v.length === most);
+const svg = $('strip'), tip = $('tip');
+function draw() {
+  const W = svg.clientWidth, H = svg.clientHeight, base = H - 26, top = 30;
+  const cw = W / days.length, bw = Math.max(2, cw - (cw > 6 ? 2 : 1)), bh = Math.min(14, (base - top) / most - 1.5);
+  let h = `<line x1="0" x2="${W}" y1="${base + .5}" y2="${base + .5}" stroke="rgba(255,255,255,.4)"/>`;
+  let lastMonth = -1;
+  days.forEach((d, i) => {
+    const x = i * cw;
+    if (d.getMonth() !== lastMonth) { lastMonth = d.getMonth(); h += `<line x1="${x}" x2="${x}" y1="${base}" y2="${base + 8}" stroke="rgba(255,255,255,.5)"/><text x="${x + 3}" y="${base + 21}" fill="#d4e6dc" font-size="13">${d.toLocaleDateString('en-AU',{month: W < 520 ? 'short' : 'long'})}</text>`; }
+    (perDay.get(key(d)) || []).forEach((b, k) => {
+      const s = secOf.get(b.n), on = selected && s === selected;
+      h += `<rect data-n="${b.n}" x="${x + (cw - bw) / 2}" y="${base - (k + 1) * (bh + 1.5)}" width="${bw}" height="${bh}" rx="1.5" fill="${on ? '#F2B705' : selected ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.72)'}"/>`;
+    });
+  });
+  const bi = days.findIndex(d => key(d) === busiest[0]), bx = bi * cw + cw / 2, by = base - most * (bh + 1.5);
+  const right = bx < W * .6;
+  h += `<line x1="${bx}" x2="${bx + (right ? 16 : -16)}" y1="${by - 3}" y2="${top - 12}" stroke="#fff" stroke-width="1"/><text x="${bx + (right ? 20 : -20)}" y="${top - 8}" text-anchor="${right ? 'start' : 'end'}" fill="#fff" font-size="14" font-weight="600">${fmt(busiest[0])}: ${most} builds in a day</text>`;
+  svg.innerHTML = h;
+}
+const ro = new ResizeObserver(draw); ro.observe(svg);
+svg.addEventListener('pointermove', e => {
+  const n = +e.target.dataset?.n; if (!n) { tip.style.display = 'none'; return; }
+  const b = byN.get(n), s = secOf.get(n), r = $('fig').getBoundingClientRect();
+  tip.innerHTML = `<b>Build ${n}</b>, ${esc(fmt(b.date))}<br>${esc(b.subject.length > 140 ? b.subject.slice(0, 140) + '…' : b.subject)}${s ? `<br><span style="color:#2E7A55;font-weight:600">${esc(s.name)}</span>` : ''}`;
+  tip.style.display = 'block';
+  const x = Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth);
+  tip.style.left = Math.max(0, x) + 'px'; tip.style.top = Math.max(0, e.clientY - r.top - tip.offsetHeight - 10) + 'px';
+});
+svg.addEventListener('pointerleave', () => tip.style.display = 'none');
+svg.addEventListener('click', e => { const s = secOf.get(+e.target.dataset?.n); if (s) { select(s); document.getElementById('s-' + s.id)?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); } });
+
+function legend() {
+  $('legend').innerHTML = selected
+    ? `<span>Lit in gold: <b>${esc(selected.name)}</b>, builds ${esc(ranges(selected.builds))}</span><button id="clear">Show all</button>`
+    : `<span>Each block is one build on the day it was made. Pick one to see its section.</span>`;
+  $('clear')?.addEventListener('click', () => select(null));
+}
+function select(s) {
+  selected = s === selected ? null : s;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', !!selected && c.id === 's-' + selected.id));
+  draw(); legend();
+}
+
+function cards(q) {
+  q = (q || '').trim().toLowerCase();
+  const list = D.sections.map(s => {
+    const builds = s.builds.map(n => byN.get(n)).filter(Boolean);
+    const hits = !q ? builds : builds.filter(b => String(b.n) === q || b.subject.toLowerCase().includes(q));
+    const own = q && (s.name + ' ' + s.summary).toLowerCase().includes(q);
+    return { s, builds, hits, show: !q || own || hits.length };
+  }).filter(x => x.show);
+  if (D.unsorted.length) list.push({ s: { no: '?', id: 'unsorted', name: 'Not sorted yet', summary: 'Builds not yet placed in a section. Ask Claude to sort them into docs/project/map.json.', builds: D.unsorted }, builds: D.unsorted.map(n => byN.get(n)), hits: [], show: true });
+  $('cards').innerHTML = list.length ? list.map(({ s, builds, hits }) => {
+    const first = builds[0], last = builds[builds.length - 1];
+    const open = q && hits.length && hits.length < builds.length + 1;
+    return `<article class="card${selected === s ? ' on' : ''}" id="s-${esc(s.id)}">
+      <button class="cloth" data-sel="${esc(s.id)}" aria-label="Light up ${esc(s.name)} on the strip">${esc(s.no)}</button>
+      <div><h3>${esc(s.name)}</h3>
+        <p class="meta">Builds ${esc(ranges(s.builds))}, ${esc(fmt(first.date))}${first.date !== last.date ? ' to ' + esc(fmt(last.date, true)) : ''}</p>
+        <p class="sum">${esc(s.summary)}</p>
+        <details${open ? ' open' : ''}><summary>${q && hits.length ? `${hits.length} matching build${hits.length > 1 ? 's' : ''}` : `All ${builds.length} build${builds.length > 1 ? 's' : ''}`}</summary>
+          <ul class="blist">${(q && hits.length ? hits : builds).map(b => `<li><span class="n">${b.n}</span><span class="d">${esc(fmt(b.date))}</span><span>${esc(b.subject)}</span></li>`).join('')}</ul>
+        </details></div>
+      <div class="acts">${s.id !== 'unsorted' ? `<button class="go" data-work="${esc(s.id)}">Work on this</button>` : ''}</div>
+    </article>`;
+  }).join('') : `<p class="empty">Nothing matches “${esc(q)}”. Try a shorter word, or a build number.</p>`;
+}
+$('cards').addEventListener('click', e => {
+  const sel = e.target.closest('[data-sel]'), work = e.target.closest('[data-work]');
+  if (sel) select(D.sections.find(s => s.id === sel.dataset.sel));
+  if (work) copy(sectionPrompt(D.sections.find(s => s.id === work.dataset.work)));
+});
+$('q').addEventListener('input', e => cards(e.target.value));
+
+const groups = [['you', 'Waiting on you'], ['later', 'Build later'], ['project', 'This project']];
+$('joblist').innerHTML = groups.map(([g, title]) => `<div class="col ${g}"><h3>${title}</h3>${D.jobs.map((j, i) => [j, i]).filter(([j]) => j.group === g).map(([j, i]) => {
+  const s = D.sections.find(x => x.id === j.section);
+  return `<div class="job"><b>${esc(j.title)}</b><p>${esc(j.detail)}</p>${s ? `<div class="sec">Section ${s.no}: ${esc(s.name)}</div>` : ''}<button data-job="${i}" style="margin-top:8px">Continue</button></div>`;
+}).join('')}</div>`).join('');
+$('joblist').addEventListener('click', e => { const b = e.target.closest('[data-job]'); if (b) copy(jobPrompt(D.jobs[+b.dataset.job])); });
+document.querySelectorAll('[data-prompt]').forEach(b => b.addEventListener('click', () => copy(b.dataset.prompt)));
+
+$('biz').innerHTML = D.business.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${v ? esc(v) : '<span class="blank">Not filled in yet</span>'}</td></tr>`).join('');
+$('res').innerHTML = D.resources.map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+let lastGroup = '';
+$('links').innerHTML = D.links.map(l => `<a href="${esc(l.url)}"><small>${esc(l.group)}</small><b>${esc(l.name)}</b><span>${esc(l.note)}</span></a>`).join('');
+$('keys').innerHTML = D.keys.map(k => `<tr><td data-l="Key"><span class="kname">${esc(k.name)}</span></td><td data-l="What it's for">${esc(k.use)}</td><td data-l="How to change it">${esc(k.reset)}</td></tr>`).join('');
+$('settings').innerHTML = D.settings.map(([k, v]) => `<tr><td data-l="Setting"><span class="kname">${esc(k)}</span></td><td data-l="What it does">${esc(v)}</td></tr>`).join('');
+const setkey = `az keyvault secret set --vault-name kv-paddockside-dev-cd63 --name KEY-NAME --value (Read-Host -Prompt "New value") --output none\naz webapp restart -g rg-paddockside-dev -n app-paddockside-dev-cd63cr`;
+$('setkey').textContent = setkey;
+$('copyset').addEventListener('click', () => copy(setkey, 'Copied. Replace KEY-NAME before running.'));
+$('deploy').textContent = D.deploy.join('\n');
+$('copydeploy').addEventListener('click', () => copy(D.deploy.join('\n'), 'Copied the deploy commands.'));
+$('made').textContent = `Made from docs/project/map.json and the git history on ${fmt(D.generated, true)}, up to build ${live.n}. Claude refreshes it after each build.`;
+
+cards(''); legend();
+}
+</script>
+</body>
+</html>

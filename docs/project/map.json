@@ -1,0 +1,189 @@
+{
+  "about": "The Paddockside project map: sections of past work (by build number = git rev-list --count), open jobs and reference. tools/project-hub/build.mjs turns it into the project hub page. Update it with every build. Never put a secret value in here: Key Vault names only.",
+  "sections": [
+    {
+      "id": "foundations",
+      "name": "Foundations",
+      "builds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+      "summary": "The brief and the plan, then the skeleton everything sits on: the data model for horses, shares and owners, keeping each business's data walled off from every other (with a test suite that proves it), staff sign-in, the Azure environment, the design tokens and first screens, and the horse timeline."
+    },
+    {
+      "id": "email-delivery",
+      "name": "Domain and email delivery",
+      "builds": [14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28],
+      "summary": "paddockside.com.au moved into Azure DNS. Postmark sends and receives: per-recipient reply addresses, an address for every horse, inbound mail matched to the right event. The app moved to app.paddockside.com.au, DMARC went on, and emails were reworked so Microsoft stopped treating them like phishing."
+    },
+    {
+      "id": "staff-security",
+      "name": "Staff accounts, operators and security",
+      "builds": [24, 29, 30, 31, 32, 34, 77, 102, 104, 108],
+      "summary": "Staff invitations, roles and suspension; the operator console and how operators are made; support sessions with an audit log, and an operator can never approve their own; emergency access; forgot password; error monitoring in Application Insights; plain role names; renaming a business; remembering a device for 12 months so staff skip the authenticator."
+    },
+    {
+      "id": "owners-portal",
+      "name": "Owners' portal",
+      "builds": [23, 33, 37, 43, 44, 54, 70, 92, 97, 98],
+      "summary": "Owners sign in without a password and see their horses, a timeline and each update. They choose how they hear (every kind on by default, with a check before anything is sent), answer tickets and questions, see social invitations, and a used link still opens its update for someone already signed in."
+    },
+    {
+      "id": "texts",
+      "name": "Text messages (Twilio)",
+      "builds": [38, 39, 40, 41],
+      "summary": "Texts out and in, STOP and START, quiet hours, the Twilio region and domain check. Built and waiting: the Australian number is still going through Twilio's compliance check, so owners fall back to email."
+    },
+    {
+      "id": "events-workspace",
+      "name": "Events and the staff workspace",
+      "builds": [42, 45, 46, 47, 49, 50, 51, 52, 53, 55, 56, 57, 58, 59, 72, 73, 76, 78],
+      "summary": "The heart of the staff side: events with steps, questions with answer buttons and a tally, drafts, the pending queue for mail that couldn't be matched, replying to whoever wrote in, the mockup's look, Today as the staff home, race-day details, photos, video and voice notes (a trainer's emailed photos too), corrected facts, and closing an event."
+    },
+    {
+      "id": "horses-clients",
+      "name": "Horses, owners and clients",
+      "builds": [60, 61, 63, 64, 71, 79, 80, 81, 83, 89, 90, 91, 117],
+      "summary": "Staff add horses and owners; Clients holds current owners, past owners and prospects, with lists. Shares pass on, owners leave, horses leave, and a horse is never owned more than once over. The horse page leads with what's happening now; status and a calendar; owners are picked from clients, never typed; trainers can become clients; Clients loads 100 at a time."
+    },
+    {
+      "id": "relenta-import",
+      "name": "Relenta import",
+      "builds": [65, 66, 67, 100, 101],
+      "summary": "Bringing Laurel Oak's clients across from Relenta: everyone comes in, groups are triaged into lists, and people in a horse's group are linked as a share to confirm. Rebuilt for scale in build 101 (3,000 contacts in seconds); the full Laurel Oak import is done and staff set shares by hand."
+    },
+    {
+      "id": "mailouts-reports",
+      "name": "Mailouts and reports",
+      "builds": [62, 68, 69, 105, 114, 118],
+      "summary": "Email a list, a kind of client or people picked, with attachments and your own signature. Reports on who saw what and which owners weren't reached. Lists can be duplicated, merged and undone. Web addresses become links, and each mailout has an at-a-glance report with Email the ones who didn't open."
+    },
+    {
+      "id": "horse-contacts",
+      "name": "Horse contacts",
+      "builds": [74, 75],
+      "summary": "Tag an email's sender as the horse's trainer, vet, authority or club. A trainer's email lands on the right step, and staff send the trainer's words on to owners with one click (automatic sending is the likely next step)."
+    },
+    {
+      "id": "social-calendar",
+      "name": "Social events and calendar",
+      "builds": [84, 85, 86, 88, 103, 110],
+      "summary": "Social events with invitations by list, reply buttons, places and a waiting list, all run from the event's own page. Message the guests by their answer. Events archive 30 days after they end. A temporary Delete for good is still in for clearing test events."
+    },
+    {
+      "id": "branded-email",
+      "name": "Branded emails and the business's own address",
+      "builds": [87, 93],
+      "summary": "Each business's logo and colour on its emails, with an operator's preview of every kind. Client mail goes from the business's own address (office@ for Laurel Oak since 30 Nov), and replies are answered where they land."
+    },
+    {
+      "id": "phone-first",
+      "name": "Phone-first",
+      "builds": [94, 95, 96, 106, 113, 115, 116],
+      "summary": "Sending an update from a phone: voice, the phone's camera, an outbox that survives poor stable signal. Then the mobile redesign: a bar at the foot (Home, Horses, Create, Social, Clients), the Create sheet, search at the top of every screen, search inside messages, and the client page with Email, Call and Text."
+    },
+    {
+      "id": "replies-summaries",
+      "name": "Replies and summary emails",
+      "builds": [107, 111, 112],
+      "summary": "Client replies waiting for an answer stand out for 72 hours. Every 2 hours the team and each person get a summary email of what's new, with one-line AI summaries written by Claude Haiku and kept so each message is summarised once."
+    },
+    {
+      "id": "behind-the-scenes",
+      "name": "Behind the scenes",
+      "builds": [35, 36, 48, 82, 99, 109],
+      "summary": "The command-line operator tool, new app versions taking over at once, the database tool kept in step, the footer with About us and the build number (and the bar when Paddockside has been updated), and CLAUDE.md."
+    },
+    {
+      "id": "shopfront",
+      "name": "Shopfront and brand",
+      "builds": [119, 120, 121, 122, 123],
+      "summary": "The marketing site at www.paddockside.com.au: a race-week tour, features, the owners' portal, pricing by horses ($59, $89, $129 a month plus GST) and an enquiry form. Search-engine files, and the P mark as the app icon, favicon and home-screen icon."
+    },
+    {
+      "id": "business",
+      "name": "Running it as a business",
+      "builds": [124, 125, 126, 127],
+      "summary": "Each business's plan and usage against its email allowance; hourly operator warnings; draft Terms, Fair Use and Privacy with acceptance kept (off until Legal__Ask); and Stripe: a 30-day trial with card, sign-up on www, billing page, extras invoiced monthly, GST. Still in Stripe's test mode."
+    }
+  ],
+  "jobs": [
+    { "group": "you", "title": "Twilio approval for the new number", "detail": "When Twilio approves the compliance bundle: Key Vault Twilio--FromNumber, the Messaging webhook https://app.paddockside.com.au/api/webhooks/twilio/sms (HTTP POST), restart, then a real text test.", "section": "texts" },
+    { "group": "you", "title": "Postmark address marked inactive", "detail": "Operator warning emails bounce with Postmark code 406. Reactivate the address in Postmark (Transactional stream, Suppressions) or set Ops__AlertTo to another address. Website enquiries use the same address.", "section": "business" },
+    { "group": "you", "title": "Legal details and a lawyer's review", "detail": "Comleroy Consulting Pty Ltd's ABN, address and state for the legal pages and footer; then a lawyer's read before Legal__Ask is switched on.", "section": "business" },
+    { "group": "you", "title": "Stripe invoice and reminder settings", "detail": "In Stripe: the ABN and the words Tax invoice on invoices, and turn on the trial-ending reminder emails.", "section": "business" },
+    { "group": "you", "title": "Real phone test", "detail": "Send an update with video and a voice note from a real iPhone and a real Android phone.", "section": "phone-first" },
+    { "group": "later", "title": "Remove the temporary Delete for good", "detail": "Social events' admin Delete for good (build 110) comes out once David says he's finished clearing test events.", "section": "social-calendar" },
+    { "group": "later", "title": "Convert video and audio to play everywhere", "detail": "Stage two of phone updates. Price the Azure service for David first, cheapest option first.", "section": "phone-first" },
+    { "group": "later", "title": "Stripe goes live", "detail": "Live keys, Signup__Open=true, once the terms are final. Decide what happens to cancelled or unpaid businesses (nothing locks them out yet).", "section": "business" },
+    { "group": "later", "title": "Remove the test business", "detail": "The business Test (short name test) from the first sign-up test is in the live database; cancel its sandbox subscription and add a way for an operator to remove a test business.", "section": "business" },
+    { "group": "later", "title": "Email follow-ups", "detail": "Attachments filed as media; clearing held spam after 30 days; flagging unverified senders; an upload link when an attachment is too big; bulk actions for one sender; catching mail sent straight to office@.", "section": "email-delivery" },
+    { "group": "later", "title": "Trainer emails go to owners automatically", "detail": "A per-contact setting beside today's staff check, with staff re-filing under the right step without re-sending.", "section": "horse-contacts" },
+    { "group": "later", "title": "A mailout about a horse links replies to it", "detail": "Anyone who replies to a broadcast about a horse (a yearling purchase, say) is linked back to that horse.", "section": "mailouts-reports" },
+    { "group": "project", "title": "One-step deploy", "detail": "David says deploy; Claude runs both database updates, publishes, stops, deploys, starts, waits for the build number and checks the logs, and only reports a problem.", "section": null },
+    { "group": "project", "title": "Health and status", "detail": "In the operator console: people online, active businesses, security warnings, and usage, spend and forecast for Postmark, Azure, Twilio and Stripe, with fixes where safe. Spending stays with David.", "section": null },
+    { "group": "project", "title": "Support inbox", "detail": "Website enquiries and support requests stored in the operator console, triaged by AI, simple ones answered, the rest passed to David.", "section": null }
+  ],
+  "business": [
+    ["Legal name", "Comleroy Consulting Pty Ltd, trading as Paddockside"],
+    ["GST", "Registered"],
+    ["ABN", ""],
+    ["Address", ""],
+    ["First customer", "Laurel Oak Bloodstock (never named on the public site)"]
+  ],
+  "links": [
+    { "group": "Paddockside", "name": "The app", "url": "https://app.paddockside.com.au", "note": "Staff and owners" },
+    { "group": "Paddockside", "name": "Operator console", "url": "https://app.paddockside.com.au/ops", "note": "Businesses, plans, warnings, Stripe set-up" },
+    { "group": "Paddockside", "name": "Shopfront", "url": "https://www.paddockside.com.au", "note": "Marketing site and sign-up" },
+    { "group": "Paddockside", "name": "Running build", "url": "https://app.paddockside.com.au/version.json", "note": "Which build is live" },
+    { "group": "Paddockside", "name": "Code on GitHub", "url": "https://github.com/paddockside/paddockside", "note": "Sign in as paddockside, not stallions-australia" },
+    { "group": "Azure", "name": "Resource group", "url": "https://portal.azure.com/#browse/resourcegroups", "note": "rg-paddockside-dev, subscription paddockside-dev" },
+    { "group": "Azure", "name": "Cost Management", "url": "https://portal.azure.com/#view/Microsoft_Azure_CostManagement/Menu/~/overview", "note": "Spend and forecast" },
+    { "group": "Azure", "name": "Key Vault", "url": "https://portal.azure.com/#browse/Microsoft.KeyVault%2Fvaults", "note": "kv-paddockside-dev-cd63" },
+    { "group": "Email", "name": "Postmark", "url": "https://account.postmarkapp.com/servers", "note": "Sending, inbound, suppressions, plan limit" },
+    { "group": "Payments", "name": "Stripe dashboard", "url": "https://dashboard.stripe.com/test/dashboard", "note": "Test mode for now" },
+    { "group": "Texts", "name": "Twilio console", "url": "https://console.twilio.com", "note": "Number, compliance bundle, balance" },
+    { "group": "AI", "name": "Anthropic console", "url": "https://console.anthropic.com", "note": "Paddockside workspace, spend limit" }
+  ],
+  "keys": [
+    { "name": "ConnectionStrings--Paddockside", "use": "How the app reaches the database", "reset": "Only changes if the SQL server or database is renamed. Copy the new connection string (managed identity, no password) into Key Vault." },
+    { "name": "Postmark--ServerToken", "use": "Sending all email", "reset": "Postmark, the server, API Tokens: generate a new server token, put it in Key Vault, restart the app, then delete the old token." },
+    { "name": "Postmark--WebhookUsername", "use": "Postmark's sign-in when it calls the app (inbound mail, delivery and bounce notices)", "reset": "Pick a new value, put it in Key Vault and in each Postmark webhook and inbound URL, then restart." },
+    { "name": "Postmark--WebhookPassword", "use": "Goes with the username above", "reset": "As for the username: Key Vault and every Postmark webhook URL together, then restart." },
+    { "name": "Twilio--AccountSid", "use": "Which Twilio account sends texts", "reset": "Not secret and doesn't change. Twilio console, Account info." },
+    { "name": "Twilio--AuthToken", "use": "Sending texts and checking Twilio's incoming-text signature", "reset": "Twilio console, Account, API keys and tokens: request a secondary token, put it in Key Vault, restart, then promote it." },
+    { "name": "Twilio--FromNumber", "use": "The number texts come from", "reset": "Set to the approved Australian number, with +61, then restart." },
+    { "name": "Twilio--Region", "use": "Twilio region (us1, au1, ie1)", "reset": "Not set: the account is us1. Only set it if the account moves." },
+    { "name": "Stripe--SecretKey", "use": "Sign-up, billing page and extras invoices", "reset": "Stripe, Developers, API keys: roll the secret key, put it in Key Vault, restart. Live mode has its own key." },
+    { "name": "Stripe--WebhookSecret", "use": "Proving Stripe's notices are really from Stripe", "reset": "Stripe, Workbench, Webhooks, the destination: roll the signing secret (whsec_), put it in Key Vault, restart." },
+    { "name": "Anthropic--ApiKey", "use": "AI summaries in the summary emails (Claude Haiku)", "reset": "Anthropic console, Paddockside workspace, API keys: create a key, put it in Key Vault, restart, then disable the old one." },
+    { "name": "ApplicationInsights--ConnectionString", "use": "Error and request monitoring", "reset": "Azure portal, the Application Insights resource, Overview: copy the connection string." },
+    { "name": "Storage--BlobEndpoint", "use": "Where photos, video and logos are stored", "reset": "Not secret. Changes only if the storage account changes." },
+    { "name": "Storage--QueueEndpoint", "use": "Background work queue", "reset": "Not secret. Changes only if the storage account changes." },
+    { "name": "Test--ExternalMailbox", "use": "Live email loop test only (Pipeline tests)", "reset": "A test mailbox address. Never used by the running app." },
+    { "name": "Test--ExternalMailboxPassword", "use": "Live email loop test only", "reset": "The mailbox's app password: make a new one with the mail provider." }
+  ],
+  "settings": [
+    ["Signup__Open", "false, test (works but not linked) or true (button on www). Now: test"],
+    ["Legal__Ask", "true asks staff and owners to accept the terms. Now: off"],
+    ["Ops__AlertTo", "Where operator warnings go (falls back to Site__EnquiryTo)"],
+    ["Site__EnquiryTo", "Where website enquiries go"],
+    ["Site__BaseUrl", "The shopfront address used in Stripe's return links"]
+  ],
+  "resources": [
+    ["Subscription", "paddockside-dev"],
+    ["Resource group", "rg-paddockside-dev"],
+    ["Web app", "app-paddockside-dev-cd63cr (Linux, B1, Always On)"],
+    ["SQL server", "sql-paddockside-dev-cd63cr"],
+    ["Database", "paddockside (Standard S0, never sleeps)"],
+    ["Key Vault", "kv-paddockside-dev-cd63"],
+    ["Region", "Australia East"]
+  ],
+  "deploy": [
+    "az account set --subscription paddockside-dev",
+    "dotnet ef database update -p src/Paddockside.Infrastructure -s src/Paddockside.Infrastructure -c PaddocksideDbContext --configuration Release --connection \"Server=tcp:sql-paddockside-dev-cd63cr.database.windows.net,1433;Initial Catalog=paddockside;Authentication=Active Directory Interactive;Encrypt=True;Connection Timeout=180\"",
+    "dotnet ef database update -p src/Paddockside.Infrastructure -s src/Paddockside.Infrastructure -c PaddocksideIdentityDbContext --configuration Release --connection \"Server=tcp:sql-paddockside-dev-cd63cr.database.windows.net,1433;Initial Catalog=paddockside;Authentication=Active Directory Interactive;Encrypt=True;Connection Timeout=180\"",
+    "dotnet publish src/Paddockside.Api -c Release -o artifacts/publish",
+    "tar.exe -a -c -f artifacts/paddockside-api.zip -C artifacts/publish .",
+    "az webapp stop -g rg-paddockside-dev -n app-paddockside-dev-cd63cr",
+    "az webapp deploy -g rg-paddockside-dev -n app-paddockside-dev-cd63cr --src-path artifacts/paddockside-api.zip --type zip --clean true --restart true",
+    "az webapp start -g rg-paddockside-dev -n app-paddockside-dev-cd63cr"
+  ]
+}
