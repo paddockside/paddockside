@@ -782,6 +782,27 @@ internal sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEn
     }
 }
 
+/// <summary>Operator warnings (David, 4 Dec 2026): one per business per occurrence, by key.</summary>
+internal sealed class OperatorAlertConfiguration : IEntityTypeConfiguration<OperatorAlert>
+{
+    public void Configure(EntityTypeBuilder<OperatorAlert> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.Kind).AsString();
+        b.Property(x => x.Key).HasMaxLength(OperatorAlert.KeyLength);
+        b.Property(x => x.Title).HasMaxLength(OperatorAlert.TitleLength);
+        b.Property(x => x.Detail).HasMaxLength(OperatorAlert.DetailLength);
+        b.Property(x => x.RaisedAt);
+        b.Property(x => x.SeenAt);
+        b.Property(x => x.ClearedAt);
+        b.Property(x => x.EmailedAt);
+        b.Property(x => x.DismissedAt);
+        b.Property(x => x.DismissedBy).HasMaxLength(200);
+        b.Ignore(x => x.NeedsAttention);
+        b.HasIndex("TenantId", nameof(OperatorAlert.Key)).IsUnique();
+    }
+}
+
 internal sealed class SupportSessionConfiguration : IEntityTypeConfiguration<SupportSession>
 {
     public void Configure(EntityTypeBuilder<SupportSession> b)

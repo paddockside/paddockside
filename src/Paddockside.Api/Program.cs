@@ -68,6 +68,8 @@ builder.Services.AddScoped<Paddockside.Api.Digests.DigestRunner>();
 builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
+builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
+builder.Services.AddHostedService<Paddockside.Api.Operators.OperatorAlertService>();
 
 // Staff sign-in: password + mandatory TOTP (identity-access.md §4.2).
 builder.Services
@@ -197,6 +199,7 @@ app.MapEmailPictures();
 app.MapMemberEndpoints();
 app.MapOperatorEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
+Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
 app.MapOperatorEmailEndpoints();
 app.MapOperatorSenderEndpoints();
 app.MapSupportSessionEndpoints();

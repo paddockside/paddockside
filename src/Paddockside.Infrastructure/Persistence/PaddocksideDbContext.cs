@@ -89,6 +89,8 @@ public sealed class PaddocksideDbContext(DbContextOptions<PaddocksideDbContext> 
 
     public DbSet<SupportSession> SupportSessions => Set<SupportSession>();
 
+    public DbSet<OperatorAlert> OperatorAlerts => Set<OperatorAlert>();
+
     /// <summary>Read by the query filters. EF Core re-evaluates it for each context instance.</summary>
     private Guid? CurrentTenantId => tenantContext.TenantId;
 

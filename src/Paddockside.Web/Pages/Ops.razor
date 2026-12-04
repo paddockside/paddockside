@@ -20,10 +20,60 @@
         <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
     }
 
+    @if (_alerts is { } alerts)
+    {
+        var standing = alerts.Alerts.Where(a => a.NeedsAttention).ToList();
+        var earlier = alerts.Alerts.Where(a => !a.NeedsAttention).ToList();
+        @* The warnings (David, 4 Dec 2026): checked each hour, each new one emailed once; conditions clear themselves, events wait to be dismissed. *@
+        <section class="grid gap-3" aria-labelledby="attention-heading">
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <h1 id="attention-heading">Needs attention</h1>
+                <span class="text-small text-text-muted">Checked each hour.@(alerts.EmailsGo ? " New warnings are emailed to you." : " Warnings can't be emailed: set Ops__AlertTo.")</span>
+                <button type="button" class="ml-auto text-small underline underline-offset-4" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
+            </div>
+            @if (standing.Count == 0)
+            {
+                <p class="card text-text-muted">Nothing needs attention.</p>
+            }
+            else
+            {
+                <ul class="grid gap-2">
+                    @foreach (var a in standing)
+                    {
+                        <li class="card grid gap-1 border-l-4 @(Serious(a.Kind) ? "border-l-status-danger-fg" : "border-l-status-warning-fg")">
+                            <div class="flex flex-wrap items-baseline gap-x-3">
+                                <span class="font-strong">@a.Business</span>
+                                <span class="@(Serious(a.Kind) ? "text-status-danger-fg" : "text-status-warning-fg") font-strong">@a.Title</span>
+                                <span class="ml-auto text-small text-text-muted">since @a.Raised</span>
+                            </div>
+                            <p>@a.Detail</p>
+                            <div class="flex flex-wrap items-center gap-3 text-small text-text-muted">
+                                <span>@(a.Emailed ? "Emailed to you" : "Not emailed")</span>
+                                <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick="() => DismissAsync(a)">Dismiss</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (earlier.Count > 0)
+            {
+                <details>
+                    <summary class="cursor-pointer text-small underline underline-offset-4">Earlier, last two weeks (@earlier.Count)</summary>
+                    <ul class="mt-2 grid gap-1 text-small">
+                        @foreach (var a in earlier)
+                        {
+                            <li><span class="font-strong">@a.Business</span>: @a.Title. <span class="text-text-muted">@a.Detail @(a.Dismissed is { } d ? $"Dismissed {d}." : $"Cleared {a.Cleared}.")</span></li>
+                        }
+                    </ul>
+                </details>
+            }
+        </section>
+    }
+
     @if (_tenants is not null)
     {
         <section class="grid gap-3" aria-labelledby="tenants-heading">
-            <h1 id="tenants-heading">Businesses</h1>
+            <h2 id="tenants-heading">Businesses</h2>
             <p class="text-text-muted">Account and health only. What is inside a business stays with it.</p>
             <div class="card overflow-x-auto">
                 <table class="w-full border-collapse text-small tabular-nums">
@@ -254,6 +304,7 @@
 
 @code {
     private List<TenantRow>? _tenants;
+    private AlertsPage? _alerts;
     private OperatorsPage? _operators;
     private List<SupportView>? _sessions;
     private string? _supportTenant;
@@ -290,6 +341,8 @@
 
     private async Task LoadAsync()
     {
+        var alerts = await Api.OperatorAlertsAsync();
+        if (alerts.Succeeded) _alerts = alerts.Value;
         var tenants = await Api.OperatorTenantsAsync();
         if (tenants.Succeeded) _tenants = tenants.Value;
         else _error = tenants.Error;
@@ -309,6 +362,22 @@
             ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its admin."
             : $"{_name} is set up, but {result.Value.Problem}";
         (_name, _slug, _adminEmail) = (null, null, null);
+    });
+
+    /// <summary>What could stop email for everyone, or is spam: red. The rest: amber.</summary>
+    private static bool Serious(string kind) => kind is "Bounces" or "Complaints" or "ColdList" or "Stuck";
+
+    private Task CheckNowAsync() => Run(async () =>
+    {
+        var result = await Api.CheckAlertsAsync();
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = result.Value!.Raised switch { 0 => "Checked: nothing new.", 1 => "Checked: one new warning.", var n => $"Checked: {n} new warnings." };
+    });
+
+    private Task DismissAsync(AlertRow a) => Run(async () =>
+    {
+        var result = await Api.DismissAlertAsync(a.TenantId, a.Id);
+        if (!result.Succeeded) _error = result.Error;
     });
 
     private void StartPlan(TenantRow t) =>

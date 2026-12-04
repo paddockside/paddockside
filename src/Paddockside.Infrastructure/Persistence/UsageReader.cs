@@ -22,11 +22,17 @@ public enum UsageKind
     Invitations,
 }
 
+/// <summary>
+/// How one mailout fared, for the operator warnings: how many it went to, bounced, marked it as spam, and were being
+/// emailed by the business for the first time.
+/// </summary>
+public sealed record MailoutHealth(Guid TenantId, Guid MailoutId, DateTimeOffset CreatedAt, int Sent, int Bounced, int Complaints, int FirstTime);
+
 /// <summary>One email or text counted: whose, when it went, and what kind.</summary>
 public readonly record struct UsageEvent(Guid TenantId, DateTimeOffset At, UsageKind Kind);
 
 /// <summary>A business's counted horses, its emails and texts in a period, and how its email is faring.</summary>
-public sealed record TenantUsage(Guid TenantId, int CountedHorses, IReadOnlyList<UsageEvent> Emails, IReadOnlyList<DateTimeOffset> Texts, int Bounced, int Complaints)
+public sealed record TenantUsage(Guid TenantId, int CountedHorses, IReadOnlyList<UsageEvent> Emails, IReadOnlyList<DateTimeOffset> Texts, int Bounced, int Complaints, int UpdateComplaints)
 {
     public int EmailCount => Emails.Count;
 
@@ -89,7 +95,65 @@ public sealed class UsageReader(DbContextOptions<PaddocksideDbContext> options)
             .ToLookup(t => t);
 
         return tenants.ToDictionary(t => t, t => new TenantUsage(t, horses.GetValueOrDefault(t),
-            emails[t].OrderBy(e => e.At).ToList(), texts[t].Order().ToList(), bounced[t].Count(), complaints[t].Count()));
+            emails[t].OrderBy(e => e.At).ToList(), texts[t].Order().ToList(), bounced[t].Count(), complaints[t].Count(),
+            deliveries.Count(d => d.TenantId == t && d.Status == DeliveryStatus.Suppressed && IsComplaint(d.Note))));
+    }
+
+    /// <summary>
+    /// Every mailout written since <paramref name="since"/>, with its bounces and complaints; for those sent to at least
+    /// <paramref name="firstTimeFrom"/> people, how many had never been emailed by the business before it.
+    /// </summary>
+    public async Task<IReadOnlyList<MailoutHealth>> MailoutHealthAsync(DateTimeOffset since, int firstTimeFrom, CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        var rows = await (from r in db.MailoutRecipients.IgnoreQueryFilters()
+                join m in db.Mailouts.IgnoreQueryFilters() on r.MailoutId equals m.Id
+                where m.CreatedAt >= since && Gone.Contains(r.Status)
+                select new { r.TenantId, r.MailoutId, m.CreatedAt, r.PartyId, r.Status, r.Note })
+            .ToListAsync(cancellationToken);
+
+        var result = new List<MailoutHealth>();
+        foreach (var mailout in rows.GroupBy(r => (r.TenantId, r.MailoutId, r.CreatedAt)))
+        {
+            var (tenantId, mailoutId, createdAt) = mailout.Key;
+            var sent = mailout.Count();
+            var firstTime = 0;
+            if (sent >= firstTimeFrom)
+            {
+                // Who the business had emailed before this mailout: an earlier mailout, or an owner update.
+                var parties = mailout.Select(r => r.PartyId).ToHashSet();
+                var before = await (from r in db.MailoutRecipients.IgnoreQueryFilters()
+                        join m in db.Mailouts.IgnoreQueryFilters() on r.MailoutId equals m.Id
+                        where r.TenantId == tenantId && m.CreatedAt < createdAt && Gone.Contains(r.Status)
+                        select r.PartyId)
+                    .Union(db.Deliveries.IgnoreQueryFilters()
+                        .Where(d => d.TenantId == tenantId && d.Channel == DeliveryChannel.Email && d.SentAt < createdAt)
+                        .Select(d => d.PartyId))
+                    .ToListAsync(cancellationToken);
+                parties.ExceptWith(before);
+                firstTime = parties.Count;
+            }
+
+            result.Add(new MailoutHealth(tenantId, mailoutId, createdAt, sent,
+                mailout.Count(r => r.Status == MailoutRecipientStatus.Bounced && !IsComplaint(r.Note)), mailout.Count(r => IsComplaint(r.Note)), firstTime));
+        }
+
+        return result;
+    }
+
+    /// <summary>Per business, the emails (not texts: those wait on the phone number) still waiting to go that were queued before <paramref name="before"/>.</summary>
+    public async Task<IReadOnlyDictionary<Guid, int>> StuckAsync(DateTimeOffset before, CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        var deliveries = await db.Deliveries.IgnoreQueryFilters()
+            .Where(d => d.Channel == DeliveryChannel.Email && d.Status == DeliveryStatus.Queued && d.StatusAt < before)
+            .GroupBy(d => d.TenantId).Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        var recipients = await db.MailoutRecipients.IgnoreQueryFilters()
+            .Where(r => r.Status == MailoutRecipientStatus.Queued && r.StatusAt < before)
+            .GroupBy(r => r.TenantId).Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return deliveries.Concat(recipients).GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
     }
 
     /// <summary>A spam complaint, as the email provider's webhook notes it (PostmarkWebhooks: "Marked as spam…").</summary>

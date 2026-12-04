@@ -382,6 +382,14 @@ public sealed record PlanView(string Plan, string PlanName, string Billing, int?
 
 public sealed record UsageLine(string Kind, string Label, int Count);
 
+/// <summary>An operator warning about one business (David, 4 Dec 2026).</summary>
+public sealed record AlertRow(Guid Id, Guid TenantId, string Business, string Kind, string Title, string Detail, string Raised, string Seen,
+    bool NeedsAttention, string? Cleared, string? Dismissed, bool Emailed);
+
+public sealed record AlertsPage(List<AlertRow> Alerts, bool EmailsGo);
+
+public sealed record AlertsChecked(int Raised);
+
 /// <summary>Plan and usage: this month's emails against the allowance (UsageEndpoints).</summary>
 public sealed record UsageView(
     string Month, string Plan, string PlanName, string Billing, decimal MonthlyPrice, bool Quoted,
@@ -921,6 +929,12 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<OperatorMe>> OperatorMeAsync() => GetAsync<OperatorMe>("api/ops/me");
 
     public Task<ApiResult<List<TenantRow>>> OperatorTenantsAsync() => GetAsync<List<TenantRow>>("api/ops/tenants");
+
+    public Task<ApiResult<AlertsPage>> OperatorAlertsAsync() => GetAsync<AlertsPage>("api/ops/alerts");
+
+    public Task<ApiResult<AlertsChecked>> CheckAlertsAsync() => PostAsync<AlertsChecked>("api/ops/alerts/check", new { });
+
+    public Task<ApiResult<object>> DismissAlertAsync(Guid tenantId, Guid id) => PostAsync<object>($"api/ops/alerts/{tenantId}/{id}/dismiss", new { });
 
     public Task<ApiResult<PlanView>> SetPlanAsync(Guid id, string plan, string billing, int? customEmailAllowance, decimal? customMonthlyPrice, string? note) =>
         PutAsync<PlanView>($"api/ops/tenants/{id}/plan", new { plan, billing, customEmailAllowance, customMonthlyPrice, note });

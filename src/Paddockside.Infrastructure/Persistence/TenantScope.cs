@@ -68,6 +68,16 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>The operator warnings standing now, and any raised, cleared or dismissed since <paramref name="since"/>, in every business.</summary>
+    public async Task<IReadOnlyList<Domain.OperatorAlert>> OperatorAlertsAsync(DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        return await db.OperatorAlerts.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => (a.ClearedAt == null && a.DismissedAt == null) || a.SeenAt >= since || a.DismissedAt >= since)
+            .OrderByDescending(a => a.RaisedAt)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>Every business, for the operator console's plans and warnings: settings only, nothing they've written.</summary>
     public async Task<IReadOnlyList<Domain.Tenant>> AllTenantsAsync(CancellationToken cancellationToken)
     {
