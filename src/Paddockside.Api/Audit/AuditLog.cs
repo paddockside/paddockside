@@ -41,7 +41,7 @@ public sealed class AuditLog(TenantScopedDb tenants, IHttpContextAccessor access
         : AuditActorKind.Staff;
 
     /// <summary>App Service puts the visitor's address first in X-Forwarded-For; locally it is the connection's.</summary>
-    private static string? IpAddress(HttpContext? http)
+    internal static string? IpAddress(HttpContext? http)
     {
         if (http is null) return null;
         var forwarded = http.Request.Headers["X-Forwarded-For"].ToString();

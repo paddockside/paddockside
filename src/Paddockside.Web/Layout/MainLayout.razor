@@ -4,6 +4,7 @@
 @inject PaddocksideApi Api
 @inject NavigationManager Navigation
 @inject StaffRail Rail
+@inject TermsState Terms
 
 @*
     The staff console's frame, after the event-page mockup: on wide screens a solid green rail on the left with the
@@ -226,7 +227,27 @@
         Session.Changed += Refresh;
         Rail.Changed += Redraw;
         Navigation.LocationChanged += Moved;
+        await CheckTermsAsync();
         await LoadPendingAsync();
+    }
+
+    /// <summary>
+    /// Until they accept the current terms (once Legal:Ask is on), staff are sent to them first and brought back after
+    /// (4 Dec 2026). Never an operator on a support session.
+    /// </summary>
+    private async Task CheckTermsAsync()
+    {
+        if (Session.Current is not { SupportUntil: null } me) return;
+        var who = $"{me.Email}|{me.TenantName}";
+        if (Terms.CheckedFor != who)
+        {
+            var status = await Api.StaffTermsAsync();
+            Terms.Set(who, status.Succeeded && status.Value!.Needed);
+        }
+
+        var here = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        if (!Terms.Needed || here.StartsWith("/agree", StringComparison.Ordinal)) return;
+        Navigation.NavigateTo($"agree?return={Uri.EscapeDataString(here)}", replace: true);
     }
 
     private void Redraw() => InvokeAsync(StateHasChanged);
@@ -236,6 +257,7 @@
     {
         var path = Navigation.ToBaseRelativePath(args.Location).Split('?', '#')[0];
         if (!path.StartsWith("horses/", StringComparison.Ordinal) && !path.StartsWith("events/", StringComparison.Ordinal)) Rail.Clear();
+        await CheckTermsAsync();
         await LoadPendingAsync();
         StateHasChanged();
     });
@@ -249,6 +271,7 @@
 
     private void Refresh() => InvokeAsync(async () =>
     {
+        await CheckTermsAsync();
         await LoadOtherTenantsAsync();
         await LoadPendingAsync();
         StateHasChanged();

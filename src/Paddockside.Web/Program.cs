@@ -15,5 +15,6 @@ builder.Services.AddScoped<MailoutSelection>();
 builder.Services.AddScoped<OwnerSessionState>();
 builder.Services.AddScoped<UpdateOutbox>();
 builder.Services.AddScoped<BuildCheck>();
+builder.Services.AddScoped<TermsState>();
 
 await builder.Build().RunAsync();

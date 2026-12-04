@@ -247,3 +247,20 @@ p { margin: 0; }
 .foot__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .foot a { color: var(--chalk); }
 .brand--foot { color: var(--chalk); }
+
+/* Legal pages (4 Dec 2026): Terms of Service, Fair Use, Privacy, owners' portal terms. One readable column. */
+.legal-top { background: var(--chalk); border-bottom: 1px solid var(--line); }
+.legal-top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; }
+.legal { width: min(760px, 100% - 32px); margin: 0 auto; padding: 48px 0 80px; }
+.legal h1 { font-size: clamp(2.4rem, 6vw, 3.4rem); }
+.legal h2 { font-size: 1.7rem; margin-top: 40px; }
+.legal h3 { font-size: 1.2rem; margin-top: 24px; font-family: var(--body); font-weight: 700; }
+.legal p, .legal li { margin-top: 12px; max-width: 68ch; }
+.legal ul, .legal ol { padding-left: 1.3em; margin: 0; }
+.legal__meta { margin-top: 12px; color: var(--muted); }
+.legal__draft { margin-top: 20px; background: var(--amber-bg); color: var(--amber); border-radius: 10px; padding: 12px 14px; font-weight: 600; }
+.legal__toc { margin-top: 24px; padding: 16px 20px; background: var(--chalk); border: 1px solid var(--line); border-radius: var(--r); }
+.legal__toc ol { columns: 2 220px; }
+.legal__toc li { margin-top: 4px; }
+.blank { background: var(--amber-bg); color: var(--amber); border-radius: 4px; padding: 0 4px; font-weight: 600; white-space: nowrap; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 6px 16px; }

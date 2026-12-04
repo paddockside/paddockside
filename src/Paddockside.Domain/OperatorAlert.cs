@@ -27,6 +27,9 @@ public enum OperatorAlertKind
     /// <summary>The business's own sender address was refused by the email provider.</summary>
     SenderRefused,
 
+    /// <summary>Accepting the terms is switched on and the business's admin hasn't accepted the current version.</summary>
+    TermsNotAccepted,
+
     /// <summary>Emails waiting to go for over an hour.</summary>
     Stuck,
 }

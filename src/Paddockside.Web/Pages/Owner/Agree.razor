@@ -1,0 +1,95 @@
+@page "/my/agree"
+@layout OwnerLayout
+@inherits OwnerPage
+@inject TermsState Terms
+
+<PageTitle>The portal's terms</PageTitle>
+
+@*
+    Owners accept the owners' portal terms once per version (David, 4 Dec 2026), only once Legal:Ask is on. The layout
+    sends them here from any page, an emailed link included, and they go back to it afterwards.
+*@
+<div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+    @if (_status is not { } s)
+    {
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        else
+        {
+            <p class="text-text-muted" role="status">Loading…</p>
+        }
+    }
+    else
+    {
+        <header class="grid gap-2">
+            <h1 class="text-heading font-heading">Before you carry on</h1>
+            <p class="text-text-muted">@s.TenantName shares your horses' news here, on Paddockside. Read the portal's terms, then agree to carry on. You're asked once.</p>
+        </header>
+
+        <ul class="grid divide-y divide-border-subtle border-y border-border-subtle">
+            <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-4">
+                <span class="grid min-w-0 flex-1 gap-1">
+                    <span class="font-strong">Owners' portal terms</span>
+                    <span class="text-small text-text-muted">Keeping your sign-in to yourself, and keeping what's shared with you private.</span>
+                </span>
+                <a href="legal/owner-terms" target="_blank" rel="noopener" class="inline-flex min-h-[48px] items-center underline underline-offset-4">Read<span class="sr-only"> the owners' portal terms (opens in a new tab)</span></a>
+            </li>
+            <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-4">
+                <span class="grid min-w-0 flex-1 gap-1">
+                    <span class="font-strong">Privacy Policy</span>
+                    <span class="text-small text-text-muted">What's kept about you, why, and where.</span>
+                </span>
+                <a href="legal/privacy" target="_blank" rel="noopener" class="inline-flex min-h-[48px] items-center underline underline-offset-4">Read<span class="sr-only"> the Privacy Policy (opens in a new tab)</span></a>
+            </li>
+        </ul>
+        <p class="text-small text-text-muted">@s.VersionLabel</p>
+
+        <form class="grid gap-4" @onsubmit="AgreeAsync">
+            <label class="flex items-start gap-3">
+                <input type="checkbox" class="mt-1 size-[22px] shrink-0 accent-action-primary-bg" @bind="_agreed" />
+                <span>I agree to the owners' portal terms, and I've read the Privacy Policy.</span>
+            </label>
+            @if (_error is not null)
+            {
+                <Error Message="@_error" />
+            }
+            <button type="submit" class="btn-primary justify-self-start" disabled="@(_busy || !_agreed)">Agree and continue</button>
+        </form>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "return")] public string? ReturnPath { get; set; }
+
+    private LegalStatus? _status;
+    private bool _agreed, _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await EnsureSignedInAsync()) return;
+        var result = await Api.OwnerTermsAsync();
+        if (!result.Succeeded) { _error = result.Error; return; }
+        if (!result.Value!.Needed) { Continue(); return; }
+        _status = result.Value;
+    }
+
+    private async Task AgreeAsync()
+    {
+        if (_status is null) return;
+        _busy = true;
+        _error = null;
+        var result = await Api.AcceptOwnerTermsAsync(_status.Version);
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        Continue();
+    }
+
+    private void Continue()
+    {
+        Terms.Accepted();
+        Navigation.NavigateTo(TermsState.SafeReturn(ReturnPath, "my/horses"), replace: true);
+    }
+}

@@ -14,7 +14,7 @@ namespace Paddockside.Api.Operators;
 /// Paddockside once and stands in the operator console. Conditions (over, horses, sender, stuck) clear themselves when
 /// they stop; events (a spike, a bad mailout, complaints) stand until an operator dismisses them.
 /// </summary>
-public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, OperatorMail mail, TimeProvider clock, ILogger<OperatorAlerts> logger)
+public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, OperatorMail mail, TimeProvider clock, IConfiguration configuration, ILogger<OperatorAlerts> logger)
 {
     /// <summary>The thresholds, in one place.</summary>
     public const int HeadingOverAfterDays = 7, SpikeAtLeast = 500, SpikeTimesUsual = 3, BouncesFrom = 20, ColdListFrom = 200;
@@ -24,7 +24,8 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
     private static readonly TimeZoneInfo Sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
 
     private static readonly HashSet<OperatorAlertKind> Conditions =
-        [OperatorAlertKind.HeadingOver, OperatorAlertKind.Over, OperatorAlertKind.HorsesOverPlan, OperatorAlertKind.SenderRefused, OperatorAlertKind.Stuck];
+        [OperatorAlertKind.HeadingOver, OperatorAlertKind.Over, OperatorAlertKind.HorsesOverPlan, OperatorAlertKind.SenderRefused, OperatorAlertKind.Stuck,
+         OperatorAlertKind.TermsNotAccepted];
 
     private sealed record Found(OperatorAlertKind Kind, string Key, string Title, string Detail);
 
@@ -40,12 +41,13 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
         var recent = await reader.ReadAsync(null, startOfToday.AddDays(-28), now, cancellationToken);
         var mailouts = await reader.MailoutHealthAsync(now.AddDays(-7), ColdListFrom, cancellationToken);
         var stuck = await reader.StuckAsync(now.AddHours(-1), cancellationToken);
+        var askTerms = Legal.LegalEndpoints.Ask(configuration);
 
         var raised = new List<(Tenant Business, OperatorAlert Alert)>();
         foreach (var business in businesses)
         {
             var found = Find(business, month[business.Id], recent[business.Id], mailouts.Where(m => m.TenantId == business.Id), stuck.GetValueOrDefault(business.Id),
-                now, from, to, localStart, startOfToday);
+                now, from, to, localStart, startOfToday, askTerms);
             await using var db = tenants.For(business.Id);
             var existing = await db.OperatorAlerts.ToDictionaryAsync(a => a.Key, cancellationToken);
             foreach (var f in found)
@@ -70,7 +72,7 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
     }
 
     private static List<Found> Find(Tenant business, TenantUsage usage, TenantUsage recent, IEnumerable<MailoutHealth> mailouts, int stuck,
-        DateTimeOffset now, DateTimeOffset from, DateTimeOffset to, DateTime localStart, DateTimeOffset startOfToday)
+        DateTimeOffset now, DateTimeOffset from, DateTimeOffset to, DateTime localStart, DateTimeOffset startOfToday, bool askTerms)
     {
         var found = new List<Found>();
         var monthKey = localStart.ToString("yyyy-MM");
@@ -126,6 +128,11 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
         if (business.SenderProblem is { } problem && business.SenderAddress is { } address)
             found.Add(new(OperatorAlertKind.SenderRefused, $"SenderRefused:{address}", "Their sender address was refused",
                 $"{address}: {problem} Their emails come from Paddockside's address until it's fixed."));
+
+        // Asking for the terms is on, and their admin hasn't accepted this version for the business yet.
+        if (askTerms && business.TermsVersion != Legal.LegalEndpoints.Version)
+            found.Add(new(OperatorAlertKind.TermsNotAccepted, $"Terms:{Legal.LegalEndpoints.Version}", "Hasn't accepted the terms",
+                $"Their admin hasn't accepted the terms ({Legal.LegalEndpoints.VersionLabel}) for the business yet; they're asked when they next sign in."));
 
         if (stuck > 0)
             found.Add(new(OperatorAlertKind.Stuck, $"Stuck:{startOfToday:yyyy-MM-dd}", "Emails stuck waiting to go",

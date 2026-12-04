@@ -1,0 +1,129 @@
+@page "/agree"
+@layout FocusLayout
+@inject PaddocksideApi Api
+@inject SessionState Session
+@inject TermsState Terms
+@inject NavigationManager Navigation
+
+<PageTitle>Paddockside's terms</PageTitle>
+
+@*
+    Accepting Paddockside's terms (David, 4 Dec 2026), asked of staff once per version before anything else, and of the
+    first admin for the business too. Only once Legal:Ask is switched on. The documents open in a new tab; the record of
+    who agreed, when and from where is kept by the Api.
+*@
+<main class="mx-auto grid w-full max-w-xl gap-6 px-4 py-10 sm:py-16">
+    <div class="flex items-center gap-3">
+        <img src="icon.svg" alt="" class="size-[36px]" />
+        <span class="font-heading text-title">Paddockside</span>
+    </div>
+
+    @if (_status is not { } s)
+    {
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        else
+        {
+            <p class="text-text-muted" role="status">Loading…</p>
+        }
+    }
+    else
+    {
+        <header class="grid gap-2">
+            <h1>Before you carry on</h1>
+            <p class="text-text-muted">@s.TenantName uses Paddockside. Read its terms, then agree to carry on. You're asked once, and again only if they change.</p>
+        </header>
+
+        <ul class="grid divide-y divide-border-subtle border-y border-border-subtle">
+            @foreach (var (href, title, gist) in Documents)
+            {
+                <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                    <span class="grid min-w-0 flex-1 gap-1">
+                        <span class="font-strong">@title</span>
+                        <span class="text-small text-text-muted">@gist</span>
+                    </span>
+                    <a href="@href" target="_blank" rel="noopener" class="inline-flex min-h-control items-center underline underline-offset-4">Read<span class="sr-only"> the @title (opens in a new tab)</span></a>
+                </li>
+            }
+        </ul>
+        <p class="text-small text-text-muted">@s.VersionLabel</p>
+
+        <form class="grid gap-4" @onsubmit="AgreeAsync">
+            <label class="flex items-start gap-3">
+                <input type="checkbox" class="mt-1 size-[20px] shrink-0 accent-action-primary-bg" @bind="_agreed" />
+                <span>I agree to the Terms of Service and the Fair Use Policy, and I've read the Privacy Policy.</span>
+            </label>
+            @if (s.ForBusiness)
+            {
+                <label class="flex items-start gap-3">
+                    <input type="checkbox" class="mt-1 size-[20px] shrink-0 accent-action-primary-bg" @bind="_forBusiness" />
+                    <span>I accept them for @s.TenantName, and I'm authorised to. <span class="text-text-muted">As an admin, you accept them for the business; your team only accept them for themselves.</span></span>
+                </label>
+            }
+
+            @if (_error is not null)
+            {
+                <Error Message="@_error" />
+            }
+
+            <div class="flex flex-wrap items-center gap-4">
+                <button type="submit" class="btn-primary" disabled="@(_busy || !_agreed || (s.ForBusiness && !_forBusiness))">Agree and continue</button>
+                <button type="button" class="min-h-control text-text-muted underline underline-offset-4" @onclick="SignOutAsync">Sign out</button>
+            </div>
+        </form>
+    }
+</main>
+
+@code {
+    private static readonly (string Href, string Title, string Gist)[] Documents =
+    [
+        ("legal/terms", "Terms of Service", "The agreement between the business and Paddockside, and what each person using it agrees to."),
+        ("legal/fair-use", "Fair Use Policy", "Your email allowance, sending only to people who agreed to hear from you, and what Paddockside isn't for."),
+        ("legal/privacy", "Privacy Policy", "What's collected, why, where it's kept, and who helps run Paddockside."),
+    ];
+
+    [SupplyParameterFromQuery(Name = "return")] public string? ReturnPath { get; set; }
+
+    private LegalStatus? _status;
+    private bool _agreed, _forBusiness, _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Current is null && await Session.RefreshAsync() is null)
+        {
+            Navigation.NavigateTo("sign-in", replace: true);
+            return;
+        }
+
+        var result = await Api.StaffTermsAsync();
+        if (!result.Succeeded) { _error = result.Error; return; }
+        if (!result.Value!.Needed) { Continue(); return; }
+        _status = result.Value;
+    }
+
+    private async Task AgreeAsync()
+    {
+        if (_status is null) return;
+        _busy = true;
+        _error = null;
+        var result = await Api.AcceptStaffTermsAsync(_status.Version, _status.ForBusiness && _forBusiness);
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        Continue();
+    }
+
+    private void Continue()
+    {
+        Terms.Accepted();
+        Navigation.NavigateTo(TermsState.SafeReturn(ReturnPath, "today"), replace: true);
+    }
+
+    private async Task SignOutAsync()
+    {
+        await Session.SignOutAsync();
+        Navigation.NavigateTo("sign-in");
+    }
+}

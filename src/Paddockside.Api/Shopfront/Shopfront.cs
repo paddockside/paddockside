@@ -25,6 +25,10 @@ public static class Shopfront
 
     private static readonly HashSet<string> AppIcons = ["/favicon.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
 
+    /// <summary>The legal pages (4 Dec 2026), also served on the app's own address under /legal/, so staff and owners can read
+    /// them from the app (/legal/terms, /legal/privacy and so on).</summary>
+    public static readonly HashSet<string> LegalPages = new(StringComparer.OrdinalIgnoreCase) { "terms", "fair-use", "privacy", "owner-terms" };
+
     /// <summary>Serves the shopfront for www requests; everything else (and www's /api) goes on to the app.</summary>
     public static IApplicationBuilder UseShopfront(this IApplicationBuilder app, IWebHostEnvironment environment)
     {
@@ -34,6 +38,18 @@ public static class Shopfront
             var path = context.Request.Path.Value ?? "/";
             var preview = environment.IsDevelopment() && (path == "/www" || path.StartsWith("/www/", StringComparison.Ordinal));
             var www = context.Request.Host.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase);
+            if (!www && !preview && path.StartsWith("/legal/", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsGet(context.Request.Method))
+            {
+                var name = path[7..];
+                var legal = name.Equals("site.css", StringComparison.OrdinalIgnoreCase) ? files.GetFileInfo("site.css")
+                    : LegalPages.Contains(name) ? files.GetFileInfo(name.ToLowerInvariant() + ".html") : null;
+                if (legal is null || !legal.Exists) { await next(); return; }
+                context.Response.ContentType = Types[Path.GetExtension(legal.Name)];
+                context.Response.Headers.CacheControl = "no-cache";
+                await context.Response.SendFileAsync(legal);
+                return;
+            }
+
             if ((!www && !preview) || path.StartsWith("/api/", StringComparison.Ordinal) || !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
             {
                 await next();
@@ -44,6 +60,7 @@ public static class Shopfront
             if (AppIcons.Contains(path)) { await next(); return; } // the app's own icons (Paddockside's artwork, 4 Dec 2026)
 
             var file = files.GetFileInfo(path == "/" ? "index.html" : path.TrimStart('/'));
+            if (!file.Exists && !Path.HasExtension(path)) file = files.GetFileInfo(path.Trim('/') + ".html"); // /terms is terms.html
             if (!file.Exists || file.IsDirectory || !Types.TryGetValue(Path.GetExtension(file.Name), out var type))
             {
                 context.Response.Redirect(preview ? "/www/" : "/");

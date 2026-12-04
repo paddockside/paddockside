@@ -87,6 +87,50 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.ToTable("PersonTokens", "identity");
                 });
 
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.LegalAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AcceptedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId", "Document", "Version")
+                        .IsUnique();
+
+                    b.ToTable("LegalAcceptances", "identity");
+                });
+
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.Membership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -441,6 +485,15 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.HasOne("Paddockside.Infrastructure.Identity.Person", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.LegalAcceptance", b =>
+                {
+                    b.HasOne("Paddockside.Infrastructure.Identity.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

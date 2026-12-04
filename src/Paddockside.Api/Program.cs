@@ -200,6 +200,7 @@ app.MapMemberEndpoints();
 app.MapOperatorEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
+Paddockside.Api.Legal.LegalEndpoints.MapLegalEndpoints(app);
 app.MapOperatorEmailEndpoints();
 app.MapOperatorSenderEndpoints();
 app.MapSupportSessionEndpoints();

@@ -125,6 +125,16 @@ public sealed class Tenant
         (Plan, Billing, CustomEmailAllowance, CustomMonthlyPrice, PlanNote) = (plan, billing, customEmailAllowance, customMonthlyPrice, written);
     }
 
+    /// <summary>The version of Paddockside's terms the business accepted, by its admin (4 Dec 2026); null until then.</summary>
+    public string? TermsVersion { get; private set; }
+
+    public DateTimeOffset? TermsAcceptedAt { get; private set; }
+
+    /// <summary>Who accepted them for the business: the admin's email.</summary>
+    public string? TermsAcceptedBy { get; private set; }
+
+    public void AcceptTerms(string version, string by, DateTimeOffset at) => (TermsVersion, TermsAcceptedAt, TermsAcceptedBy) = (version, at, by);
+
     /// <summary>The emails a month included, for this many counted horses.</summary>
     public int EmailAllowance(int countedHorses) => CustomEmailAllowance ?? Plans.Allowance(countedHorses);
 

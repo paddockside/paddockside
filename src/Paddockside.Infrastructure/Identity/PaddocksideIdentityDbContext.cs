@@ -21,6 +21,8 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<StaffInvitation> StaffInvitations => Set<StaffInvitation>();
 
+    public DbSet<LegalAcceptance> LegalAcceptances => Set<LegalAcceptance>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -75,6 +77,17 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasIndex(d => d.PersonId);
             b.Ignore(d => d.Until);
             b.HasOne<Person>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<LegalAcceptance>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Document).HasMaxLength(20).IsUnicode(false);
+            b.Property(a => a.Version).HasMaxLength(20).IsUnicode(false);
+            b.Property(a => a.IpAddress).HasMaxLength(64).IsUnicode(false);
+            b.Property(a => a.UserAgent).HasMaxLength(300);
+            b.HasIndex(a => new { a.PersonId, a.Document, a.Version }).IsUnique();
+            b.HasOne<Person>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<StaffInvitation>(b =>

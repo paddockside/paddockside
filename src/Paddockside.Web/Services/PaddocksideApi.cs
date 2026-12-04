@@ -399,6 +399,9 @@ public sealed record UsageView(
 
 public sealed record UsageNotice(int Percent, int Used, int Allowance);
 
+/// <summary>Whether the signed-in person is asked to accept the terms now, and (for an admin) for the business too.</summary>
+public sealed record LegalStatus(bool Needed, string Version, string VersionLabel, bool ForBusiness, string TenantName);
+
 public sealed record OperatorRow(string Email, bool IsYou);
 
 public sealed record OperatorsPage(List<OperatorRow> Operators, List<string> Invited);
@@ -708,6 +711,14 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<UsageNotice>> UsageNoticeAsync() => GetAsync<UsageNotice>("api/account/usage/notice");
 
     public Task<ApiResult<object>> AskForMoreAsync(string? message) => PostAsync<object>("api/account/usage/more", new { message });
+
+    public Task<ApiResult<LegalStatus>> StaffTermsAsync() => GetAsync<LegalStatus>("api/legal/staff");
+
+    public Task<ApiResult<object>> AcceptStaffTermsAsync(string version, bool forBusiness) => PostAsync<object>("api/legal/staff", new { version, forBusiness });
+
+    public Task<ApiResult<LegalStatus>> OwnerTermsAsync() => GetAsync<LegalStatus>("api/legal/owner");
+
+    public Task<ApiResult<object>> AcceptOwnerTermsAsync(string version) => PostAsync<object>("api/legal/owner", new { version, forBusiness = false });
 
     public Task<ApiResult<object>> SaveDigestFrequencyAsync(string frequency) => PutAsync<object>("api/account/digest", new { frequency });
 

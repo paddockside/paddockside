@@ -2,6 +2,8 @@
 @implements IDisposable
 @inject OwnerSessionState Session
 @inject NavigationManager Navigation
+@inject PaddocksideApi Api
+@inject TermsState Terms
 
 @*
     The owner portal's frame (design-system.md §2.0, §2.2): the tenant's logo and name at the top, one thing per
@@ -39,7 +41,7 @@
 
     <main class="mx-auto w-full @(Wide ? "max-w-xl lg:max-w-6xl" : "max-w-xl") px-4 pb-[8rem] pt-6 lg:pb-12 lg:pt-8">
         @Body
-        <SiteFooter Class="mt-12 border-t border-border-subtle pt-1" />
+        <SiteFooter Class="mt-12 border-t border-border-subtle pt-1" Owner="true" />
     </main>
 
     @if (Session.Current is not null)
@@ -88,9 +90,28 @@
         Navigation.LocationChanged += Moved;
     }
 
-    private void Refresh() => InvokeAsync(StateHasChanged);
+    private void Refresh() => InvokeAsync(async () => { await CheckTermsAsync(); StateHasChanged(); });
 
-    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(async () => { await CheckTermsAsync(); StateHasChanged(); });
+
+    /// <summary>
+    /// Until they accept the owners' portal terms (once Legal:Ask is on), owners are sent to them first and brought back
+    /// after (4 Dec 2026). Here rather than at sign-in, because an emailed link can sign them straight in to a page.
+    /// </summary>
+    private async Task CheckTermsAsync()
+    {
+        if (Session.Current is not { } me) return;
+        var who = $"{me.Email ?? me.Mobile}|{me.TenantName}";
+        if (Terms.CheckedFor != who)
+        {
+            var status = await Api.OwnerTermsAsync();
+            Terms.Set(who, status.Succeeded && status.Value!.Needed);
+        }
+
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri);
+        if (!Terms.Needed || path.StartsWith("my/agree", StringComparison.Ordinal)) return;
+        Navigation.NavigateTo($"my/agree?return={Uri.EscapeDataString("/" + path)}", replace: true);
+    }
 
     public void Dispose()
     {
