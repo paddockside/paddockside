@@ -125,6 +125,33 @@ else {
         Run 'dotnet' @('test', 'tests/Paddockside.Isolation.Tests', '--nologo', '-v', 'q') 'The isolation tests'
     }
 
+    # ---- Packages -------------------------------------------------------------------------------------------------------
+    # Any package (or package of a package) with a known security hole. High or critical stops the deploy; lower ones go in
+    # the build report the Health page reads.
+    $script:Stage = 'packages'
+    Say 'Checking the packages for known security holes.'
+    $holes = @()
+    foreach ($project in 'src/Paddockside.Api', 'src/Paddockside.Web') {
+        $json = (Lines 'dotnet' @('list', $project, 'package', '--vulnerable', '--include-transitive', '--format', 'json')) -join "`n"
+        if ($script:AskCode -ne 0) { Finish 1 "The package check couldn't run for $project." }
+        $report = $json | ConvertFrom-Json
+        foreach ($p in $report.projects) {
+            foreach ($fw in @($p.frameworks)) {
+                foreach ($pkg in @($fw.topLevelPackages) + @($fw.transitivePackages)) {
+                    if (-not $pkg) { continue }
+                    foreach ($v in @($pkg.vulnerabilities)) {
+                        if ($v) { $holes += [ordered]@{ project = (Split-Path $project -Leaf); package = $pkg.id; version = $pkg.resolvedVersion; severity = $v.severity; advisory = $v.advisoryurl } }
+                    }
+                }
+            }
+        }
+    }
+    $holes = @($holes | Sort-Object { $_.package } -Unique)
+    $serious = @($holes | Where-Object { $_.severity -in 'High', 'Critical' })
+    if ($serious.Count) { Finish 1 ("Packages with a high or critical security hole: " + (($serious | ForEach-Object { "$($_.package) $($_.version) ($($_.severity))" }) -join ', ') + '. Update them, then deploy again.') }
+    if ($holes.Count) { Note ("Packages with a lower-rated security hole: " + (($holes | ForEach-Object { "$($_.package) $($_.version) ($($_.severity))" }) -join ', ')) }
+    else { Say 'No known security holes in the packages.' }
+
     # ---- Database -------------------------------------------------------------------------------------------------------
     $script:Stage = 'database'
     # The access token comes from the az sign-in and only lives in this process's environment; it is never shown or logged.
@@ -141,6 +168,9 @@ else {
     $pub = Join-Path $Root 'artifacts\publish'
     if (Test-Path $pub) { Remove-Item -Recurse -Force $pub }
     Run 'dotnet' @('publish', 'src/Paddockside.Api', '-c', 'Release', '-o', $pub, '--nologo') 'Publishing'
+    $sdk = Ask 'dotnet' @('--version')
+    [ordered]@{ build = $script:Build; commit = $commit; made = (Get-Date).ToUniversalTime().ToString('o'); sdk = $sdk; vulnerable = @($holes) } |
+        ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $pub 'build-report.json') -Encoding utf8
     $zip = Join-Path $Out ("paddockside-{0}.zip" -f $script:Build)
     if (Test-Path $zip) { Remove-Item -Force $zip }
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe' # Windows' own tar: Git's tar can come first on the path and can't read C:\ paths

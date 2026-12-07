@@ -36,3 +36,23 @@ public sealed class FakeTwilioAccount : ITwilioAccount
 
     public Task<TwilioReading> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(Reading);
 }
+
+/// <summary>Azure for the tests: not set up until a test gives it readings.</summary>
+public sealed class FakeAzureAccount : IAzureAccount
+{
+    public bool IsConfigured => Costs is not null;
+
+    public AzureCost? Costs { get; set; }
+
+    public AzureHealth Health { get; set; } = new(10, 20, 50, 60, 1, 5, 2, 100, 5, 0, 0, 40, []);
+
+    public int CostReads { get; private set; }
+
+    public Task<AzureCost> CostsAsync(DateOnly monthStart, DateOnly today, CancellationToken cancellationToken)
+    {
+        CostReads++;
+        return Task.FromResult(Costs!);
+    }
+
+    public Task<AzureHealth> HealthAsync(CancellationToken cancellationToken) => Task.FromResult(Health);
+}

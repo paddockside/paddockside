@@ -16,6 +16,10 @@ public sealed class ServiceMeters
 
     public Reading<StripeOverview>? Stripe { get; set; }
 
+    public Reading<AzureCost>? AzureCost { get; set; }
+
+    public Reading<AzureHealth>? AzureHealth { get; set; }
+
     public DateTimeOffset? CollectedAt { get; set; }
 }
 
@@ -24,10 +28,12 @@ public sealed class ServiceMeters
 /// day's snapshot, and raises or clears the services' warnings. A service that can't be reached keeps its last good reading
 /// and says why. Runs every 15 minutes and from the page's Refresh.
 /// </summary>
-public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount twilio, IStripeGateway stripe, ServiceMeters meters,
+public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount twilio, IStripeGateway stripe, IAzureAccount azure, SoftwareReport software, ServiceMeters meters,
     PaddocksideIdentityDbContext identity, PlatformAlertWriter alerts, OperatorMail mail, TimeProvider clock, ILogger<ServiceCollector> logger)
 {
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
+
+    public static readonly TimeSpan AzureCostsEvery = TimeSpan.FromHours(6);
 
     public async Task CollectAsync(CancellationToken cancellationToken)
     {
@@ -42,6 +48,13 @@ public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount t
             if (postmark.IsConfigured) meters.Postmark = await TryAsync("Postmark", meters.Postmark, () => postmark.ReadAsync(monthStart, today.AddDays(-29), today, cancellationToken), now);
             if (twilio.IsConfigured) meters.Twilio = await TryAsync("Twilio", meters.Twilio, () => twilio.ReadAsync(cancellationToken), now);
             if (stripe.IsConfigured) meters.Stripe = await TryAsync("Stripe", meters.Stripe, () => stripe.OverviewAsync(month.Start, cancellationToken), now);
+            if (azure.IsConfigured)
+            {
+                // Azure allows only a few cost queries an hour: costs every 6 hours (sooner after a failure), measurements every time.
+                if (meters.AzureCost is not { } last || now - last.At >= AzureCostsEvery || (last.Error is not null && now - last.At >= TimeSpan.FromMinutes(30)))
+                    meters.AzureCost = await TryAsync("Azure", meters.AzureCost, () => azure.CostsAsync(monthStart, today, cancellationToken), now);
+                meters.AzureHealth = await TryAsync("Azure", meters.AzureHealth, () => azure.HealthAsync(cancellationToken), now);
+            }
             meters.CollectedAt = now;
 
             var plan = await HealthSettings.ReadAsync(identity, cancellationToken);
@@ -49,6 +62,8 @@ public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount t
 
             var found = ServicePanels.Postmark(meters.Postmark, postmark.IsConfigured, plan, mail.Address, month).Found;
             found.AddRange(ServicePanels.Twilio(meters.Twilio, twilio.IsConfigured, twilio.HasNumber, plan, [], month).Found);
+            found.AddRange(ServicePanels.Azure(meters.AzureCost, meters.AzureHealth, azure.IsConfigured, plan, month).Found);
+            found.AddRange(ServicePanels.Software(software.Runtime, software.Report, month).Found);
             await alerts.ApplyAsync(found, ServicePanels.Kinds, cancellationToken);
         }
         finally
@@ -66,7 +81,8 @@ public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount t
             return new Reading<T>(await read(), null, now);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or Stripe.StripeException
-                                       or KeyNotFoundException or InvalidOperationException)
+                                       or KeyNotFoundException or InvalidOperationException or FormatException or global::Azure.RequestFailedException
+                                       or global::Azure.Identity.AuthenticationFailedException)
         {
             logger.LogWarning(ex, "Couldn't read {Service} for the Health page.", name);
             var why = ex is TaskCanceledException ? $"{name} didn't answer in time." : ex.Message.Length > 160 ? ex.Message[..160] : ex.Message;
@@ -97,6 +113,9 @@ public sealed class ServiceCollector(IPostmarkAccount postmark, ITwilioAccount t
 
         if (meters.Stripe is { Error: null, Value: { } s })
             Row("Stripe").Record(s.Subscriptions.Count(x => x.Status is "active" or "past_due"), ServicePanels.Mrr(s), null, s.Currency, now);
+
+        if (meters.AzureCost is { Error: null, Value: { } a } && a.Daily.Count > 0)
+            Row("Azure").Record(a.Daily.Count, a.MonthToDate, null, a.Currency, now);
 
         await identity.SaveChangesAsync(cancellationToken);
     }

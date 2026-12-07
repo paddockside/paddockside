@@ -57,6 +57,7 @@ public static class HealthEndpoints
 
     private static async Task<IResult> Read(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, Presence presence, TimeProvider clock,
         ServiceMeters meters, ServiceCollector collector, IPostmarkAccount postmark, ITwilioAccount twilio, Billing.IStripeGateway stripe, Operators.OperatorMail mail,
+        IAzureAccount azure, SoftwareReport software,
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
@@ -122,6 +123,8 @@ public static class HealthEndpoints
             ServicePanels.Postmark(meters.Postmark, postmark.IsConfigured, plan, mail.Address, month).Panel,
             ServicePanels.Twilio(meters.Twilio, twilio.IsConfigured, twilio.HasNumber, plan, history.Where(h => h.Service == "Twilio").ToList(), month).Panel,
             ServicePanels.Stripe(meters.Stripe, stripe.IsConfigured, history.Where(h => h.Service == "Stripe").ToList(), month),
+            ServicePanels.Azure(meters.AzureCost, meters.AzureHealth, azure.IsConfigured, plan, month).Panel,
+            ServicePanels.Software(software.Runtime, software.Report, month).Panel,
         };
 
         var status = new List<StatusItem>
@@ -130,8 +133,6 @@ public static class HealthEndpoints
             SecurityStatus(security, warnings.Select(w => w.Kind).ToList()),
         };
         status.AddRange(services.Select(s => new StatusItem(s.Name, s.Level, s.Reason)));
-        status.Add(new("Azure", "later", "Once the app can read its costs"));
-        status.Add(new("Software", "red", ".NET 9 is out of support (ended Nov 2026): upgrade to .NET 10"));
 
         return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security, services,
             new SettingsView(plan.PostmarkPlanEmails, plan.PostmarkPlanUsd, plan.PostmarkOverPer1000Usd, plan.TwilioWarnDays, plan.AzureBudgetAud)));

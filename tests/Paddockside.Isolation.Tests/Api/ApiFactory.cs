@@ -31,6 +31,8 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
 
     public FakeTwilioAccount Twilio { get; } = new();
 
+    public FakeAzureAccount Azure { get; } = new();
+
     /// <summary>Records every text instead of sending it.</summary>
     public FakeSmsSender Texts { get; } = new();
 
@@ -61,6 +63,7 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
             services.AddSingleton<Paddockside.Api.Billing.IStripeGateway>(Stripe);
             services.AddSingleton<Paddockside.Api.Health.IPostmarkAccount>(Postmark);
             services.AddSingleton<Paddockside.Api.Health.ITwilioAccount>(Twilio);
+            services.AddSingleton<Paddockside.Api.Health.IAzureAccount>(Azure);
 
             // Inbound: files in a temp folder, the in-memory queue, and no background processor (tests drain it).
             services.AddSingleton<IInboundStore>(new FileInboundStore(InboundStoreRoot));

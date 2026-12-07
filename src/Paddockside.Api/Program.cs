@@ -72,6 +72,8 @@ builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformChecks>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformAlertWriter>();
 builder.Services.AddScoped<Paddockside.Api.Health.ServiceCollector>();
+builder.Services.AddSingleton<Paddockside.Api.Health.SoftwareReport>();
+builder.Services.AddHttpClient<Paddockside.Api.Health.IAzureAccount, Paddockside.Api.Health.AzureAccount>(http => http.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<Paddockside.Api.Health.ServiceMeters>();
 builder.Services.AddHostedService<Paddockside.Api.Health.ServiceCollectorService>();
 // The Health page reads Postmark and Twilio itself (stats, suppressions, balance, usage), read-only apart from reactivating an address.

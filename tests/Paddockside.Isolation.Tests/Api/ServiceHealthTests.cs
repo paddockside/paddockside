@@ -142,4 +142,40 @@ public sealed class ServiceHealthTests(IsolationDatabase db, ApiFactoryFixture a
             Assert.DoesNotContain((await ops.GetFromJsonAsync<AlertList>("/api/ops/alerts"))!.Alerts, a => a.Kind == "TwilioBalance" && a.NeedsAttention);
         }
     }
+
+    [Fact]
+    public async Task Azure_past_its_budget_or_a_certificate_running_out_warns_and_dotnet_9_is_out_of_support()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Api.Azure.Costs = new AzureCost("AUD", 95.5m, [("Azure App Service", 80m), ("SQL Database", 15.5m)], [(today.AddDays(-1), 3m), (today, 4m)]);
+        Api.Azure.Health = new AzureHealth(40, 85, 60, 70, 3, 10, 2, 5000, 120, 3, 2, 55, [("app.paddockside.com.au", DateTimeOffset.UtcNow.AddDays(5))]);
+
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        using (ops)
+        {
+            await ops.PostApiAsync("/api/ops/health/refresh", new { });
+            await ops.PostApiAsync("/api/ops/health/refresh", new { });
+            Assert.Equal(1, Api.Azure.CostReads); // costs every 6 hours: Azure allows only a few cost queries an hour
+
+            var page = (await ops.GetFromJsonAsync<Page>("/api/ops/health"))!;
+            var azure = page.Services.Single(s => s.Name == "Azure");
+            Assert.Equal("red", azure.Level);
+            Assert.Equal("Past the Azure budget: A$95.50 of A$80", azure.Reason);
+            Assert.Contains(azure.Figures, f => f.Label == "Web server CPU" && f.Value == "40%" && f.Note == "busiest hour 85%");
+            Assert.Equal(["Azure App Service", "A$80.00"], azure.Table[0].Cells);
+            Assert.Equal("red", page.Status.Single(s => s.Name == "Azure").Level);
+
+            var software = page.Services.Single(s => s.Name == "Software");
+            Assert.Equal("red", software.Level);
+            Assert.StartsWith($".NET {Environment.Version.Major} is out of support", software.Reason);
+
+            var alerts = (await ops.GetFromJsonAsync<AlertList>("/api/ops/alerts"))!.Alerts.Where(a => a.NeedsAttention).Select(a => a.Kind).ToList();
+            Assert.Contains("AzureBudget", alerts);
+            Assert.Contains("AzureLoad", alerts);
+            Assert.Contains("AzureCertificate", alerts);
+            Assert.Contains("SoftwareSupport", alerts);
+        }
+
+        Api.Azure.Costs = null; // back to "not set up" for the other tests
+    }
 }
