@@ -26,6 +26,11 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
     /// <summary>Stands in for Stripe: never reaches it.</summary>
     public FakeStripe Stripe { get; } = new();
 
+    /// <summary>Postmark and Twilio as the Health page reads them.</summary>
+    public FakePostmarkAccount Postmark { get; } = new();
+
+    public FakeTwilioAccount Twilio { get; } = new();
+
     /// <summary>Records every text instead of sending it.</summary>
     public FakeSmsSender Texts { get; } = new();
 
@@ -54,6 +59,8 @@ public sealed class ApiFactory(IsolationDatabase db) : WebApplicationFactory<Pro
             services.AddSingleton<IEmailSender>(Emails);
             services.AddSingleton<ISmsSender>(Texts);
             services.AddSingleton<Paddockside.Api.Billing.IStripeGateway>(Stripe);
+            services.AddSingleton<Paddockside.Api.Health.IPostmarkAccount>(Postmark);
+            services.AddSingleton<Paddockside.Api.Health.ITwilioAccount>(Twilio);
 
             // Inbound: files in a temp folder, the in-memory queue, and no background processor (tests drain it).
             services.AddSingleton<IInboundStore>(new FileInboundStore(InboundStoreRoot));

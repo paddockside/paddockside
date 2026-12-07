@@ -305,6 +305,30 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.ToTable("PlatformAlerts", "identity");
                 });
 
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.PlatformSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PlatformSettings", "identity");
+                });
+
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.RememberedDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -345,6 +369,50 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                         .IsUnique();
 
                     b.ToTable("RememberedDevices", "identity");
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.ServiceSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<decimal?>("Balance")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Service")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<decimal>("Spend")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("Usage")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Service", "Day")
+                        .IsUnique();
+
+                    b.ToTable("ServiceSnapshots", "identity");
                 });
 
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.SignInAttempt", b =>

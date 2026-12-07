@@ -70,6 +70,21 @@ builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformChecks>();
+builder.Services.AddScoped<Paddockside.Api.Health.PlatformAlertWriter>();
+builder.Services.AddScoped<Paddockside.Api.Health.ServiceCollector>();
+builder.Services.AddSingleton<Paddockside.Api.Health.ServiceMeters>();
+builder.Services.AddHostedService<Paddockside.Api.Health.ServiceCollectorService>();
+// The Health page reads Postmark and Twilio itself (stats, suppressions, balance, usage), read-only apart from reactivating an address.
+builder.Services.AddHttpClient<Paddockside.Api.Health.IPostmarkAccount, Paddockside.Api.Health.PostmarkAccount>(http =>
+{
+    http.BaseAddress = new Uri("https://api.postmarkapp.com/");
+    http.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddHttpClient<Paddockside.Api.Health.ITwilioAccount, Paddockside.Api.Health.TwilioAccount>((provider, http) =>
+{
+    http.BaseAddress = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Paddockside.Application.Messaging.TwilioOptions>>().Value.ApiBaseAddress;
+    http.Timeout = TimeSpan.FromSeconds(20);
+});
 builder.Services.AddScoped<Paddockside.Api.Health.SignInLog>();
 builder.Services.AddSingleton<Paddockside.Api.Health.Presence>();
 builder.Services.AddHostedService<Paddockside.Api.Operators.OperatorAlertService>();

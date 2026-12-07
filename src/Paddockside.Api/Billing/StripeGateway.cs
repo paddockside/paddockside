@@ -18,6 +18,14 @@ public sealed record StripeNotice(string Id, string Type, string? CheckoutId = n
 /// <summary>A subscription as Stripe has it now.</summary>
 public sealed record StripeSubscription(string Id, string Status, DateTimeOffset? TrialEnd, string? PriceKey);
 
+/// <summary>A subscription for the Health page: who, its status, its plan and price (per <see cref="Interval"/>, in dollars).</summary>
+public sealed record StripeSubscriptionRow(string Id, string CustomerId, string? Customer, string Status, string? PriceKey, decimal Amount, string Interval,
+    DateTimeOffset? TrialEnd);
+
+/// <summary>Stripe for the Health page: live or test, the subscriptions, and this month's charges, fees and payouts.</summary>
+public sealed record StripeOverview(bool Live, string Currency, IReadOnlyList<StripeSubscriptionRow> Subscriptions, decimal ChargedThisMonth,
+    decimal FeesThisMonth, decimal PaidOutThisMonth);
+
 /// <summary>
 /// Paddockside's dealings with Stripe (David, 4 Dec 2026), behind an interface so the tests never reach Stripe. The keys are
 /// Stripe:SecretKey and Stripe:WebhookSecret in Key Vault; test keys until the terms are final.
@@ -39,6 +47,9 @@ public interface IStripeGateway
 
     /// <summary>Makes sure the products, prices, GST rate and billing page exist in the Stripe account; says what it did.</summary>
     Task<IReadOnlyList<string>> SetUpAsync(string siteUrl, CancellationToken cancellationToken);
+
+    /// <summary>The subscriptions, live or test, and this month's money, for the Health page.</summary>
+    Task<StripeOverview> OverviewAsync(DateTimeOffset monthStart, CancellationToken cancellationToken);
 
     /// <summary>A webhook's body, if its signature is Stripe's; null otherwise.</summary>
     StripeNotice? Read(string json, string signature);
@@ -111,6 +122,40 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
             Customer = customerId, ReturnUrl = returnUrl, Configuration = ours?.Id,
         }, cancellationToken: cancellationToken);
         return session.Url;
+    }
+
+    public async Task<StripeOverview> OverviewAsync(DateTimeOffset monthStart, CancellationToken cancellationToken)
+    {
+        var client = Client;
+        var subscriptions = new List<StripeSubscriptionRow>();
+        var recentlyCancelled = monthStart.AddMonths(-1);
+        await foreach (var s in new SubscriptionService(client).ListAutoPagingAsync(
+                           new SubscriptionListOptions { Status = "all", Limit = 100, Expand = ["data.customer"] }, cancellationToken: cancellationToken))
+        {
+            if (s.Status == "canceled" && (s.CanceledAt ?? s.Created) < recentlyCancelled.UtcDateTime) continue;
+            var price = s.Items?.Data?.FirstOrDefault()?.Price;
+            subscriptions.Add(new StripeSubscriptionRow(s.Id, s.CustomerId, s.Customer?.Name ?? s.Customer?.Email, s.Status, price?.LookupKey,
+                (price?.UnitAmount ?? 0) / 100m, price?.Recurring?.Interval ?? "month", s.TrialEnd is { } t ? new DateTimeOffset(t, TimeSpan.Zero) : null));
+        }
+
+        decimal charged = 0, fees = 0, paidOut = 0;
+        var currency = "aud";
+        await foreach (var b in new BalanceTransactionService(client).ListAutoPagingAsync(
+                           new BalanceTransactionListOptions { Limit = 100, Created = new DateRangeOptions { GreaterThanOrEqual = monthStart.UtcDateTime } },
+                           cancellationToken: cancellationToken))
+        {
+            currency = b.Currency ?? currency;
+            if (b.Type is "charge" or "payment") charged += b.Amount / 100m;
+            fees += b.Fee / 100m;
+        }
+
+        await foreach (var p in new PayoutService(client).ListAutoPagingAsync(
+                           new PayoutListOptions { Limit = 100, Created = new DateRangeOptions { GreaterThanOrEqual = monthStart.UtcDateTime } },
+                           cancellationToken: cancellationToken))
+            if (p.Status == "paid") paidOut += p.Amount / 100m;
+
+        var live = SecretKey is { } key && (key.StartsWith("sk_live", StringComparison.Ordinal) || key.StartsWith("rk_live", StringComparison.Ordinal));
+        return new StripeOverview(live, currency.ToUpperInvariant(), subscriptions, charged, fees, paidOut);
     }
 
     public async Task<StripeSubscription?> SubscriptionAsync(string subscriptionId, CancellationToken cancellationToken)

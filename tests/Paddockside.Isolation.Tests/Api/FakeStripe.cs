@@ -38,6 +38,10 @@ public sealed class FakeStripe : IStripeGateway
     public Task<IReadOnlyList<string>> SetUpAsync(string siteUrl, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>(["Set up."]);
 
+    public StripeOverview Overview { get; set; } = new(false, "AUD", [], 0, 0, 0);
+
+    public Task<StripeOverview> OverviewAsync(DateTimeOffset monthStart, CancellationToken cancellationToken) => Task.FromResult(Overview);
+
     public StripeNotice? Read(string json, string signature) =>
         signature == GoodSignature ? JsonSerializer.Deserialize<StripeNotice>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
 }

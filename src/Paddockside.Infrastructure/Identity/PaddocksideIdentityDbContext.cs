@@ -27,6 +27,10 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<PlatformAlert> PlatformAlerts => Set<PlatformAlert>();
 
+    public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
+
+    public DbSet<ServiceSnapshot> ServiceSnapshots => Set<ServiceSnapshot>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -119,6 +123,25 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.Property(a => a.DismissedBy).HasMaxLength(200);
             b.Ignore(a => a.NeedsAttention);
             b.HasIndex(a => a.Key).IsUnique();
+        });
+
+        builder.Entity<PlatformSetting>(b =>
+        {
+            b.HasKey(s => s.Key);
+            b.Property(s => s.Key).HasMaxLength(PlatformSetting.KeyLength).IsUnicode(false);
+            b.Property(s => s.Value).HasMaxLength(PlatformSetting.ValueLength);
+            b.Property(s => s.UpdatedBy).HasMaxLength(320);
+        });
+
+        builder.Entity<ServiceSnapshot>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.Service).HasMaxLength(ServiceSnapshot.ServiceLength).IsUnicode(false);
+            b.Property(s => s.Currency).HasMaxLength(ServiceSnapshot.CurrencyLength).IsUnicode(false);
+            b.Property(s => s.Usage).HasPrecision(18, 4);
+            b.Property(s => s.Spend).HasPrecision(18, 4);
+            b.Property(s => s.Balance).HasPrecision(18, 4);
+            b.HasIndex(s => new { s.Service, s.Day }).IsUnique();
         });
 
         builder.Entity<StaffInvitation>(b =>

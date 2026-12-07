@@ -17,7 +17,7 @@
         {
             <span class="text-small text-text-muted">As of @p.Checked</span>
         }
-        <button type="button" class="ml-auto text-small underline underline-offset-4" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+        <button type="button" class="ml-auto text-small underline underline-offset-4" disabled="@_busy" @onclick="RefreshAsync">Refresh</button>
     </div>
 
     @if (_error is not null)
@@ -244,6 +244,184 @@
                 <p class="text-small text-text-muted">The last 40 attempts. Sign out everywhere ends every session they have and forgets their remembered devices; their next sign-in asks for everything.</p>
             </div>
         </section>
+
+        @* The services: each leads with its state and one line of meaning, then the figures, the last 30 days, and its own links. *@
+        <section class="grid gap-4" aria-labelledby="services-heading">
+            <h2 id="services-heading">Services</h2>
+            @foreach (var s in h.Services)
+            {
+                <article class="card grid gap-4" aria-labelledby="@($"svc-{s.Name}")">
+                    <header class="grid gap-1">
+                        <div class="flex flex-wrap items-baseline gap-x-3">
+                            <h3 id="@($"svc-{s.Name}")" class="text-title font-heading">@s.Name</h3>
+                            <span class="font-strong @Ink(s.Level)">@Word(s.Level)</span>
+                            @if (s.Checked is { } c)
+                            {
+                                <span class="ml-auto text-small text-text-muted">Read @c</span>
+                            }
+                        </div>
+                        <p class="border-l-4 pl-3 @Edge(s.Level)">@s.Reason</p>
+                        @if (s.Error is { } err && !s.Reason.Contains(err))
+                        {
+                            <p class="text-small text-status-warning-fg">Last try: @err</p>
+                        }
+                    </header>
+
+                    @if (s.Figures.Count > 0)
+                    {
+                        <dl class="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-4 gap-y-3">
+                            @foreach (var f in s.Figures)
+                            {
+                                <div class="grid content-start gap-0.5">
+                                    <dt class="text-small text-text-muted">@f.Label</dt>
+                                    <dd class="text-title font-heading tabular-nums">@f.Value</dd>
+                                    @if (f.Note is { } note)
+                                    {
+                                        <dd class="text-small text-text-muted">@note</dd>
+                                    }
+                                </div>
+                            }
+                        </dl>
+                    }
+
+                    @if (s.TrendLabel is { } trendLabel && s.Trend.Count > 1)
+                    {
+                        var top = Math.Max(1m, s.Trend.Max(t => t.Value));
+                        <figure class="grid gap-1">
+                            <svg viewBox="0 0 @(s.Trend.Count * 8) 48" preserveAspectRatio="none" class="h-12 w-full text-status-info-fg" role="img" aria-label="@trendLabel">
+                                @for (var i = 0; i < s.Trend.Count; i++)
+                                {
+                                    var t = s.Trend[i];
+                                    var height = (double)(t.Value / top) * 46 + 2;
+                                    <rect x="@(i * 8 + 1)" y="@(48 - height)" width="6" height="@height" rx="1" fill="currentColor"><title>@t.Day: @t.Value.ToString("N0")</title></rect>
+                                }
+                            </svg>
+                            <figcaption class="flex justify-between text-small text-text-muted">
+                                <span>@s.Trend[0].Day</span><span>@trendLabel</span><span>@s.Trend[^1].Day</span>
+                            </figcaption>
+                        </figure>
+                    }
+
+                    @foreach (var n in s.Notes)
+                    {
+                        <p class="text-small text-text-muted">@n</p>
+                    }
+
+                    @if (s.Table.Count > 0)
+                    {
+                        <div class="overflow-x-auto rounded-control border border-border-subtle">
+                            <table class="w-full text-left text-small">
+                                <thead class="border-b border-border-subtle text-text-muted">
+                                    <tr>
+                                        @for (var i = 0; i < s.TableHead.Count; i++)
+                                        {
+                                            <th class="@(i >= 2 ? "hidden sm:table-cell " : "")px-3 py-2 font-medium">@s.TableHead[i]</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in s.Table)
+                                    {
+                                        <tr class="border-b border-border-subtle last:border-0">
+                                            @for (var i = 0; i < row.Cells.Count; i++)
+                                            {
+                                                <td class="@(i >= 2 ? "hidden sm:table-cell " : "")px-3 py-2 @(i == 0 ? "font-strong" : "")">
+                                                    @if (i == 0 && row.Url is { } url)
+                                                    {
+                                                        <a href="@url" target="_blank" rel="noopener" class="underline underline-offset-4">@row.Cells[i]</a>
+                                                    }
+                                                    else if (i == 1)
+                                                    {
+                                                        <span class="@(row.Cells[i] is "Payment failed" or "Unpaid" ? "font-strong text-status-danger-fg" : "")">@row.Cells[i]</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        @row.Cells[i]
+                                                    }
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+
+                    @if (s.Suppressed.Count > 0)
+                    {
+                        <details class="grid gap-2" open="@s.Suppressed.Any(x => x.IsAlertAddress)">
+                            <summary class="cursor-pointer font-strong">Addresses Postmark won't send to (@s.Suppressed.Count)</summary>
+                            <ul class="mt-2 grid gap-2 text-small">
+                                @foreach (var x in s.Suppressed)
+                                {
+                                    <li class="flex flex-wrap items-center gap-x-3 gap-y-1 @(x.IsAlertAddress ? "rounded-control bg-status-danger-bg px-3 py-2" : "")">
+                                        <span class="break-all font-strong">@x.Email</span>
+                                        <span class="text-text-muted">@x.Reason, @x.Stream@(x.When != "" ? $", {x.When}" : "")</span>
+                                        @if (x.IsAlertAddress)
+                                        {
+                                            <span class="font-strong text-status-danger-fg">Your warning address</span>
+                                        }
+                                        @if (x.CanReactivate)
+                                        {
+                                            <button type="button" class="btn-secondary ml-auto" disabled="@_busy" @onclick="() => ReactivateAsync(x)">Reactivate</button>
+                                        }
+                                        else
+                                        {
+                                            <span class="ml-auto text-text-muted">Postmark won't reactivate a spam complaint</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                            <p class="text-small text-text-muted">Reactivate only an address you know is good: a second hard bounce counts against Paddockside's sending.</p>
+                        </details>
+                    }
+
+                    @if (s.Links.Count > 0)
+                    {
+                        <p class="flex flex-wrap gap-x-4 gap-y-1 text-small">
+                            @foreach (var l in s.Links)
+                            {
+                                <a href="@l.Url" target="_blank" rel="noopener" class="underline underline-offset-4">Open @l.Label</a>
+                            }
+                        </p>
+                    }
+                </article>
+            }
+        </section>
+
+        @* The numbers the panels use. Nothing here changes a plan or spends money: that stays with the services. *@
+        <section class="grid gap-4" aria-labelledby="plans-heading">
+            <h2 id="plans-heading">Plans and budgets</h2>
+            <form class="card grid gap-4" @onsubmit="SaveSettingsAsync">
+                <p class="text-small text-text-muted">What Paddockside pays for, so the panels can work out spend and warn in time. Change them here when a plan changes; the plan itself is changed on the service's own site.</p>
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] items-start gap-4">
+                    <label class="grid content-start gap-1">
+                        <span class="text-small font-strong">Postmark emails a month</span>
+                        <input type="number" min="1" step="1" class="input" @bind="_settings.PostmarkPlanEmails" />
+                    </label>
+                    <label class="grid content-start gap-1">
+                        <span class="text-small font-strong">Postmark price, US$ a month</span>
+                        <input type="number" min="0" step="0.01" class="input" @bind="_settings.PostmarkPlanUsd" />
+                    </label>
+                    <label class="grid content-start gap-1">
+                        <span class="text-small font-strong">Postmark, US$ per 1,000 extra</span>
+                        <input type="number" min="0" step="0.01" class="input" @bind="_settings.PostmarkOverPer1000Usd" />
+                    </label>
+                    <label class="grid content-start gap-1">
+                        <span class="text-small font-strong">Twilio warning, days left</span>
+                        <input type="number" min="1" step="1" class="input" @bind="_settings.TwilioWarnDays" />
+                    </label>
+                    <label class="grid content-start gap-1">
+                        <span class="text-small font-strong">Azure budget, A$ a month</span>
+                        <input type="number" min="0" step="1" class="input" @bind="_settings.AzureBudgetAud" />
+                        <span class="text-small text-text-muted">Used once the app can read Azure's costs.</span>
+                    </label>
+                </div>
+                <div>
+                    <button type="submit" class="btn-primary" disabled="@_busy">Save plans and budgets</button>
+                </div>
+            </form>
+        </section>
     }
 </div>
 
@@ -252,6 +430,59 @@
     private string? _error, _notice;
     private bool _busy, _failuresOnly;
     private Guid? _confirming;
+    private SettingsForm _settings = new();
+
+    /// <summary>The plan and budget numbers, editable (the page's record is read-only).</summary>
+    private sealed class SettingsForm
+    {
+        public int PostmarkPlanEmails { get; set; }
+        public decimal PostmarkPlanUsd { get; set; }
+        public decimal PostmarkOverPer1000Usd { get; set; }
+        public int TwilioWarnDays { get; set; }
+        public decimal AzureBudgetAud { get; set; }
+
+        public static SettingsForm From(HealthSettings s) => new()
+        {
+            PostmarkPlanEmails = s.PostmarkPlanEmails, PostmarkPlanUsd = s.PostmarkPlanUsd, PostmarkOverPer1000Usd = s.PostmarkOverPer1000Usd,
+            TwilioWarnDays = s.TwilioWarnDays, AzureBudgetAud = s.AzureBudgetAud,
+        };
+
+        public HealthSettings ToSettings() => new(PostmarkPlanEmails, PostmarkPlanUsd, PostmarkOverPer1000Usd, TwilioWarnDays, AzureBudgetAud);
+    }
+
+    /// <summary>Reads the services again now, then the page.</summary>
+    private async Task RefreshAsync()
+    {
+        _busy = true;
+        var result = await Api.RefreshServicesAsync();
+        _error = result.Succeeded ? null : result.Error;
+        await LoadAsync();
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        _busy = true;
+        var result = await Api.SaveHealthSettingsAsync(_settings.ToSettings());
+        (_notice, _error) = result.Succeeded ? ("Plans and budgets saved; the panels use them now.", (string?)null) : ((string?)null, result.Error);
+        await LoadAsync();
+    }
+
+    private async Task ReactivateAsync(HealthSuppressed address)
+    {
+        _busy = true;
+        var result = await Api.ReactivatePostmarkAsync(address.Email, address.StreamId);
+        (_notice, _error) = result.Succeeded ? ($"Postmark will send to {address.Email} again.", (string?)null) : ((string?)null, result.Error);
+        await LoadAsync();
+    }
+
+    private static string Edge(string level) => level switch
+    {
+        "green" => "border-status-success-fg",
+        "amber" => "border-status-warning-fg",
+        "red" => "border-status-danger-fg",
+        _ => "border-border-subtle",
+    };
+
 
     protected override async Task OnInitializedAsync()
     {
@@ -268,7 +499,7 @@
     {
         _busy = true;
         var result = await Api.HealthAsync();
-        if (result.Succeeded) (_page, _error) = (result.Value, null);
+        if (result.Succeeded) (_page, _error, _settings) = (result.Value, null, SettingsForm.From(result.Value!.Settings));
         else _error = result.Error;
         _busy = false;
     }

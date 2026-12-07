@@ -408,7 +408,22 @@ public sealed record HealthAddress(string IpAddress, int Failures, int Accounts)
 public sealed record HealthSecurity(int SignedIn24h, int Failed24h, int LockedOut24h, List<HealthLocked> LockedNow, List<HealthAddress> FailingAddresses,
     List<HealthAttempt> Recent, List<string> Warnings);
 
-public sealed record HealthPage(string Checked, List<HealthStatus> Status, HealthPeople People, HealthSecurity Security);
+public sealed record HealthFigure(string Label, string Value, string? Note);
+
+public sealed record HealthLink(string Label, string Url);
+
+public sealed record HealthTrendPoint(string Day, decimal Value);
+
+public sealed record HealthTableRow(List<string> Cells, string? Url);
+
+public sealed record HealthSuppressed(string Email, string Reason, string Stream, string StreamId, string When, bool CanReactivate, bool IsAlertAddress);
+
+public sealed record HealthService(string Name, string Level, string Reason, string? Checked, string? Error, List<HealthFigure> Figures, List<string> Notes,
+    string? TrendLabel, List<HealthTrendPoint> Trend, List<string> TableHead, List<HealthTableRow> Table, List<HealthSuppressed> Suppressed, List<HealthLink> Links);
+
+public sealed record HealthSettings(int PostmarkPlanEmails, decimal PostmarkPlanUsd, decimal PostmarkOverPer1000Usd, int TwilioWarnDays, decimal AzureBudgetAud);
+
+public sealed record HealthPage(string Checked, List<HealthStatus> Status, HealthPeople People, HealthSecurity Security, List<HealthService> Services, HealthSettings Settings);
 
 public sealed record AlertsChecked(int Raised);
 
@@ -980,6 +995,13 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<object>> UnlockPersonAsync(Guid personId) => PostAsync<object>($"api/ops/health/people/{personId}/unlock", new { });
 
     public Task<ApiResult<object>> SignOutEverywhereAsync(Guid personId) => PostAsync<object>($"api/ops/health/people/{personId}/sign-out-everywhere", new { });
+
+    /// <summary>Reads Postmark, Twilio and Stripe now rather than at the next 15 minutes.</summary>
+    public Task<ApiResult<object>> RefreshServicesAsync() => PostAsync<object>("api/ops/health/refresh", new { });
+
+    public Task<ApiResult<object>> SaveHealthSettingsAsync(HealthSettings settings) => PutAsync<object>("api/ops/health/settings", settings);
+
+    public Task<ApiResult<object>> ReactivatePostmarkAsync(string email, string stream) => PostAsync<object>("api/ops/health/postmark/reactivate", new { email, stream });
 
     /// <summary>Makes sure Stripe has Paddockside's products, prices, GST rate and billing page.</summary>
     public Task<ApiResult<StripeSetUp>> SetUpStripeAsync() => PostAsync<StripeSetUp>("api/ops/billing/setup", new { });

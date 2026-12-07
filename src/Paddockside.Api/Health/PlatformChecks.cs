@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Paddockside.Api.Operators;
 using Paddockside.Infrastructure.Identity;
 
 namespace Paddockside.Api.Health;
@@ -10,7 +9,7 @@ namespace Paddockside.Api.Health;
 /// never used. Each is raised once, emailed once, and stands under Needs attention until dismissed. Also clears sign-in
 /// attempts older than 90 days.
 /// </summary>
-public sealed class PlatformChecks(PaddocksideIdentityDbContext identity, OperatorMail mail, TimeProvider clock, ILogger<PlatformChecks> logger)
+public sealed class PlatformChecks(PaddocksideIdentityDbContext identity, PlatformAlertWriter writer, TimeProvider clock)
 {
     /// <summary>One address failing for this many different accounts within the hour looks like spraying.</summary>
     public const int SprayAccounts = 5;
@@ -62,36 +61,8 @@ public sealed class PlatformChecks(PaddocksideIdentityDbContext identity, Operat
                 "change the password and authenticator now."));
         }
 
-        var existing = await identity.PlatformAlerts.ToDictionaryAsync(a => a.Key, cancellationToken);
-        var raised = new List<PlatformAlert>();
-        foreach (var f in found)
-        {
-            if (existing.TryGetValue(f.Key, out var alert)) alert.Seen(f.Title, f.Detail, now);
-            else
-            {
-                alert = new PlatformAlert(f.Kind, f.Key, f.Title, f.Detail, isCondition: false, now);
-                identity.PlatformAlerts.Add(alert);
-                raised.Add(alert);
-            }
-        }
-
-        await identity.SaveChangesAsync(cancellationToken);
         await identity.SignInAttempts.Where(a => a.At < now - SignInAttempt.KeptFor).ExecuteDeleteAsync(cancellationToken);
-
-        if (raised.Count > 0)
-        {
-            var subject = raised.Count == 1 ? $"Paddockside warning: {raised[0].Title.ToLowerInvariant()}" : $"Paddockside: {raised.Count} new security warnings";
-            var body = string.Join("\n\n", raised.Select(r => $"{r.Title}\n{r.Detail}")) + "\n\nSee them in the operator console, under Health.";
-            if (await mail.SendAsync(subject, body, "operator-alert", null, null, cancellationToken))
-            {
-                foreach (var r in raised) r.Emailed(now);
-                await identity.SaveChangesAsync(cancellationToken);
-            }
-
-            logger.LogWarning("Raised {Count} Paddockside-wide warnings: {Titles}", raised.Count, string.Join("; ", raised.Select(r => r.Title)));
-        }
-
-        return raised.Count;
+        return await writer.ApplyAsync(found.Select(f => new AlertFound(f.Kind, f.Key, f.Title, f.Detail)).ToList(), [], cancellationToken);
     }
 
     public static string Label(SignInKind kind) => kind switch

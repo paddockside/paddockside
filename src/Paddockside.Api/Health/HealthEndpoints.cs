@@ -35,7 +35,12 @@ public static class HealthEndpoints
     public sealed record SecurityPanel(int SignedIn24h, int Failed24h, int LockedOut24h, IReadOnlyList<LockedRow> LockedNow,
         IReadOnlyList<AddressRow> FailingAddresses, IReadOnlyList<AttemptRow> Recent, IReadOnlyList<string> Warnings);
 
-    public sealed record HealthPage(string Checked, IReadOnlyList<StatusItem> Status, PeoplePanel People, SecurityPanel Security);
+    public sealed record SettingsView(int PostmarkPlanEmails, decimal PostmarkPlanUsd, decimal PostmarkOverPer1000Usd, int TwilioWarnDays, decimal AzureBudgetAud);
+
+    public sealed record ReactivateRequest(string Email, string Stream);
+
+    public sealed record HealthPage(string Checked, IReadOnlyList<StatusItem> Status, PeoplePanel People, SecurityPanel Security,
+        IReadOnlyList<ServicePanel> Services, SettingsView Settings);
 
     public static void MapHealthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -43,11 +48,15 @@ public static class HealthEndpoints
         health.MapGet("/", Read);
         health.MapPost("/people/{id:guid}/unlock", Unlock);
         health.MapPost("/people/{id:guid}/sign-out-everywhere", SignOutEverywhere);
+        health.MapPost("/refresh", Refresh);
+        health.MapPut("/settings", SaveSettings);
+        health.MapPost("/postmark/reactivate", Reactivate);
     }
 
     private static readonly TimeZoneInfo Sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
 
     private static async Task<IResult> Read(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, Presence presence, TimeProvider clock,
+        ServiceMeters meters, ServiceCollector collector, IPostmarkAccount postmark, ITwilioAccount twilio, Billing.IStripeGateway stripe, Operators.OperatorMail mail,
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
@@ -92,7 +101,7 @@ public static class HealthEndpoints
         var failing = day.Where(a => !a.Succeeded && a.IpAddress != null).GroupBy(a => a.IpAddress!)
             .Select(g => new AddressRow(g.Key, g.Count(), g.Select(a => a.Email ?? "").Where(e => e != "").Distinct().Count()))
             .OrderByDescending(r => r.Failures).Take(10).ToList();
-        var warnings = await identity.PlatformAlerts.AsNoTracking().Where(a => a.ClearedAt == null && a.DismissedAt == null)
+        var warnings = await identity.PlatformAlerts.AsNoTracking().Where(a => a.ClearedAt == null && a.DismissedAt == null && (a.Kind == "LockedOut" || a.Kind == "PasswordSpray" || a.Kind == "OperatorNewPlace"))
             .OrderByDescending(a => a.RaisedAt).Select(a => new { a.Kind, a.Title }).ToListAsync(cancellationToken);
         var security = new SecurityPanel(
             day.Count(a => a.Succeeded), day.Count(a => !a.Succeeded), day.Count(a => a.Outcome == SignInOutcome.LockedOut),
@@ -102,18 +111,60 @@ public static class HealthEndpoints
                 OutcomeLabel(a.Outcome), a.Succeeded, a.IpAddress, a.UserAgent is { } ua ? RememberedDevice.LabelFor(ua) : null)).ToList(),
             warnings.Select(w => w.Title).ToList());
 
+        // Services: from the latest readings (the collector runs every 15 minutes; the first visit after a restart reads them now).
+        if (meters.CollectedAt is null) await collector.CollectAsync(cancellationToken);
+        var plan = await HealthSettings.ReadAsync(identity, cancellationToken);
+        var month = ServicePanels.MonthOf(now);
+        var since = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Sydney).DateTime).AddDays(-30);
+        var history = await identity.ServiceSnapshots.AsNoTracking().Where(s => s.Day > since).OrderBy(s => s.Day).ToListAsync(cancellationToken);
+        var services = new List<ServicePanel>
+        {
+            ServicePanels.Postmark(meters.Postmark, postmark.IsConfigured, plan, mail.Address, month).Panel,
+            ServicePanels.Twilio(meters.Twilio, twilio.IsConfigured, twilio.HasNumber, plan, history.Where(h => h.Service == "Twilio").ToList(), month).Panel,
+            ServicePanels.Stripe(meters.Stripe, stripe.IsConfigured, history.Where(h => h.Service == "Stripe").ToList(), month),
+        };
+
         var status = new List<StatusItem>
         {
             PeopleStatus(people, businesses),
             SecurityStatus(security, warnings.Select(w => w.Kind).ToList()),
-            new("Postmark", "later", "Comes in the next build"),
-            new("Twilio", "later", "Comes in the next build"),
-            new("Stripe", "later", "Comes in the next build"),
-            new("Azure", "later", "Once the app can read its costs"),
-            new("Software", "red", ".NET 9 is out of support (ended Nov 2026): upgrade to .NET 10"),
         };
+        status.AddRange(services.Select(s => new StatusItem(s.Name, s.Level, s.Reason)));
+        status.Add(new("Azure", "later", "Once the app can read its costs"));
+        status.Add(new("Software", "red", ".NET 9 is out of support (ended Nov 2026): upgrade to .NET 10"));
 
-        return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security));
+        return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security, services,
+            new SettingsView(plan.PostmarkPlanEmails, plan.PostmarkPlanUsd, plan.PostmarkOverPer1000Usd, plan.TwilioWarnDays, plan.AzureBudgetAud)));
+    }
+
+    /// <summary>Reads the services now instead of waiting for the next 15 minutes.</summary>
+    private static async Task<IResult> Refresh(ServiceCollector collector, CancellationToken cancellationToken)
+    {
+        await collector.CollectAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SaveSettings(SettingsView body, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, ServiceCollector collector,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var settings = new HealthSettings(body.PostmarkPlanEmails, body.PostmarkPlanUsd, body.PostmarkOverPer1000Usd, body.TwilioWarnDays, body.AzureBudgetAud);
+        if (settings.Problem() is { } problem) return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+        await settings.SaveAsync(identity, user.FindFirstValue(ClaimTypes.Email) ?? "operator", clock.GetUtcNow(), cancellationToken);
+        await collector.CollectAsync(cancellationToken); // the warnings follow the new numbers at once
+        return Results.NoContent();
+    }
+
+    /// <summary>Asks Postmark to send to a suppressed address again (not a spam complaint: Postmark won't).</summary>
+    private static async Task<IResult> Reactivate(ReactivateRequest body, ClaimsPrincipal user, IPostmarkAccount postmark, ServiceCollector collector,
+        ILoggerFactory logs, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(body.Email) || string.IsNullOrWhiteSpace(body.Stream))
+            return Results.Problem("Say which address and stream.", statusCode: StatusCodes.Status400BadRequest);
+        var (done, why) = await postmark.ReactivateAsync(body.Stream, body.Email.Trim(), cancellationToken);
+        if (!done) return Results.Problem(why ?? "Postmark wouldn't reactivate it.", statusCode: StatusCodes.Status409Conflict);
+        logs.CreateLogger("Paddockside.Health").LogInformation("{Operator} reactivated {Email} in Postmark ({Stream}).", user.FindFirstValue(ClaimTypes.Email), body.Email, body.Stream);
+        await collector.CollectAsync(cancellationToken);
+        return Results.NoContent();
     }
 
     private static StatusItem PeopleStatus(PeoplePanel people, IReadOnlyList<Tenant> businesses)
