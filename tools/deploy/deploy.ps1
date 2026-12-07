@@ -143,8 +143,9 @@ else {
     Run 'dotnet' @('publish', 'src/Paddockside.Api', '-c', 'Release', '-o', $pub, '--nologo') 'Publishing'
     $zip = Join-Path $Out ("paddockside-{0}.zip" -f $script:Build)
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Run 'tar.exe' @('-a', '-c', '-f', $zip, '-C', $pub, '.') 'Packaging'
-    if ((Lines 'tar.exe' @('-tf', $zip)) | Where-Object { $_ -match '\\' }) { Finish 1 'The package has backslash paths, which the Linux web app rejects.' }
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe' # Windows' own tar: Git's tar can come first on the path and can't read C:\ paths
+    Run $tar @('-a', '-c', '-f', $zip, '-C', $pub, '.') 'Packaging'
+    if ((Lines $tar @('-tf', $zip)) | Where-Object { $_ -match '\\' }) { Finish 1 'The package has backslash paths, which the Linux web app rejects.' }
     Say ("Package: {0:N1} MB" -f ((Get-Item $zip).Length / 1MB))
 }
 
