@@ -84,14 +84,20 @@ public static class ClientAuthEndpoints
 
     private static async Task<IResult> FinishAsync(HttpContext http, OneOf outcome, string method, int failureStatus)
     {
+        var log = http.RequestServices.GetRequiredService<Health.SignInLog>();
+        var how = method == "otp" ? SignInMethod.OwnerCode : SignInMethod.OwnerLink;
         if (outcome.Failure is { } failure)
+        {
+            await log.RecordAsync(how, SignInOutcome.Refused);
             return Results.Problem(statusCode: failureStatus, title: failure.Message, extensions: new Dictionary<string, object?> { ["returnPath"] = failure.ReturnPath });
+        }
 
         var success = outcome.Success!;
         await ClientSession.SignInAsync(http, success.Person, success.TenantId, success.PartyId, method);
         await http.RequestServices.GetRequiredService<Audit.AuditLog>().RecordAsync(success.TenantId, "auth.owner-signed-in",
             method == "otp" ? "Owner signed in with a code" : "Owner signed in with an emailed link", "Party", success.PartyId,
             actor: (success.Person.Id, success.Person.Email ?? success.Person.PhoneNumber ?? "Owner"));
+        await log.RecordAsync(how, SignInOutcome.SignedIn, success.Person);
         return Results.Ok(new Signed(success.Destination));
     }
 }

@@ -1,0 +1,316 @@
+@page "/ops/health"
+@layout OpsLayout
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    Health and status (David, 7 Dec 2026): the board across the top says, per service, whether all is well; below it, who's
+    using Paddockside and how sign-ins are going, with unlock and sign-out-everywhere. Postmark, Twilio, Stripe and Azure
+    join the board in the next builds. Read-only apart from those two buttons: nothing here spends money.
+*@
+<PageTitle>Health · Paddockside</PageTitle>
+
+<div class="grid grid-cols-[minmax(0,1fr)] gap-8">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1>Health</h1>
+        @if (_page is { } p)
+        {
+            <span class="text-small text-text-muted">As of @p.Checked</span>
+        }
+        <button type="button" class="ml-auto text-small underline underline-offset-4" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+    </div>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_notice is not null)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
+    }
+
+    @if (_page is null)
+    {
+        @if (_error is null)
+        {
+            <p class="text-text-muted">Checking…</p>
+        }
+    }
+    else
+    {
+        var h = _page;
+
+        @* The board: one tile per service, its state in a word and why. *@
+        <section aria-label="Status of each service">
+            <ul class="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-3">
+                @foreach (var s in h.Status)
+                {
+                    <li class="overflow-hidden rounded-card border border-border-subtle bg-surface-raised shadow-raised">
+                        <div class="h-2 @Bar(s.Level)"></div>
+                        <div class="grid gap-1 p-4">
+                            <span class="text-small text-text-muted">@s.Name</span>
+                            <span class="text-title font-heading @Ink(s.Level)">@Word(s.Level)</span>
+                            <span class="text-small">@s.Reason</span>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        @* People. *@
+        <section class="grid gap-4" aria-labelledby="people-heading">
+            <h2 id="people-heading">People</h2>
+            <dl class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Online now</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.People.Online.Total</dd>
+                    <dd class="text-small text-text-muted">@h.People.Online.Staff staff, @h.People.Online.Owners owner@(h.People.Online.Owners == 1 ? "" : "s"), @h.People.Online.Operators operator@(h.People.Online.Operators == 1 ? "" : "s")</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Active today</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.People.ActiveToday</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Active this week</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.People.ActiveWeek</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Staff</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.People.StaffTotal</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Owners</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.People.OwnersTotal</dd>
+                </div>
+            </dl>
+
+            @foreach (var t in h.People.TrialsEnding)
+            {
+                <p class="rounded-control border-l-4 border-status-warning-fg bg-status-warning-bg px-4 py-2 text-status-warning-fg">@t</p>
+            }
+
+            <div class="card overflow-x-auto p-0">
+                <table class="w-full text-left text-small">
+                    <thead class="border-b border-border-subtle text-text-muted">
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Business</th>
+                            <th class="px-4 py-2 font-medium">Account</th>
+                            <th class="px-4 py-2 text-right font-medium">Staff</th>
+                            <th class="hidden sm:table-cell px-4 py-2 text-right font-medium">Owners</th>
+                            <th class="px-4 py-2 text-right font-medium">Online</th>
+                            <th class="px-4 py-2 font-medium">Last active</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var b in h.People.Businesses)
+                        {
+                            <tr class="border-b border-border-subtle last:border-0">
+                                <td class="px-4 py-2 font-strong">@b.Name</td>
+                                <td class="px-4 py-2">
+                                    <span class="badge @(b.Status == "Payment failed" ? "bg-status-danger-bg text-status-danger-fg" : b.Status == "Free trial" ? "bg-status-info-bg text-status-info-fg" : b.Status == "Cancelled" ? "bg-status-warning-bg text-status-warning-fg" : "bg-status-success-bg text-status-success-fg")">@b.Status</span>
+                                    @if (b.TrialEnds is { } ends)
+                                    {
+                                        <span class="ml-1 whitespace-nowrap text-text-muted">until @ends</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-2 text-right tabular-nums">@b.Staff</td>
+                                <td class="hidden sm:table-cell px-4 py-2 text-right tabular-nums">@b.Owners</td>
+                                <td class="px-4 py-2 text-right tabular-nums">@(b.OnlineNow > 0 ? b.OnlineNow.ToString() : "–")</td>
+                                <td class="px-4 py-2 whitespace-nowrap text-text-muted">@(b.LastActive ?? "Not yet")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-small text-text-muted">Online means seen in the last five minutes. Last active is to within 15 minutes, counted from 7 December 2026.</p>
+        </section>
+
+        @* Security. *@
+        <section class="grid gap-4" aria-labelledby="security-heading">
+            <h2 id="security-heading">Security</h2>
+            <dl class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Sign-ins, 24 hours</dt>
+                    <dd class="text-heading font-heading tabular-nums">@h.Security.SignedIn24h</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Failed, 24 hours</dt>
+                    <dd class="text-heading font-heading tabular-nums @(h.Security.Failed24h >= 20 ? "text-status-warning-fg" : "")">@h.Security.Failed24h</dd>
+                </div>
+                <div class="card grid gap-1">
+                    <dt class="text-small text-text-muted">Locked out, 24 hours</dt>
+                    <dd class="text-heading font-heading tabular-nums @(h.Security.LockedOut24h > 0 ? "text-status-warning-fg" : "")">@h.Security.LockedOut24h</dd>
+                </div>
+            </dl>
+
+            @if (h.Security.Warnings.Count > 0)
+            {
+                <div class="alert-danger grid gap-1">
+                    @foreach (var w in h.Security.Warnings)
+                    {
+                        <span class="font-strong">@w</span>
+                    }
+                    <a href="ops" class="text-small underline underline-offset-4">Read and dismiss them under Needs attention</a>
+                </div>
+            }
+
+            @if (h.Security.LockedNow.Count > 0)
+            {
+                <div class="card grid gap-2">
+                    <h3 class="font-strong">Locked out now</h3>
+                    <ul class="grid gap-2">
+                        @foreach (var l in h.Security.LockedNow)
+                        {
+                            <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span class="font-strong">@l.Email</span>
+                                <span class="text-small text-text-muted">until @l.Until</span>
+                                <button type="button" class="btn-secondary ml-auto" disabled="@_busy" @onclick="() => UnlockAsync(l)">Unlock</button>
+                            </li>
+                        }
+                    </ul>
+                    <p class="text-small text-text-muted">Unlock only when you know it's them: the lock is what stops a guesser.</p>
+                </div>
+            }
+
+            @if (h.Security.FailingAddresses.Count > 0)
+            {
+                <div class="card grid gap-2">
+                    <h3 class="font-strong">Internet addresses failing, 24 hours</h3>
+                    <ul class="grid gap-1 text-small">
+                        @foreach (var a in h.Security.FailingAddresses)
+                        {
+                            <li class="flex flex-wrap gap-x-3">
+                                <span class="font-strong tabular-nums">@a.IpAddress</span>
+                                <span>@a.Failures failed @(a.Failures == 1 ? "try" : "tries") on @a.Accounts @(a.Accounts == 1 ? "account" : "accounts")</span>
+                                @if (a.Accounts >= 5)
+                                {
+                                    <span class="font-strong text-status-danger-fg">Guessing across accounts</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            <div class="grid gap-2">
+                <div class="flex flex-wrap items-baseline gap-x-4">
+                    <h3 class="font-strong">Recent sign-ins</h3>
+                    <label class="ml-auto flex items-center gap-2 text-small">
+                        <input type="checkbox" @bind="_failuresOnly" /> Failures only
+                    </label>
+                </div>
+                <div class="card overflow-x-auto p-0">
+                    <table class="w-full text-left text-small">
+                        <thead class="border-b border-border-subtle text-text-muted">
+                            <tr>
+                                <th class="px-4 py-2 font-medium">When</th>
+                                <th class="px-4 py-2 font-medium">Who</th>
+                                <th class="hidden md:table-cell px-4 py-2 font-medium">How</th>
+                                <th class="px-4 py-2 font-medium">Result</th>
+                                <th class="hidden md:table-cell px-4 py-2 font-medium">From</th>
+                                <th class="px-4 py-2"><span class="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in h.Security.Recent.Where(a => !_failuresOnly || !a.Succeeded))
+                            {
+                                <tr class="border-b border-border-subtle last:border-0 align-top">
+                                    <td class="px-4 py-2 whitespace-nowrap text-text-muted">@a.When</td>
+                                    <td class="px-4 py-2"><span class="break-all font-strong">@a.Who</span> <span class="text-text-muted">@a.Kind</span><span class="block text-small text-text-muted md:hidden">@a.Method · @(a.IpAddress ?? "no address")</span></td>
+                                    <td class="hidden md:table-cell px-4 py-2">@a.Method</td>
+                                    <td class="px-4 py-2 whitespace-nowrap @(a.Succeeded ? "text-status-success-fg" : "font-strong text-status-danger-fg")">@a.Outcome</td>
+                                    <td class="hidden md:table-cell px-4 py-2 text-text-muted">@(a.IpAddress ?? "–")@(a.Browser is { } br ? $", {br}" : "")</td>
+                                    <td class="px-4 py-2 text-right">
+                                        @if (a.PersonId is { } id)
+                                        {
+                                            @if (_confirming == id)
+                                            {
+                                                <span class="inline-flex flex-wrap items-center justify-end gap-2">
+                                                    <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => SignOutEverywhereAsync(a)">Sign out @a.Who everywhere</button>
+                                                    <button type="button" class="underline underline-offset-4" @onclick="() => _confirming = null">Cancel</button>
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="whitespace-nowrap underline underline-offset-4" @onclick="() => _confirming = id">Sign out everywhere…</button>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-small text-text-muted">The last 40 attempts. Sign out everywhere ends every session they have and forgets their remembered devices; their next sign-in asks for everything.</p>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private HealthPage? _page;
+    private string? _error, _notice;
+    private bool _busy, _failuresOnly;
+    private Guid? _confirming;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!(await Api.OperatorMeAsync()).Succeeded)
+        {
+            Navigation.NavigateTo("sign-in");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        var result = await Api.HealthAsync();
+        if (result.Succeeded) (_page, _error) = (result.Value, null);
+        else _error = result.Error;
+        _busy = false;
+    }
+
+    private async Task UnlockAsync(HealthLocked person)
+    {
+        _busy = true;
+        var result = await Api.UnlockPersonAsync(person.PersonId);
+        (_notice, _error) = result.Succeeded ? ($"{person.Email} is unlocked and can sign in now.", (string?)null) : ((string?)null, result.Error);
+        await LoadAsync();
+    }
+
+    private async Task SignOutEverywhereAsync(HealthAttempt attempt)
+    {
+        _busy = true;
+        var result = await Api.SignOutEverywhereAsync(attempt.PersonId!.Value);
+        (_notice, _error) = result.Succeeded ? ($"{attempt.Who} is signed out everywhere.", (string?)null) : ((string?)null, result.Error);
+        _confirming = null;
+        await LoadAsync();
+    }
+
+    private static string Word(string level) => level switch
+    {
+        "green" => "Good",
+        "amber" => "Watch",
+        "red" => "Act now",
+        _ => "Coming",
+    };
+
+    private static string Bar(string level) => level switch
+    {
+        "green" => "bg-status-success-fg",
+        "amber" => "bg-status-warning-fg",
+        "red" => "bg-status-danger-fg",
+        _ => "bg-border-subtle",
+    };
+
+    private static string Ink(string level) => level switch
+    {
+        "green" => "text-status-success-fg",
+        "amber" => "text-status-warning-fg",
+        "red" => "text-status-danger-fg",
+        _ => "text-text-muted",
+    };
+}

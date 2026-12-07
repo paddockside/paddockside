@@ -22,6 +22,12 @@ public sealed class Person : IdentityUser<Guid>
     /// metadata only, never their horses, parties or messages. Granted from the command line, never from the app.
     /// </summary>
     public bool IsOperator { get; set; }
+
+    /// <summary>
+    /// When they last used Paddockside (any signed-in request), to within 15 minutes: written in batches by the presence
+    /// tracker, never on every request (Health and status, 7 Dec 2026). Null until they have used it since then.
+    /// </summary>
+    public DateTimeOffset? LastActiveAt { get; set; }
 }
 
 public enum MembershipStatus

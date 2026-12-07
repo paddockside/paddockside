@@ -371,7 +371,7 @@
     });
 
     /// <summary>What could stop email for everyone, or is spam: red. The rest: amber.</summary>
-    private static bool Serious(string kind) => kind is "Bounces" or "Complaints" or "ColdList" or "Stuck";
+    private static bool Serious(string kind) => kind is "Bounces" or "Complaints" or "ColdList" or "Stuck" or "PasswordSpray" or "OperatorNewPlace";
 
     private Task SetUpStripeAsync() => Run(async () =>
     {

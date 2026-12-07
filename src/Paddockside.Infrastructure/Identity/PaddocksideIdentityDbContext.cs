@@ -23,6 +23,10 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<LegalAcceptance> LegalAcceptances => Set<LegalAcceptance>();
 
+    public DbSet<SignInAttempt> SignInAttempts => Set<SignInAttempt>();
+
+    public DbSet<PlatformAlert> PlatformAlerts => Set<PlatformAlert>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -88,6 +92,33 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.Property(a => a.UserAgent).HasMaxLength(300);
             b.HasIndex(a => new { a.PersonId, a.Document, a.Version }).IsUnique();
             b.HasOne<Person>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SignInAttempt>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Email).HasMaxLength(SignInAttempt.EmailLength);
+            b.Property(a => a.Kind).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(a => a.Method).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(a => a.Outcome).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(a => a.IpAddress).HasMaxLength(SignInAttempt.IpLength).IsUnicode(false);
+            b.Property(a => a.UserAgent).HasMaxLength(SignInAttempt.UserAgentLength);
+            b.Ignore(a => a.Succeeded);
+            b.HasIndex(a => a.At);
+            b.HasIndex(a => new { a.PersonId, a.At });
+            b.HasIndex(a => new { a.IpAddress, a.At });
+        });
+
+        builder.Entity<PlatformAlert>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.Kind).HasMaxLength(PlatformAlert.KindLength).IsUnicode(false);
+            b.Property(a => a.Key).HasMaxLength(PlatformAlert.KeyLength);
+            b.Property(a => a.Title).HasMaxLength(PlatformAlert.TitleLength);
+            b.Property(a => a.Detail).HasMaxLength(PlatformAlert.DetailLength);
+            b.Property(a => a.DismissedBy).HasMaxLength(200);
+            b.Ignore(a => a.NeedsAttention);
+            b.HasIndex(a => a.Key).IsUnique();
         });
 
         builder.Entity<StaffInvitation>(b =>

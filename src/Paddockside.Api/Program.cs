@@ -69,6 +69,9 @@ builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
+builder.Services.AddScoped<Paddockside.Api.Health.PlatformChecks>();
+builder.Services.AddScoped<Paddockside.Api.Health.SignInLog>();
+builder.Services.AddSingleton<Paddockside.Api.Health.Presence>();
 builder.Services.AddHostedService<Paddockside.Api.Operators.OperatorAlertService>();
 builder.Services.AddSingleton<Paddockside.Api.Billing.IStripeGateway, Paddockside.Api.Billing.StripeGateway>();
 builder.Services.AddScoped<Paddockside.Api.Billing.StripeNotices>();
@@ -162,6 +165,7 @@ app.Map("/version.json", version => version.Run(context =>
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<Paddockside.Api.Health.PresenceMiddleware>();
 app.UseMiddleware<RequireApiRequestHeader>();
 app.UseMiddleware<SupportSessionGuard>();
 
@@ -204,6 +208,7 @@ app.MapMemberEndpoints();
 app.MapOperatorEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
+Paddockside.Api.Health.HealthEndpoints.MapHealthEndpoints(app);
 Paddockside.Api.Legal.LegalEndpoints.MapLegalEndpoints(app);
 Paddockside.Api.Billing.BillingEndpoints.MapBillingEndpoints(app);
 app.MapOperatorEmailEndpoints();

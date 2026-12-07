@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Paddockside.Api.Audit;
+using Paddockside.Api.Health;
 using Paddockside.Api.Security;
 using Paddockside.Domain;
 using Paddockside.Infrastructure.Identity;
@@ -83,26 +84,37 @@ public static class AuthEndpoints
         SignInManager<Person> signIn,
         PaddocksideIdentityDbContext identity,
         AuditLog audit,
+        SignInLog log,
         TimeProvider clock)
     {
         var person = await users.FindByEmailAsync(request.Email.Trim());
-        if (person is null) return SignInFailed();
+        if (person is null)
+        {
+            await log.RecordAsync(SignInMethod.Password, SignInOutcome.UnknownEmail, email: request.Email);
+            return SignInFailed();
+        }
 
         var result = await signIn.CheckPasswordSignInAsync(person, request.Password, lockoutOnFailure: true);
         if (result.IsLockedOut)
         {
             await AuditStaffAsync(audit, identity, person, "auth.locked-out", "Locked out for 15 minutes after repeated wrong passwords");
+            await log.RecordAsync(SignInMethod.Password, SignInOutcome.LockedOut, person);
             return LockedOut();
         }
 
         if (!result.Succeeded)
         {
             await AuditStaffAsync(audit, identity, person, "auth.sign-in-failed", "Sign-in refused: wrong password");
+            await log.RecordAsync(SignInMethod.Password, SignInOutcome.WrongPassword, person);
             return SignInFailed();
         }
 
         // Password sign-in is for staff and operators; owners sign in without a password (§4.1).
-        if (!person.IsOperator && await identity.ActiveStaffMembershipAsync(person.Id) is null) return SignInFailed();
+        if (!person.IsOperator && await identity.ActiveStaffMembershipAsync(person.Id) is null)
+        {
+            await log.RecordAsync(SignInMethod.Password, SignInOutcome.NotStaff, person);
+            return SignInFailed();
+        }
 
         // Typed their code on this device within 12 months: the password is enough (David, 1 Dec 2026).
         var now = clock.GetUtcNow();
@@ -124,6 +136,7 @@ public static class AuthEndpoints
 
             await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
             await AuditStaffAsync(audit, identity, person, "auth.signed-in", $"Signed in with password on their {remembered.Label}, remembered from an earlier authenticator code");
+            await log.RecordAsync(SignInMethod.Password, SignInOutcome.SignedIn, person);
             return Results.Ok(new NextStep("done"));
         }
 
@@ -132,7 +145,7 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> SignInWithAuthenticatorCode(CodeRequest request, HttpContext http, SignInManager<Person> signIn, PaddocksideIdentityDbContext identity, AuditLog audit,
-        TimeProvider clock)
+        SignInLog log, TimeProvider clock)
     {
         var person = await signIn.GetTwoFactorAuthenticationUserAsync();
         if (person is null || !person.TwoFactorEnabled) return SignInFailed();
@@ -153,18 +166,23 @@ public static class AuthEndpoints
             await AuditStaffAsync(audit, identity, person, "auth.signed-in", $"Signed in with password and authenticator{(kept ? ", and kept signed in on their phone" : "")}");
         }
 
+        await log.RecordAsync(SignInMethod.Authenticator, Outcome(result), person);
         return result.Succeeded ? Results.NoContent() : result.IsLockedOut ? LockedOut() : SignInFailed();
     }
 
-    private static async Task<IResult> SignInWithRecoveryCode(CodeRequest request, SignInManager<Person> signIn, PaddocksideIdentityDbContext identity, AuditLog audit)
+    private static async Task<IResult> SignInWithRecoveryCode(CodeRequest request, SignInManager<Person> signIn, PaddocksideIdentityDbContext identity, AuditLog audit, SignInLog log)
     {
         var person = await signIn.GetTwoFactorAuthenticationUserAsync();
         if (person is null || !person.TwoFactorEnabled) return SignInFailed();
 
         var result = await signIn.TwoFactorRecoveryCodeSignInAsync(request.Code.Replace(" ", string.Empty));
         if (result.Succeeded) await AuditStaffAsync(audit, identity, person, "auth.signed-in", "Signed in with password and a recovery code");
+        await log.RecordAsync(SignInMethod.RecoveryCode, Outcome(result), person);
         return result.Succeeded ? Results.NoContent() : result.IsLockedOut ? LockedOut() : SignInFailed();
     }
+
+    private static SignInOutcome Outcome(Microsoft.AspNetCore.Identity.SignInResult result) =>
+        result.Succeeded ? SignInOutcome.SignedIn : result.IsLockedOut ? SignInOutcome.LockedOut : SignInOutcome.WrongCode;
 
     /// <summary>Records a staff sign-in event in the tenant they act in; an operator with no tenant has no tenant log.</summary>
     private static async Task AuditStaffAsync(AuditLog audit, PaddocksideIdentityDbContext identity, Person person, string action, string summary)
@@ -230,6 +248,7 @@ public static class AuthEndpoints
         SignInManager<Person> signIn,
         PaddocksideIdentityDbContext identity,
         AuditLog audit,
+        SignInLog log,
         TimeProvider clock)
     {
         var person = await signIn.GetTwoFactorAuthenticationUserAsync();
@@ -237,7 +256,11 @@ public static class AuthEndpoints
         if (person.TwoFactorEnabled) return Results.Conflict();
 
         var valid = await users.VerifyTwoFactorTokenAsync(person, users.Options.Tokens.AuthenticatorTokenProvider, Normalise(request.Code));
-        if (!valid) return SignInFailed();
+        if (!valid)
+        {
+            await log.RecordAsync(SignInMethod.Enrolment, SignInOutcome.WrongCode, person);
+            return SignInFailed();
+        }
 
         await users.SetTwoFactorEnabledAsync(person, true);
         var codes = await users.GenerateNewTwoFactorRecoveryCodesAsync(person, RecoveryCodeCount) ?? [];
@@ -246,6 +269,7 @@ public static class AuthEndpoints
         await signIn.SignInWithClaimsAsync(person, isPersistent: true, [new Claim("amr", "mfa")]);
         await RememberedDevices.RememberAsync(http, identity, person, keepSignedIn: false, clock.GetUtcNow());
         await AuditStaffAsync(audit, identity, person, "auth.signed-in", "Set up their authenticator and signed in");
+        await log.RecordAsync(SignInMethod.Enrolment, SignInOutcome.SignedIn, person);
         return Results.Ok(new RecoveryCodes(codes.ToList()));
     }
 

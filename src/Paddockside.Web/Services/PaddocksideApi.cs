@@ -390,6 +390,26 @@ public sealed record AlertRow(Guid Id, Guid TenantId, string Business, string Ki
 
 public sealed record AlertsPage(List<AlertRow> Alerts, bool EmailsGo);
 
+// ---- Health and status (operator console, 7 Dec 2026) ----
+public sealed record HealthStatus(string Name, string Level, string Reason);
+
+public sealed record HealthOnline(int Total, int Staff, int Owners, int Operators);
+
+public sealed record HealthBusiness(Guid Id, string Name, string Status, string? TrialEnds, int Staff, int Owners, int OnlineNow, string? LastActive);
+
+public sealed record HealthPeople(HealthOnline Online, int ActiveToday, int ActiveWeek, int StaffTotal, int OwnersTotal, List<HealthBusiness> Businesses, List<string> TrialsEnding);
+
+public sealed record HealthAttempt(Guid? PersonId, string When, string Who, string Kind, string Method, string Outcome, bool Succeeded, string? IpAddress, string? Browser);
+
+public sealed record HealthLocked(Guid PersonId, string Email, string Until);
+
+public sealed record HealthAddress(string IpAddress, int Failures, int Accounts);
+
+public sealed record HealthSecurity(int SignedIn24h, int Failed24h, int LockedOut24h, List<HealthLocked> LockedNow, List<HealthAddress> FailingAddresses,
+    List<HealthAttempt> Recent, List<string> Warnings);
+
+public sealed record HealthPage(string Checked, List<HealthStatus> Status, HealthPeople People, HealthSecurity Security);
+
 public sealed record AlertsChecked(int Raised);
 
 /// <summary>Plan and usage: this month's emails against the allowance (UsageEndpoints).</summary>
@@ -954,6 +974,12 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<List<TenantRow>>> OperatorTenantsAsync() => GetAsync<List<TenantRow>>("api/ops/tenants");
 
     public Task<ApiResult<AlertsPage>> OperatorAlertsAsync() => GetAsync<AlertsPage>("api/ops/alerts");
+
+    public Task<ApiResult<HealthPage>> HealthAsync() => GetAsync<HealthPage>("api/ops/health");
+
+    public Task<ApiResult<object>> UnlockPersonAsync(Guid personId) => PostAsync<object>($"api/ops/health/people/{personId}/unlock", new { });
+
+    public Task<ApiResult<object>> SignOutEverywhereAsync(Guid personId) => PostAsync<object>($"api/ops/health/people/{personId}/sign-out-everywhere", new { });
 
     /// <summary>Makes sure Stripe has Paddockside's products, prices, GST rate and billing page.</summary>
     public Task<ApiResult<StripeSetUp>> SetUpStripeAsync() => PostAsync<StripeSetUp>("api/ops/billing/setup", new { });

@@ -1,0 +1,195 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Paddockside.Api.Formatting;
+using Paddockside.Api.Security;
+using Paddockside.Domain;
+using Paddockside.Infrastructure.Identity;
+using Paddockside.Infrastructure.Persistence;
+
+namespace Paddockside.Api.Health;
+
+/// <summary>
+/// The operator console's Health tab (David, 7 Dec 2026), part 1: people and security. A status strip across the services
+/// (the others come in the next builds), who's online and active, every business's state, and the sign-in log with
+/// unlock and sign-out-everywhere. Counts, names of businesses and the email addresses people sign in with; nothing a
+/// business has written.
+/// </summary>
+public static class HealthEndpoints
+{
+    public sealed record StatusItem(string Name, string Level, string Reason);
+
+    public sealed record OnlineCounts(int Total, int Staff, int Owners, int Operators);
+
+    public sealed record BusinessRow(Guid Id, string Name, string Status, string? TrialEnds, int Staff, int Owners, int OnlineNow, string? LastActive);
+
+    public sealed record PeoplePanel(OnlineCounts Online, int ActiveToday, int ActiveWeek, int StaffTotal, int OwnersTotal,
+        IReadOnlyList<BusinessRow> Businesses, IReadOnlyList<string> TrialsEnding);
+
+    public sealed record AttemptRow(Guid? PersonId, string When, string Who, string Kind, string Method, string Outcome, bool Succeeded, string? IpAddress, string? Browser);
+
+    public sealed record LockedRow(Guid PersonId, string Email, string Until);
+
+    public sealed record AddressRow(string IpAddress, int Failures, int Accounts);
+
+    public sealed record SecurityPanel(int SignedIn24h, int Failed24h, int LockedOut24h, IReadOnlyList<LockedRow> LockedNow,
+        IReadOnlyList<AddressRow> FailingAddresses, IReadOnlyList<AttemptRow> Recent, IReadOnlyList<string> Warnings);
+
+    public sealed record HealthPage(string Checked, IReadOnlyList<StatusItem> Status, PeoplePanel People, SecurityPanel Security);
+
+    public static void MapHealthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var health = app.MapGroup("/api/ops/health").RequireAuthorization(OperatorPolicy.Name);
+        health.MapGet("/", Read);
+        health.MapPost("/people/{id:guid}/unlock", Unlock);
+        health.MapPost("/people/{id:guid}/sign-out-everywhere", SignOutEverywhere);
+    }
+
+    private static readonly TimeZoneInfo Sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+
+    private static async Task<IResult> Read(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, Presence presence, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var local = TimeZoneInfo.ConvertTime(now, Sydney).Date;
+        var startOfToday = new DateTimeOffset(local, Sydney.GetUtcOffset(local));
+
+        // People.
+        var online = presence.Online(now);
+        var businesses = await tenants.AllTenantsAsync(cancellationToken);
+        var members = await identity.Memberships.AsNoTracking()
+            .Where(m => m.Status == MembershipStatus.Active)
+            .Join(identity.Users, m => m.PersonId, p => p.Id, (m, p) => new { m.TenantId, m.Role, m.PersonId, p.LastActiveAt })
+            .ToListAsync(cancellationToken);
+        static bool IsStaff(MemberRole role) => MemberRoles.ClassOf(role) == AudienceClass.Staff;
+        var active = await identity.Users.AsNoTracking().Where(p => p.LastActiveAt != null).Select(p => p.LastActiveAt!.Value).ToListAsync(cancellationToken);
+
+        var rows = businesses.Select(b =>
+            {
+                var here = members.Where(m => m.TenantId == b.Id).ToList();
+                var last = here.Max(m => m.LastActiveAt);
+                return new BusinessRow(b.Id, b.Name, StatusOf(b), b.TrialEndsAt is { } t && b.Subscription == SubscriptionStatus.Trialing ? Words.Day(t, now) : null,
+                    here.Count(m => IsStaff(m.Role)), here.Count(m => !IsStaff(m.Role)), online.Count(o => o.TenantId == b.Id),
+                    last is { } l ? Words.Recently(l, now) : null);
+            })
+            .OrderBy(r => r.Name)
+            .ToList();
+        var trialsEnding = businesses
+            .Where(b => b.Subscription == SubscriptionStatus.Trialing && b.TrialEndsAt is { } t && t > now && t <= now.AddDays(7))
+            .Select(b => $"{b.Name}: trial ends {Words.Day(b.TrialEndsAt!.Value, now)}").ToList();
+        var people = new PeoplePanel(
+            new OnlineCounts(online.Count, online.Count(o => o.Kind == SignInKind.Staff), online.Count(o => o.Kind == SignInKind.Owner), online.Count(o => o.Kind == SignInKind.Operator)),
+            active.Count(a => a >= startOfToday), active.Count(a => a >= now.AddDays(-7)),
+            members.Where(m => IsStaff(m.Role)).Select(m => m.PersonId).Distinct().Count(),
+            members.Where(m => !IsStaff(m.Role)).Select(m => m.PersonId).Distinct().Count(),
+            rows, trialsEnding);
+
+        // Security.
+        var day = await identity.SignInAttempts.AsNoTracking().Where(a => a.At >= now.AddDays(-1)).ToListAsync(cancellationToken);
+        var recent = await identity.SignInAttempts.AsNoTracking().OrderByDescending(a => a.At).Take(40).ToListAsync(cancellationToken);
+        var lockedNow = await identity.Users.AsNoTracking().Where(p => p.LockoutEnd != null && p.LockoutEnd > now)
+            .Select(p => new { p.Id, p.Email, p.LockoutEnd }).ToListAsync(cancellationToken);
+        var failing = day.Where(a => !a.Succeeded && a.IpAddress != null).GroupBy(a => a.IpAddress!)
+            .Select(g => new AddressRow(g.Key, g.Count(), g.Select(a => a.Email ?? "").Where(e => e != "").Distinct().Count()))
+            .OrderByDescending(r => r.Failures).Take(10).ToList();
+        var warnings = await identity.PlatformAlerts.AsNoTracking().Where(a => a.ClearedAt == null && a.DismissedAt == null)
+            .OrderByDescending(a => a.RaisedAt).Select(a => new { a.Kind, a.Title }).ToListAsync(cancellationToken);
+        var security = new SecurityPanel(
+            day.Count(a => a.Succeeded), day.Count(a => !a.Succeeded), day.Count(a => a.Outcome == SignInOutcome.LockedOut),
+            lockedNow.Select(l => new LockedRow(l.Id, l.Email ?? "Unknown", Words.Time(l.LockoutEnd!.Value))).ToList(),
+            failing,
+            recent.Select(a => new AttemptRow(a.PersonId, Words.Recently(a.At, now), a.Email ?? "(no address)", PlatformChecks.Label(a.Kind), MethodLabel(a.Method),
+                OutcomeLabel(a.Outcome), a.Succeeded, a.IpAddress, a.UserAgent is { } ua ? RememberedDevice.LabelFor(ua) : null)).ToList(),
+            warnings.Select(w => w.Title).ToList());
+
+        var status = new List<StatusItem>
+        {
+            PeopleStatus(people, businesses),
+            SecurityStatus(security, warnings.Select(w => w.Kind).ToList()),
+            new("Postmark", "later", "Comes in the next build"),
+            new("Twilio", "later", "Comes in the next build"),
+            new("Stripe", "later", "Comes in the next build"),
+            new("Azure", "later", "Once the app can read its costs"),
+            new("Software", "red", ".NET 9 is out of support (ended Nov 2026): upgrade to .NET 10"),
+        };
+
+        return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security));
+    }
+
+    private static StatusItem PeopleStatus(PeoplePanel people, IReadOnlyList<Tenant> businesses)
+    {
+        var failed = businesses.Count(b => b.Subscription == SubscriptionStatus.PastDue);
+        var summary = $"{people.Online.Total} online, {people.ActiveToday} active today";
+        return failed > 0
+            ? new("People", "amber", $"{failed} business{(failed == 1 ? "'s" : "es'")} payment failed; {summary}")
+            : new("People", "green", summary);
+    }
+
+    private static StatusItem SecurityStatus(SecurityPanel security, IReadOnlyList<string> standing)
+    {
+        if (standing.Any(k => k is "PasswordSpray" or "OperatorNewPlace"))
+            return new("Security", "red", standing.Contains("OperatorNewPlace") ? "An operator signed in from a new address" : "Someone is guessing sign-ins");
+        if (security.LockedNow.Count > 0 || standing.Contains("LockedOut"))
+            return new("Security", "amber", security.LockedNow.Count > 0 ? $"{security.LockedNow.Count} locked out now" : "Someone was locked out");
+        if (security.Failed24h >= 20) return new("Security", "amber", $"{security.Failed24h} failed sign-ins in 24 hours");
+        return new("Security", "green", $"{security.SignedIn24h} sign-ins, {security.Failed24h} failed, in 24 hours");
+    }
+
+    private static string StatusOf(Tenant b) => b.Subscription switch
+    {
+        SubscriptionStatus.Trialing => "Free trial",
+        SubscriptionStatus.Active => "Paying",
+        SubscriptionStatus.PastDue => "Payment failed",
+        SubscriptionStatus.Cancelled => "Cancelled",
+        _ => "Set up by Paddockside",
+    };
+
+    private static string MethodLabel(SignInMethod method) => method switch
+    {
+        SignInMethod.Password => "Password",
+        SignInMethod.Authenticator => "Authenticator code",
+        SignInMethod.RecoveryCode => "Recovery code",
+        SignInMethod.Enrolment => "Setting up authenticator",
+        SignInMethod.OwnerCode => "Code",
+        SignInMethod.OwnerLink => "Emailed link",
+        _ => method.ToString(),
+    };
+
+    private static string OutcomeLabel(SignInOutcome outcome) => outcome switch
+    {
+        SignInOutcome.SignedIn => "Signed in",
+        SignInOutcome.WrongPassword => "Wrong password",
+        SignInOutcome.WrongCode => "Wrong code",
+        SignInOutcome.UnknownEmail => "No such account",
+        SignInOutcome.LockedOut => "Locked out",
+        SignInOutcome.NotStaff => "No longer staff",
+        SignInOutcome.Refused => "Link or code no good",
+        _ => outcome.ToString(),
+    };
+
+    /// <summary>Lets a locked-out person try again now.</summary>
+    private static async Task<IResult> Unlock(Guid id, ClaimsPrincipal user, UserManager<Person> users, ILoggerFactory logs)
+    {
+        if (await users.FindByIdAsync(id.ToString()) is not { } person) return Results.NotFound();
+        await users.SetLockoutEndDateAsync(person, null);
+        await users.ResetAccessFailedCountAsync(person);
+        logs.CreateLogger("Paddockside.Health").LogInformation("{Operator} unlocked {Person}.", user.FindFirstValue(ClaimTypes.Email), person.Email);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Ends every session the person has (a new security stamp: each signed-in browser is turned away at its next check),
+    /// and forgets their kept phones and remembered devices, so the next sign-in asks for everything.
+    /// </summary>
+    private static async Task<IResult> SignOutEverywhere(Guid id, ClaimsPrincipal user, UserManager<Person> users, PaddocksideIdentityDbContext identity,
+        TimeProvider clock, ILoggerFactory logs, CancellationToken cancellationToken)
+    {
+        if (await users.FindByIdAsync(id.ToString()) is not { } person) return Results.NotFound();
+        var now = clock.GetUtcNow();
+        await users.UpdateSecurityStampAsync(person);
+        await identity.StaffDevices.Where(d => d.PersonId == id && d.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(d => d.RevokedAt, now), cancellationToken);
+        await identity.RememberedDevices.Where(d => d.PersonId == id && d.ForgottenAt == null).ExecuteUpdateAsync(s => s.SetProperty(d => d.ForgottenAt, now), cancellationToken);
+        logs.CreateLogger("Paddockside.Health").LogInformation("{Operator} signed {Person} out everywhere.", user.FindFirstValue(ClaimTypes.Email), person.Email);
+        return Results.NoContent();
+    }
+}

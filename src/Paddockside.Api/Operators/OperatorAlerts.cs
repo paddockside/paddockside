@@ -14,7 +14,8 @@ namespace Paddockside.Api.Operators;
 /// Paddockside once and stands in the operator console. Conditions (over, horses, sender, stuck) clear themselves when
 /// they stop; events (a spike, a bad mailout, complaints) stand until an operator dismisses them.
 /// </summary>
-public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, OperatorMail mail, TimeProvider clock, IConfiguration configuration, ILogger<OperatorAlerts> logger)
+public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, OperatorMail mail, TimeProvider clock, IConfiguration configuration, ILogger<OperatorAlerts> logger,
+    Health.PlatformChecks platform)
 {
     /// <summary>The thresholds, in one place.</summary>
     public const int HeadingOverAfterDays = 7, SpikeAtLeast = 500, SpikeTimesUsual = 3, BouncesFrom = 20, ColdListFrom = 200;
@@ -29,7 +30,7 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
 
     private sealed record Found(OperatorAlertKind Kind, string Key, string Title, string Detail);
 
-    /// <summary>Checks every business; returns how many new warnings were raised.</summary>
+    /// <summary>Checks every business, then Paddockside itself; returns how many new warnings were raised.</summary>
     public async Task<int> CheckAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
@@ -68,7 +69,9 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
         }
 
         if (raised.Count > 0) await EmailAsync(raised, now, cancellationToken);
-        return raised.Count;
+
+        // Then Paddockside itself: sign-in guessing and the like (Health and status).
+        return raised.Count + await platform.CheckAsync(cancellationToken);
     }
 
     private static List<Found> Find(Tenant business, TenantUsage usage, TenantUsage recent, IEnumerable<MailoutHealth> mailouts, int stuck,
