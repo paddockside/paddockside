@@ -102,7 +102,10 @@ if ($myIp -and -not $Rollback) {
     $rules = Ask 'az' @('sql', 'server', 'firewall-rule', 'list', '-g', $Rg, '-s', $sqlServer, '-o', 'json')
     $toNumber = { param($ip) $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); [BitConverter]::ToUInt32($b, 0) }
     $mine = & $toNumber $myIp
-    $allowed = @($rules | ConvertFrom-Json) | Where-Object { $_.startIpAddress -ne '0.0.0.0' -and (& $toNumber $_.startIpAddress) -le $mine -and $mine -le (& $toNumber $_.endIpAddress) }
+    $allowed = $false
+    foreach ($rule in ($rules | ConvertFrom-Json)) { # Windows PowerShell hands back the whole list as one item: the loop unrolls it
+        if ($rule.startIpAddress -ne '0.0.0.0' -and (& $toNumber $rule.startIpAddress) -le $mine -and $mine -le (& $toNumber $rule.endIpAddress)) { $allowed = $true }
+    }
     if (-not $allowed) {
         Finish 1 ("This computer's internet address ($myIp) isn't allowed into the database, so the database update would fail. " +
             "Add it with: az sql server firewall-rule create -g $Rg -s $sqlServer -n dev-david-$(Get-Date -Format yyyyMMdd) --start-ip-address $myIp --end-ip-address $myIp   " +
