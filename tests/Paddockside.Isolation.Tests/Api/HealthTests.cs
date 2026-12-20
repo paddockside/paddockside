@@ -59,7 +59,7 @@ public sealed class HealthTests(IsolationDatabase db, ApiFactoryFixture api) : I
             Assert.Contains(page.Security.Recent, a => a.Who == email && a.Outcome == "Wrong password" && a.Kind == "staff" && !a.Succeeded);
             Assert.Contains(page.Security.Recent, a => a.Who == stranger && a.Outcome == "No such account" && a.Kind == "no account");
             Assert.Contains(page.Security.Recent, a => a.Kind == "operator" && a.Succeeded); // the operator's own sign-in
-            Assert.Equal(["People", "Security", "Postmark", "Twilio", "Stripe", "Azure", "Software"], page.Status.Select(s => s.Name));
+            Assert.Equal(["People", "Security", "Postmark", "Twilio", "Stripe", "Azure", "Software", "Support"], page.Status.Select(s => s.Name));
         }
 
         using var admin = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);

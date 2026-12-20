@@ -9,8 +9,8 @@ namespace Paddockside.Api.Site;
 
 /// <summary>
 /// The shopfront (David, 3 Dec 2026): the marketing site at www.paddockside.com.au, served by this same app whenever the
-/// address starts with "www." (and at /www/ while developing). Its enquiry form posts to /api/enquiry, which emails the
-/// enquiry to the address in Site:EnquiryTo, with the enquirer as the reply-to.
+/// address starts with "www." (and at /www/ while developing). Its enquiry form posts to /api/enquiry, which files the
+/// enquiry in the support inbox (since 8 Dec 2026; it used to be emailed to Site:EnquiryTo).
 /// </summary>
 public static class Shopfront
 {
@@ -78,7 +78,11 @@ public static class Shopfront
 
     private static string? Clean(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > max ? s.Trim()[..max] : s.Trim();
 
-    private static async Task<IResult> SendAsync(Enquiry enquiry, IEmailSender sender, OwnerEmailRenderer renderer, IOptions<EmailOptions> options, IConfiguration configuration,
+    /// <summary>
+    /// Stores the enquiry in the support inbox (David, 8 Dec 2026), where the AI sorts it like any other message; no email is sent
+    /// (it would only come back through support@). Answered from the console like the rest.
+    /// </summary>
+    private static async Task<IResult> SendAsync(Enquiry enquiry, Support.SupportIntake intake, Support.SupportTriage triage, TimeProvider clock,
         ILogger<Enquiry> logger, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrEmpty(enquiry.Website)) return Results.NoContent(); // a form-filling robot; it's told all is well
@@ -87,32 +91,20 @@ public static class Shopfront
         if (name is null) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Add your name, so we know who to reply to.");
         if (email is null || !MailAddress.TryCreate(email, out _)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Add an email address we can reply to.");
 
-        var to = configuration["Site:EnquiryTo"];
-        if (string.IsNullOrWhiteSpace(to) || !sender.IsConfigured)
-        {
-            logger.LogError("A website enquiry from {Name} could not be sent: Site:EnquiryTo or email is not set up.", name);
-            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Your enquiry didn't send. Try again later.");
-        }
-
         var business = Clean(enquiry.Business, 160);
-        var body = string.Join("\n\n", new[]
+        var details = string.Join("\n", new[]
         {
-            $"{name}{(business is null ? "" : $", {business}")} would like to hear about Paddockside.",
-            $"Email: {email}" + (Clean(enquiry.Phone, 40) is { } phone ? $"\nPhone: {phone}" : "") + (Clean(enquiry.Size, 40) is { } size ? $"\nHorses: {size}" : ""),
-            Clean(enquiry.Message, 3000) is { } message ? $"What they'd like help with:\n{message}" : "They didn't add a message.",
-            "Reply to this email to answer them.",
-        });
+            business is null ? null : $"Business: {business}",
+            Clean(enquiry.Phone, 40) is { } phone ? $"Phone: {phone}" : null,
+            Clean(enquiry.Size, 40) is { } size ? $"Horses: {size}" : null,
+        }.Where(l => l is not null));
         var subject = $"Website enquiry: {name}{(business is null ? "" : $", {business}")}";
-        var rendered = renderer.RenderNotice(subject, body, "You are receiving this because someone used the enquiry form on www.paddockside.com.au.");
-        var result = await sender.SendAsync(new OutboundEmail(options.Value.FromAddress, Senders.Product, to.Trim(), "Paddockside", email, rendered.Subject, rendered.Html, rendered.Text,
-            new Dictionary<string, string> { ["purpose"] = "website-enquiry" }, TrackOpens: false, ReplyToName: name), cancellationToken);
-        if (!result.Accepted)
-        {
-            logger.LogError("A website enquiry from {Name} was not accepted for sending: {Error}", name, result.Error);
-            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Your enquiry didn't send. Try again in a minute.");
-        }
+        var text = Clean(enquiry.Message, 3000) ?? "They didn't add a message.";
 
-        logger.LogInformation("Website enquiry from {Name} sent on.", name);
+        var filed = await intake.ReceiveAsync(new Support.IncomingSupport(Infrastructure.Identity.SupportSource.Website, name, email, null, subject, text,
+            null, null, null, [], clock.GetUtcNow(), Details: details.Length == 0 ? null : details), cancellationToken);
+        await triage.SortAsync(filed.Conversation.Id, null, cancellationToken);
+        logger.LogInformation("Website enquiry from {Name} filed as support #{Number}.", name, filed.Conversation.Number);
         return Results.NoContent();
     }
 }

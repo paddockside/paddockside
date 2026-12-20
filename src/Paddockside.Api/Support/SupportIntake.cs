@@ -37,6 +37,10 @@ public sealed partial class SupportIntake(PaddocksideIdentityDbContext identity,
     [GeneratedRegex(@"<[^<>\s]+>")]
     private static partial Regex MessageIds();
 
+    /// <summary>The subject without Re:/Fwd: and our tag, as written: what a reply's "Re: ..." is built on.</summary>
+    public static string Plain(string subject) =>
+        Regex.Replace(Prefixes().Replace(TagPattern().Replace(subject, ""), ""), @"\s+", " ").Trim();
+
     /// <summary>The subject without Re:/Fwd: and our tag, for matching.</summary>
     public static string Bare(string subject) =>
         Regex.Replace(Prefixes().Replace(TagPattern().Replace(subject, ""), ""), @"\s+", " ").Trim().ToLowerInvariant();

@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Paddockside.Api.Support;
@@ -216,5 +218,153 @@ public sealed class SupportInboxTests(IsolationDatabase db, ApiFactoryFixture ap
         var asked = Api.SupportWriter.Asked.Last();
         Assert.True(asked.Conversation.Single().Text.Length <= SupportTriage.TextLimit + 1);
         Assert.Equal("say we'll call them", asked.Note);
+    }
+
+    private sealed record Counts(int Needs, int Drafts, int Waiting, int Notices);
+
+    private sealed record Row(Guid Id, int Number, string From, string? Business, string Subject, string? Kind, string? Summary, bool Urgent, string Last);
+
+    private sealed record ListPage(Counts Counts, List<Row> Rows, bool Connected, string? MailboxProblem);
+
+    private sealed record MessageView(bool Outgoing, string From, string Text, string At, List<string> Attachments, string? SentBy);
+
+    private sealed record Thread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Status, string? Kind, bool Urgent,
+        string? Summary, string? Reason, string? Draft, string? Details, string? Business, List<MessageView> Messages);
+
+    private sealed record Status(string Name, string Level, string Reason);
+
+    private sealed record HealthPage(List<Status> Status);
+
+    [Fact]
+    public async Task Send_goes_from_support_with_the_tag_and_the_conversation_waits()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        Api.SupportWriter.Answer = (_, _) => new SupportSort(SupportKind.Sales, false, "Price", true, "Covered.", "Hi Sam,\n\n$89 + GST.\n\nPaddockside Support");
+        var c = await ReceiveAndSortAsync(Mail(from, "Re: Price please"));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        var list = await ops.GetFromJsonAsync<ListPage>("/api/ops/inbox?tab=drafts");
+        Assert.Contains(list!.Rows, r => r.Id == c.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = " " })).StatusCode);
+
+        var sent = await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Hi Sam,\n\nIt's $89 + GST a month.\n\nPaddockside Support" });
+        Assert.Equal(HttpStatusCode.NoContent, sent.StatusCode);
+
+        var email = Api.Emails.Sent.Last(e => e.Email.ToAddress == from).Email;
+        Assert.Equal(("support@mail.paddockside.com.au", "Paddockside Support", "support@paddockside.com.au"), (email.FromAddress, email.FromName, email.ReplyTo));
+        Assert.Equal($"Re: Price please {SupportIntake.Tag(c.Number)}", email.Subject);
+        Assert.Contains("$89 + GST a month", email.TextBody);
+
+        var thread = await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}");
+        Assert.Equal("Waiting", thread!.Status);
+        Assert.Null(thread.Draft);
+        Assert.True(thread.Messages[^1].Outgoing);
+        Assert.NotNull(thread.Messages[^1].SentBy);
+
+        // Their answer comes back through the mailbox and joins it.
+        var reply = await ReceiveAsync(Mail(from, $"Re: {email.Subject}", "Thanks, signing up"));
+        Assert.Equal(c.Id, reply.Conversation.Id);
+    }
+
+    [Fact]
+    public async Task Operators_can_redraft_with_a_note_close_reopen_and_mark_spam()
+    {
+        Api.SupportWriter.Answer = (_, note) => note is null
+            ? new SupportSort(SupportKind.Problem, false, "Broken", false, "A problem.", null)
+            : new SupportSort(SupportKind.Problem, false, "Broken", true, "Operator asked.", $"Draft following: {note}");
+        var c = await ReceiveAndSortAsync(Mail($"sam-{Unique()}@customer.test", "Broken"));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/redraft", new { note = "say we'll call them" })).StatusCode);
+        var thread = await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}");
+        Assert.Equal(("DraftReady", "Draft following: say we'll call them"), (thread!.Status, thread.Draft));
+
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/discard", new { });
+        Assert.Equal("NeedsYou", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/close", new { });
+        Assert.Equal("Closed", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/reopen", new { });
+        Assert.Equal("NeedsYou", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/spam", new { });
+        Assert.Equal("Spam", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/not-spam", new { }); // sorted again
+        Assert.Equal("NeedsYou", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
+    }
+
+    [Fact]
+    public async Task The_fact_sheet_can_be_changed_and_the_AI_uses_it()
+    {
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        var sheet = $"Facts {Unique()}: plans are $1.";
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PutApiAsync("/api/ops/inbox/fact-sheet", new { text = sheet })).StatusCode);
+        Assert.Equal(sheet, (await ops.GetFromJsonAsync<FactSheet>("/api/ops/inbox/fact-sheet"))!.Text);
+
+        await ReceiveAndSortAsync(Mail($"sam-{Unique()}@customer.test", "Price"));
+        Assert.Equal(sheet, Api.SupportWriter.Asked.Last().FactSheet);
+
+        await ops.PutApiAsync("/api/ops/inbox/fact-sheet", new { text = "" }); // back to the built-in one
+        Assert.Contains("$59", (await ops.GetFromJsonAsync<FactSheet>("/api/ops/inbox/fact-sheet"))!.Text);
+    }
+
+    private sealed record FactSheet(string Text);
+
+    [Fact]
+    public async Task Staff_cannot_see_support()
+    {
+        using var staff = await Api.SignedInAsync(db.A.TenantId, MemberRole.TenantAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/ops/inbox")).StatusCode);
+        using var anonymous = Api.Browser();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/ops/inbox")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Contact_Paddockside_arrives_with_the_business()
+    {
+        Api.SupportWriter.Answer = (_, _) => null;
+        using var staff = await Api.SignedInAsync(db.A.TenantId, MemberRole.Coordinator);
+        var subject = $"Owners' portal {Unique()}";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync("/api/account/contact-paddockside", new { subject, message = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync("/api/account/contact-paddockside", new { subject, message = "An owner can't open it." })).StatusCode);
+
+        await using var scope = Api.Services.CreateAsyncScope();
+        var c = await scope.ServiceProvider.GetRequiredService<PaddocksideIdentityDbContext>().SupportConversations.Include(x => x.Messages).SingleAsync(x => x.Subject == subject);
+        Assert.Equal((SupportSource.App, db.A.TenantId), (c.Source, c.TenantId));
+        Assert.NotNull(c.TenantName);
+        Assert.NotNull(c.PersonId);
+        Assert.Contains("@tenant.test", c.FromEmail);
+        Assert.Equal("An owner can't open it.", c.Messages.Single().Text);
+    }
+
+    [Fact]
+    public async Task A_conversation_waiting_over_a_day_turns_the_board_amber()
+    {
+        Api.SupportWriter.Answer = (_, _) => null;
+        var c = await ReceiveAndSortAsync(Mail($"sam-{Unique()}@customer.test", "Still waiting"));
+        await ChangeAsync(c.Id, x => x.Reopen(DateTimeOffset.UtcNow)); // no change of status: StatusSince stays
+        await using (var scope = Api.Services.CreateAsyncScope())
+        {
+            var identity = scope.ServiceProvider.GetRequiredService<PaddocksideIdentityDbContext>();
+            await identity.Database.ExecuteSqlInterpolatedAsync($"UPDATE [identity].[SupportConversations] SET StatusSince = {DateTimeOffset.UtcNow.AddHours(-25)} WHERE Id = {c.Id}");
+        }
+
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        var support = (await ops.GetFromJsonAsync<HealthPage>("/api/ops/health"))!.Status.Single(s => s.Name == "Support");
+
+        Assert.Equal("amber", support.Level);
+        Assert.Contains("over a day", support.Reason);
+    }
+
+    [Fact]
+    public async Task Not_spam_sticks_even_if_the_AI_says_spam_again()
+    {
+        Api.SupportWriter.Answer = (_, _) => new SupportSort(SupportKind.Spam, false, "Looks like marketing", false, "Unsolicited.", null);
+        var c = await ReceiveAndSortAsync(Mail($"real-{Unique()}@customer.test", "Partnership"));
+        Assert.Equal(SupportStatus.Spam, c.Status);
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/not-spam", new { })).StatusCode);
+
+        Assert.Equal("NeedsYou", (await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}"))!.Status);
     }
 }

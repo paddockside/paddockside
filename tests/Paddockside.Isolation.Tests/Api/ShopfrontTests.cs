@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Paddockside.Isolation.Tests.Api;
 
@@ -60,30 +62,29 @@ public sealed class ShopfrontTests(IsolationDatabase db, ApiFactoryFixture api) 
     }
 
     [Fact]
-    public async Task An_enquiry_is_emailed_on_with_the_enquirer_to_reply_to()
+    public async Task An_enquiry_lands_in_the_support_inbox_and_is_not_emailed()
     {
-        using var configured = Api.WithWebHostBuilder(b => b.UseSetting("Site:EnquiryTo", "sales@paddockside.test"));
-        using var www = Www(configured);
+        using var www = Www(Api);
         var sent = Api.Emails.Sent.Count;
+        Api.SupportWriter.Answer = (_, _) => null;
 
         Assert.Equal(HttpStatusCode.BadRequest, (await www.PostAsJsonAsync("/api/enquiry", new { name = "Sam Example", email = "not an address" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await www.PostAsJsonAsync("/api/enquiry", new { name = " ", email = "sam@example.test" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await www.PostAsJsonAsync("/api/enquiry", new { name = "Robot", email = "r@example.test", website = "spam.example" })).StatusCode);
-        Assert.Equal(sent, Api.Emails.Sent.Count); // nothing sent for those
 
+        var business = $"Example Bloodstock {Guid.NewGuid():N}";
         Assert.Equal(HttpStatusCode.NoContent, (await www.PostAsJsonAsync("/api/enquiry",
-            new { name = "Sam Example", business = "Example Bloodstock", email = "sam@example.test", phone = "0400 000 000", size = "10 to 30", message = "Can we see it with our horses?" })).StatusCode);
-        var email = Api.Emails.Sent.Last().Email;
-        Assert.Equal(("sales@paddockside.test", "sam@example.test", "Website enquiry: Sam Example, Example Bloodstock"), (email.ToAddress, email.ReplyTo, email.Subject));
-        Assert.Contains("Can we see it with our horses?", email.TextBody);
-        Assert.Contains("Horses: 10 to 30", email.TextBody);
-    }
+            new { name = "Sam Example", business, email = "sam@example.test", phone = "0400 000 000", size = "10 to 30", message = "Can we see it with our horses?" })).StatusCode);
 
-    [Fact]
-    public async Task Without_an_address_to_send_to_an_enquiry_says_it_did_not_send()
-    {
-        using var www = Www(Api);
-        var response = await www.PostAsJsonAsync("/api/enquiry", new { name = "Sam Example", email = "sam@example.test" });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(sent, Api.Emails.Sent.Count); // support inbox (8 Dec 2026): stored, not emailed
+        await using var scope = Api.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<Paddockside.Infrastructure.Identity.PaddocksideIdentityDbContext>();
+        var c = await identity.SupportConversations.Include(x => x.Messages).SingleAsync(x => x.Subject == $"Website enquiry: Sam Example, {business}");
+        Assert.Equal(Paddockside.Infrastructure.Identity.SupportSource.Website, c.Source);
+        Assert.Equal("sam@example.test", c.FromEmail);
+        Assert.Contains("Horses: 10 to 30", c.Details);
+        Assert.Contains("0400 000 000", c.Details);
+        Assert.Contains("Can we see it with our horses?", c.Messages.Single().Text);
+        Assert.False(await identity.SupportConversations.AnyAsync(x => x.FromName == "Robot" && x.FromEmail == "r@example.test"));
     }
 }

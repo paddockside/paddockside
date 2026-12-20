@@ -233,6 +233,7 @@ app.MapOperatorEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
 Paddockside.Api.Health.HealthEndpoints.MapHealthEndpoints(app);
+Paddockside.Api.Support.SupportEndpoints.MapSupportEndpoints(app);
 Paddockside.Api.Legal.LegalEndpoints.MapLegalEndpoints(app);
 Paddockside.Api.Billing.BillingEndpoints.MapBillingEndpoints(app);
 app.MapOperatorEmailEndpoints();

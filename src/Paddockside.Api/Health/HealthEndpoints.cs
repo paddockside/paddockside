@@ -57,7 +57,7 @@ public static class HealthEndpoints
 
     private static async Task<IResult> Read(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, Presence presence, TimeProvider clock,
         ServiceMeters meters, ServiceCollector collector, IPostmarkAccount postmark, ITwilioAccount twilio, Billing.IStripeGateway stripe, Operators.OperatorMail mail,
-        IAzureAccount azure, SoftwareReport software,
+        IAzureAccount azure, SoftwareReport software, Support.ISupportMailbox supportMailbox,
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
@@ -133,6 +133,7 @@ public static class HealthEndpoints
             SecurityStatus(security, warnings.Select(w => w.Kind).ToList()),
         };
         status.AddRange(services.Select(s => new StatusItem(s.Name, s.Level, s.Reason)));
+        status.Add(await Support.SupportEndpoints.StatusAsync(identity, supportMailbox, now, cancellationToken));
 
         return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security, services,
             new SettingsView(plan.PostmarkPlanEmails, plan.PostmarkPlanUsd, plan.PostmarkOverPer1000Usd, plan.TwilioWarnDays, plan.AzureBudgetAud)));
