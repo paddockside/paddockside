@@ -219,6 +219,13 @@ if ($current -ne $wanted) {
     $now = Ask 'az' @('webapp', 'config', 'show', '-g', $Rg, '-n', $App, '--query', 'linuxFxVersion', '-o', 'tsv')
     if ($now -ne $wanted) { Finish 1 "The web app's .NET version is $now, not $wanted, after switching it." }
 }
+# Since .NET 10 the package holds two *.runtimeconfig.json files (the Api's and the browser app's), and without a named
+# startup file Azure can't choose, so it serves its own welcome page instead (build 155, 21 Dec 2026).
+$startup = 'dotnet Paddockside.Api.dll'
+if ((Ask 'az' @('webapp', 'config', 'show', '-g', $Rg, '-n', $App, '--query', 'appCommandLine', '-o', 'tsv')) -ne $startup) {
+    Say "Setting the web app's startup command to: $startup"
+    Run 'az' @('webapp', 'config', 'set', '-g', $Rg, '-n', $App, '--startup-file', $startup, '-o', 'none') 'Setting the startup command'
+}
 Say 'Uploading (this takes a few minutes with no output).'
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 & az webapp deploy -g $Rg -n $App --src-path $zip --type zip --clean true --restart true 2>&1 | ForEach-Object { $s = "$_"; Add-Content -Path $Log -Value $s; Write-Host $s }
