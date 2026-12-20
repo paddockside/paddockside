@@ -61,7 +61,9 @@ public sealed class SupportCollector(ISupportMailbox mailbox, SupportIntake inta
                 {
                     // One bad message must not stop the rest; it stays in the mailbox for David.
                     logger.LogError(ex, "Couldn't file support mail '{Subject}' from {From}.", mail.Subject, mail.FromEmail);
-                    identity.ChangeTracker.Clear();
+                    // Forget the failed message's unsaved rows, but keep the position settings tracked so the save below still lands.
+                    foreach (var entry in identity.ChangeTracker.Entries().Where(e => e.Entity is not PlatformSetting).ToList())
+                        entry.State = EntityState.Detached;
                 }
             }
 

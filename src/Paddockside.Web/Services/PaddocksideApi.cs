@@ -1021,7 +1021,7 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<SupportThread>> SupportThreadAsync(Guid id) => GetAsync<SupportThread>($"api/ops/inbox/{id}");
 
-    public Task<ApiResult<object>> SendSupportReplyAsync(Guid id, string text) => PostAsync<object>($"api/ops/inbox/{id}/send", new { text });
+    public Task<ApiResult<object>> SendSupportReplyAsync(Guid id, string text, int seen) => PostAsync<object>($"api/ops/inbox/{id}/send", new { text, seen });
 
     public Task<ApiResult<object>> RedraftSupportAsync(Guid id, string? note) => PostAsync<object>($"api/ops/inbox/{id}/redraft", new { note });
 

@@ -32,7 +32,7 @@ public static class SupportEndpoints
     public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
         string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, IReadOnlyList<SupportMessageView> Messages);
 
-    public sealed record SendRequest(string? Text);
+    public sealed record SendRequest(string? Text, int? Seen = null);
 
     public sealed record RedraftRequest(string? Note);
 
@@ -116,28 +116,55 @@ public static class SupportEndpoints
         if (c.Status == SupportStatus.Notice || !MailAddress.TryCreate(c.FromEmail, out _))
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "There's no one to reply to on this one.");
         if (!sender.IsConfigured) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Email isn't set up, so the reply can't go.");
+        // The page says how many messages it showed: a second tab, or a colleague's page, that is out of date can't send the same reply again.
+        if (request.Seen is { } seen && seen != c.Messages.Count) return Changed();
 
         var settings = options.Value;
+        var now = clock.GetUtcNow();
         var plain = SupportIntake.Plain(c.Subject);
         var subject = $"Re: {(plain.Length == 0 ? "your message" : plain)} {SupportIntake.Tag(c.Number)}";
-        var rendered = renderer.RenderNotice(subject, text, "You're receiving this because you wrote to Paddockside.");
-        var result = await sender.SendAsync(new OutboundEmail(settings.ReplyFrom, settings.ReplyFromName, c.FromEmail, c.FromName, settings.ReplyTo, rendered.Subject,
-            rendered.Html, rendered.Text, new Dictionary<string, string> { ["purpose"] = "support-reply", ["support"] = c.Number.ToString() }, TrackOpens: false,
-            ReplyToName: settings.ReplyFromName), cancellationToken);
-        if (!result.Accepted)
+
+        // Thread it to their latest email, with an id of our own their answer will name, so it finds its way back even without the tag.
+        var theirs = c.Messages.Where(m => !m.Outgoing && m.MessageId is not null).OrderBy(m => m.At).LastOrDefault();
+        var domain = settings.ReplyFrom.Split('@') is [_, var d] ? d : "mail.paddockside.com.au";
+        var ours = $"<support-{Guid.NewGuid():N}@{domain}>";
+        var headers = new Dictionary<string, string> { ["Message-ID"] = ours };
+        if (theirs is not null)
         {
-            logger.LogError("Support reply to #{Number} not accepted: {Error}", c.Number, result.Error);
-            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: $"The reply didn't send: {result.Error ?? "the email service refused it"}. Try again.");
+            var chain = $"{theirs.References} {theirs.MessageId}".Trim();
+            headers["In-Reply-To"] = theirs.MessageId!;
+            headers["References"] = chain.Length <= SupportMessage.ReferencesLength ? chain : chain[^SupportMessage.ReferencesLength..].TrimStart();
         }
 
-        var now = clock.GetUtcNow();
-        var by = user.FindFirstValue(ClaimTypes.Email) ?? "an operator";
-        var message = new SupportMessage(true, settings.ReplyFromName, settings.ReplyFrom, text, now, sentBy: by);
+        // Record it before it goes, and only if nobody else got there first: a save that fails then means nothing was sent,
+        // and two presses at once send once.
+        var claimed = await identity.SupportConversations.Where(x => x.Id == id && x.LastMessageAt == c.LastMessageAt)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastMessageAt, now), cancellationToken);
+        if (claimed == 0) return Changed();
+        var draft = c.Draft;
+        var message = new SupportMessage(true, settings.ReplyFromName, settings.ReplyFrom, text, now, messageId: ours, inReplyTo: theirs?.MessageId,
+            sentBy: user.FindFirstValue(ClaimTypes.Email) ?? "an operator");
         c.Add(message);
         identity.SupportMessages.Add(message);
         c.Sent(now);
         await identity.SaveChangesAsync(cancellationToken);
-        return Results.NoContent();
+
+        var rendered = renderer.RenderNotice(subject, text, "You're receiving this because you wrote to Paddockside.");
+        var result = await sender.SendAsync(new OutboundEmail(settings.ReplyFrom, settings.ReplyFromName, c.FromEmail, c.FromName, settings.ReplyTo, rendered.Subject,
+            rendered.Html, rendered.Text, new Dictionary<string, string> { ["purpose"] = "support-reply", ["support"] = c.Number.ToString() }, TrackOpens: false,
+            Headers: headers, ReplyToName: settings.ReplyFromName), cancellationToken);
+        if (result.Accepted) return Results.NoContent();
+
+        logger.LogError("Support reply to #{Number} not accepted: {Error}", c.Number, result.Error);
+        c.Messages.Remove(message);
+        identity.SupportMessages.Remove(message);
+        c.SetDraft(draft ?? "");
+        c.Reopen(now);
+        await identity.SaveChangesAsync(CancellationToken.None);
+        return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: $"The reply didn't send: {result.Error ?? "the email service refused it"}. Try again.");
+
+        static IResult Changed() => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+            title: "This conversation changed since you opened it. Check the latest before sending.");
     }
 
     private static async Task<IResult> Redraft(Guid id, RedraftRequest request, PaddocksideIdentityDbContext identity, SupportTriage triage, CancellationToken cancellationToken)

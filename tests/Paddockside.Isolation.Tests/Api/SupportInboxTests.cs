@@ -267,6 +267,83 @@ public sealed class SupportInboxTests(IsolationDatabase db, ApiFactoryFixture ap
     }
 
     [Fact]
+    public async Task A_reply_threads_to_their_mail_and_their_answer_reopens_a_closed_one_without_the_tag()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        var theirs = $"<{Unique()}@customer.test>";
+        Api.SupportWriter.Answer = (_, _) => null;
+        var c = await ReceiveAndSortAsync(Mail(from, "Owners' portal", messageId: theirs));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Here's how.", seen = 1 })).StatusCode);
+        var email = Api.Emails.Sent.Last(e => e.Email.ToAddress == from).Email;
+        Assert.Equal(theirs, email.Headers!["In-Reply-To"]);
+        Assert.Contains(theirs, email.Headers["References"]);
+        var ours = email.Headers["Message-ID"];
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/close", new { })).StatusCode);
+
+        // Their mail program dropped the tag and they changed the subject; it still says which email it answers.
+        var reply = await ReceiveAsync(Mail(from, "Still stuck", inReplyTo: ours, references: $"{theirs} {ours}"));
+        Assert.Equal(c.Id, reply.Conversation.Id);
+        Assert.Equal(SupportStatus.NeedsYou, (await LoadAsync(c.Id)).Status);
+    }
+
+    [Fact]
+    public async Task A_waiting_conversation_reopens_on_an_answer_that_names_only_their_first_mail()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        var theirs = $"<{Unique()}@customer.test>";
+        Api.SupportWriter.Answer = (_, _) => null;
+        var c = await ReceiveAndSortAsync(Mail(from, "Billing", messageId: theirs));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Done.", seen = 1 });
+
+        var reply = await ReceiveAsync(Mail(from, "Another thing", references: theirs));
+
+        Assert.Equal(c.Id, reply.Conversation.Id);
+        Assert.Equal(SupportStatus.NeedsYou, (await LoadAsync(c.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Send_from_a_page_that_is_out_of_date_is_refused_so_nobody_gets_it_twice()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        Api.SupportWriter.Answer = (_, _) => new SupportSort(SupportKind.Sales, false, "Price", true, "Covered.", "Hi Sam, $89 + GST.");
+        var c = await ReceiveAndSortAsync(Mail(from, "Price"));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Hi Sam, $89 + GST.", seen = 1 })).StatusCode);
+        var again = await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Hi Sam, $89 + GST.", seen = 1 }); // a second tab
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Single(Api.Emails.Sent, e => e.Email.ToAddress == from);
+    }
+
+    [Fact]
+    public async Task A_reply_the_email_service_refuses_is_not_recorded_and_the_draft_stays()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        Api.SupportWriter.Answer = (_, _) => new SupportSort(SupportKind.Sales, false, "Price", true, "Covered.", "Hi Sam, $89 + GST.");
+        var c = await ReceiveAndSortAsync(Mail(from, "Price"));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        Api.Emails.Inactive.Add(from);
+        try
+        {
+            var sent = await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "Hi Sam, $89 + GST.", seen = 1 });
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, sent.StatusCode);
+            var thread = await ops.GetFromJsonAsync<Thread>($"/api/ops/inbox/{c.Id}");
+            Assert.Equal("DraftReady", thread!.Status);
+            Assert.Equal("Hi Sam, $89 + GST.", thread.Draft);
+            Assert.DoesNotContain(thread.Messages, m => m.Outgoing);
+        }
+        finally
+        {
+            Api.Emails.Inactive.Remove(from);
+        }
+    }
+
+    [Fact]
     public async Task Operators_can_redraft_with_a_note_close_reopen_and_mark_spam()
     {
         Api.SupportWriter.Answer = (_, note) => note is null

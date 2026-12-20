@@ -56,6 +56,27 @@ public sealed class SupportCollectorTests(IsolationDatabase db, ApiFactoryFixtur
     }
 
     [Fact]
+    public async Task A_message_that_fails_to_file_is_skipped_and_reading_moves_past_it()
+    {
+        Api.SupportMailbox.Failure = null;
+        Api.SupportWriter.Answer = (_, _) => null;
+        await CollectAsync(); // catch up
+        // A Message-ID longer than the stored column: the copy read again fails to file (the unique index), every time.
+        var bad = Mail($"Long id {Unique()}") with { MessageId = $"<{Unique()}{new string('x', 320)}@mail.test>" };
+        Api.SupportMailbox.Deliver(bad);
+        await CollectAsync();
+        Api.SupportMailbox.Deliver(bad);
+        var after = $"After {Unique()}";
+        Api.SupportMailbox.Deliver(Mail(after));
+
+        await CollectAsync();
+        await CollectAsync();
+
+        Assert.Equal(Api.SupportMailbox.Messages[^1].Uid, Api.SupportMailbox.Asked[^1]!.LastUid);
+        Assert.Equal(1, await WithIdentityAsync(i => i.SupportConversations.CountAsync(c => c.Subject == after)));
+    }
+
+    [Fact]
     public async Task A_mailbox_failing_for_30_minutes_raises_a_warning_that_clears()
     {
         Api.SupportMailbox.Failure = new MailKit.Security.AuthenticationException("Wrong password");

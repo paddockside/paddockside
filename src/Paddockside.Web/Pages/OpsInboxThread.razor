@@ -168,9 +168,14 @@
     {
         _busy = true;
         var to = _thread!.FromEmail;
-        var sent = await Api.SendSupportReplyAsync(Id, _reply);
+        var sent = await Api.SendSupportReplyAsync(Id, _reply, _thread.Messages.Count);
         _busy = false;
-        if (!sent.Succeeded) { (_error, _notice) = (sent.Error, null); return; }
+        if (!sent.Succeeded)
+        {
+            (_error, _notice) = (sent.Error, null);
+            if (sent.Status == System.Net.HttpStatusCode.Conflict) { var typed = _reply; await LoadAsync(); _reply = typed; }
+            return;
+        }
         (_error, _notice) = (null, $"Sent to {to}. It's under Waiting on them until they answer.");
         await LoadAsync();
         _reply = "";
