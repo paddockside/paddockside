@@ -56,6 +56,18 @@ public sealed class FormattedTextTests
     }
 
     [Fact]
+    public void The_editors_blank_lines_become_paragraphs_and_single_breaks_stay()
+    {
+        // Exactly what the editor gave in the preview check: paragraphs as blank lines inside its blocks.
+        var trix = "<div>Hi everyone,<br><br></div><div>She <strong>won</strong> at Randwick.<br><br>Watch the "
+            + "<a href=\"https://example.com/replay\">race replay</a> now.<br>Gate 3.</div>";
+        var clean = FormattedText.Clean(trix)!;
+        Assert.Equal("<p>Hi everyone,</p><p>She <strong>won</strong> at Randwick.</p><p>Watch the "
+            + "<a href=\"https://example.com/replay\" target=\"_blank\" rel=\"noopener noreferrer\">race replay</a> now.<br>Gate 3.</p>", clean.Html);
+        Assert.Equal("Hi everyone,\n\nShe won at Randwick.\n\nWatch the race replay (https://example.com/replay) now.\nGate 3.", clean.Plain);
+    }
+
+    [Fact]
     public void Divs_and_b_i_become_paragraphs_strong_em()
     {
         var text = FormattedText.Clean("<div><b>Bold</b> and <i>it</i></div><div>Next</div>")!;

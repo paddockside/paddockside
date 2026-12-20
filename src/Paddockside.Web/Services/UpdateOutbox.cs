@@ -11,7 +11,7 @@ public sealed record OutboxFile(string Key, string Name, string Kind, long Size,
 /// <param name="State">draft, sending, sent or failed.</param>
 /// <param name="Options">Whatever the page wants back when it's opened again, as JSON.</param>
 public sealed record OutboxUpdate(string Id, Guid HorseId, string Horse, string State, string? Body, string? EventId, string? Options, string? Error, int Recipients, Guid? SentEventId,
-    bool Unkept, List<OutboxFile> Files)
+    bool Unkept, List<OutboxFile> Files, string? BodyHtml = null)
 {
     /// <summary>Anything on it yet, so it's worth saying there's one.</summary>
     public bool HasContent => Files.Count > 0 || !string.IsNullOrWhiteSpace(Body);
@@ -23,7 +23,8 @@ public sealed record OutboxUpdate(string Id, Guid HorseId, string Horse, string 
 public sealed record OutboxState(bool Online, bool NeedsSignIn, List<OutboxUpdate> Updates);
 
 /// <summary>What the send says, ready for the server; the outbox adds the files and its key.</summary>
-public sealed record UpdatePayload(Guid? EventId, string Scope, string? Step, string? Channel, IReadOnlyList<Guid> NamedParties, string Body, PromptRequest? Prompt);
+public sealed record UpdatePayload(Guid? EventId, string Scope, string? Step, string? Channel, IReadOnlyList<Guid> NamedParties, string Body, PromptRequest? Prompt,
+    string? BodyHtml = null);
 
 /// <summary>
 /// The updates on their way from this phone (wwwroot/js/updates.js does the work): one for the whole app, so what's being
@@ -85,8 +86,8 @@ public sealed class UpdateOutbox(IJSRuntime js, SessionState session) : IAsyncDi
         return draft.Id;
     }
 
-    public async Task SaveAsync(string id, string body, Guid? eventId, object options) =>
-        await (await ModuleAsync()).InvokeVoidAsync("save", id, body, eventId, JsonSerializer.Serialize(options));
+    public async Task SaveAsync(string id, string body, Guid? eventId, object options, string? bodyHtml = null) =>
+        await (await ModuleAsync()).InvokeVoidAsync("save", id, body, eventId, JsonSerializer.Serialize(options), bodyHtml);
 
     public async Task BindAsync(ElementReference input, string id) => await (await ModuleAsync()).InvokeVoidAsync("bind", input, id);
 

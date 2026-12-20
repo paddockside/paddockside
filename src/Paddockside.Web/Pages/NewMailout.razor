@@ -74,7 +74,8 @@
         </div>
         <div class="field">
             <label class="field-label" for="mailout-body">Message</label>
-            <textarea id="mailout-body" class="input min-h-[14rem] py-3" @bind="_body" placeholder="Leave a blank line between paragraphs."></textarea>
+            <RichTextBox Id="mailout-body" Label="Message" MinHeight="14rem" Placeholder="Paste from Word or write here. Bold, lists and links come through."
+                         @bind-Text="_body" @bind-Html="_bodyHtml" />
             <span class="field-hint">It starts "Hi {first name}," and ends with your signature, @(Session.Current?.TenantName ?? "the business")'s details and an unsubscribe link. Replies come back to this mailout's page.</span>
         </div>
         <div class="field">
@@ -154,7 +155,7 @@
     private readonly HashSet<string> _statuses = [];
     private List<(Guid Id, string Name)> _people = [];
     private MailoutPreview? _preview;
-    private string? _subject, _body, _horse, _error, _signature, _fileError;
+    private string? _subject, _body, _bodyHtml, _horse, _error, _signature, _fileError;
     private string _savedSignature = "";
     private bool _confirming, _busy, _uploading, _signatureSaved;
     private readonly List<MailoutAttachmentView> _files = [];
@@ -172,7 +173,7 @@
         }
 
         _people = Selection.Take();
-        if (Selection.TakeDraft() is { } draft) (_subject, _body) = draft; // "Email the ones who didn't open"
+        if (Selection.TakeDraft() is { } draft) (_subject, _body, _bodyHtml) = draft; // "Email the ones who didn't open"
         _lists = (await Api.ClientListsAsync()).Value ?? [];
         _horses = (await Api.HorsesAsync()).Value ?? [];
         _savedSignature = (await Api.SignatureAsync()).Value?.Text ?? "";
@@ -266,7 +267,7 @@
         try
         {
             var result = await Api.SendMailoutAsync(_subject ?? "", _body ?? "", _listIds, _statuses, _people.Select(p => p.Id), Guid.TryParse(_horse, out var h) ? h : null,
-                    _signature, _files.Select(f => f.Id));
+                    _signature, _files.Select(f => f.Id), _bodyHtml);
             if (!result.Succeeded) { (_error, _confirming) = (result.Error, false); return; }
             Navigation.NavigateTo($"mailouts/{result.Value!.Id}");
         }

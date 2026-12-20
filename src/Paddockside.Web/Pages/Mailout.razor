@@ -202,7 +202,7 @@
     private void EmailThoseWhoDidNotOpen()
     {
         if (_mailout is not { } m) return;
-        Selection.Set(m.Recipients.Where(r => r.Code is "Sent" or "Delivered").Select(r => (r.PartyId, r.Name)), (m.Subject, m.Body));
+        Selection.Set(m.Recipients.Where(r => r.Code is "Sent" or "Delivered").Select(r => (r.PartyId, r.Name)), (m.Subject, m.Body, m.BodyHtml));
         Navigation.NavigateTo("mailouts/new");
     }
 

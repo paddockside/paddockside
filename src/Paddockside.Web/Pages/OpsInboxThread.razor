@@ -101,10 +101,8 @@
                 {
                     <p class="text-small text-text-muted">Written by the AI from the fact sheet. Read it, change anything, then send.</p>
                 }
-                <label class="grid gap-1">
-                    <span class="sr-only">Reply to @t.FromName</span>
-                    <textarea class="input min-h-[14rem]" @bind="_reply" @bind:event="oninput"></textarea>
-                </label>
+                <RichTextBox Id="support-reply" Label="@($"Reply to {t.FromName}")" MinHeight="14rem"
+                             Text="@_reply" TextChanged="@(v => _reply = v ?? "")" @bind-Html="_replyHtml" />
                 <div class="flex flex-wrap items-center gap-3">
                     <button type="button" class="btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_reply))" @onclick="SendAsync">Send to @t.FromEmail</button>
                     @if (t.Draft is not null)
@@ -152,6 +150,7 @@
     private SupportThread? _thread;
     private string? _error, _notice, _note;
     private string _reply = "";
+    private string? _replyHtml;
     private bool _busy;
 
     protected override Task OnParametersSetAsync() => LoadAsync();
@@ -161,24 +160,24 @@
         var result = await Api.SupportThreadAsync(Id);
         if (!result.Succeeded) { _error = result.Error; return; }
         _thread = result.Value;
-        _reply = _thread!.Draft ?? "";
+        (_reply, _replyHtml) = (_thread!.Draft ?? "", null);
     }
 
     private async Task SendAsync()
     {
         _busy = true;
         var to = _thread!.FromEmail;
-        var sent = await Api.SendSupportReplyAsync(Id, _reply, _thread.Messages.Count);
+        var sent = await Api.SendSupportReplyAsync(Id, _reply, _thread.Messages.Count, _replyHtml);
         _busy = false;
         if (!sent.Succeeded)
         {
             (_error, _notice) = (sent.Error, null);
-            if (sent.Status == System.Net.HttpStatusCode.Conflict) { var typed = _reply; await LoadAsync(); _reply = typed; }
+            if (sent.Status == System.Net.HttpStatusCode.Conflict) { var typed = (_reply, _replyHtml); await LoadAsync(); (_reply, _replyHtml) = typed; }
             return;
         }
         (_error, _notice) = (null, $"Sent to {to}. It's under Waiting on them until they answer.");
         await LoadAsync();
-        _reply = "";
+        (_reply, _replyHtml) = ("", null);
     }
 
     private async Task RedraftAsync()

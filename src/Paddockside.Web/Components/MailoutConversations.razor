@@ -49,7 +49,8 @@ else
                     {
                         <form class="grid gap-3" @onsubmit="() => SendAsync(c)" @onsubmit:preventDefault aria-label="Answer @c.Name">
                             <label class="field-label" for="answer-@c.RecipientId">Answer @c.Name</label>
-                            <textarea id="answer-@c.RecipientId" class="input min-h-[7rem] py-3" @bind="_body" @bind:event="oninput"></textarea>
+                            <RichTextBox Id="@($"answer-{c.RecipientId}")" Label="@($"Answer {c.Name}")" MinHeight="7rem"
+                                         Text="@_body" TextChanged="@(v => _body = v ?? "")" @bind-Html="_bodyHtml" />
                             <p class="field-hint">Emailed to @c.Address alone. It starts "Hi {first name}," and ends with your signature. What they write back comes here.</p>
                             @if (_error is not null)
                             {
@@ -97,10 +98,11 @@ else
 
     private Guid? _answering, _sent, _failed;
     private string _body = "";
+    private string? _bodyHtml;
     private string? _error;
     private bool _busy;
 
-    private void Open(MailoutConversation c) => (_answering, _sent, _failed, _error, _body) = (c.RecipientId, null, null, null, "");
+    private void Open(MailoutConversation c) => (_answering, _sent, _failed, _error, _body, _bodyHtml) = (c.RecipientId, null, null, null, "", null);
 
     private async Task SendAsync(MailoutConversation c)
     {
@@ -108,9 +110,9 @@ else
         (_busy, _error) = (true, null);
         try
         {
-            var result = await Api.AnswerConversationAsync(c.RecipientId, _body);
+            var result = await Api.AnswerConversationAsync(c.RecipientId, _body, _bodyHtml);
             if (!result.Succeeded) { _error = result.Error; return; }
-            (_answering, _sent, _body) = (null, c.RecipientId, "");
+            (_answering, _sent, _body, _bodyHtml) = (null, c.RecipientId, "", null);
             await OnChanged.InvokeAsync();
         }
         finally

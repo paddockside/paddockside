@@ -1,0 +1,168 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@*
+    A box for writing to people with bold, italic, links and lists (formatted text, David 20 Dec 2026): what staff paste
+    from their Word proformas keeps its bold, lists and hidden links. Looks like the app's other inputs, with a quiet
+    toolbar on top. Bind Text (the plain words, for limits and checks) and Html (the formatting) together; setting Text
+    from outside (a saved draft, the AI's reply) shows those words, and clearing both empties the box.
+*@
+<div class="richtext @Class">
+    <trix-toolbar id="@ToolbarId" class="richtext-toolbar">
+        <div class="richtext-tools" role="group" aria-label="Formatting">
+            <button type="button" class="richtext-tool" data-trix-attribute="bold" data-trix-key="b" title="Bold (Ctrl+B)" aria-label="Bold">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h5a3.5 3.5 0 0 1 0 7H6zM6 11h6a3.5 3.5 0 0 1 0 7H6z" /></svg>
+            </button>
+            <button type="button" class="richtext-tool" data-trix-attribute="italic" data-trix-key="i" title="Italic (Ctrl+I)" aria-label="Italic">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4h-4M11.5 16h-4M11 4 9 16" /></svg>
+            </button>
+            <button type="button" class="richtext-tool" data-trix-attribute="href" data-trix-action="link" data-trix-key="k" title="Link (Ctrl+K)" aria-label="Link">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" /></svg>
+            </button>
+            <span class="richtext-gap" aria-hidden="true"></span>
+            <button type="button" class="richtext-tool" data-trix-attribute="bullet" title="Bulleted list" aria-label="Bulleted list">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5.5h8M8 10h8M8 14.5h8" /><circle cx="4.5" cy="5.5" r="1" /><circle cx="4.5" cy="10" r="1" /><circle cx="4.5" cy="14.5" r="1" /></svg>
+            </button>
+            <button type="button" class="richtext-tool" data-trix-attribute="number" title="Numbered list" aria-label="Numbered list">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5.5h8M8 10h8M8 14.5h8M3.5 4.5l1-.5v3M3.5 9h2l-2 2.5h2M3.5 13h2l-1 1.2a1 1 0 1 1-1 1.3" /></svg>
+            </button>
+            <span class="richtext-gap" aria-hidden="true"></span>
+            <button type="button" class="richtext-tool" data-trix-action="undo" data-trix-key="z" title="Undo (Ctrl+Z)" aria-label="Undo">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4.5 4.5 0 0 1 0 9H9" /></svg>
+            </button>
+            <button type="button" class="richtext-tool" data-trix-action="redo" data-trix-key="shift+z" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 5l3.5 3.5L13 12M16 8.5H8.5a4.5 4.5 0 0 0 0 9H11" /></svg>
+            </button>
+        </div>
+        <div data-trix-dialogs>
+            <div class="richtext-link" data-trix-dialog="href" data-trix-dialog-attribute="href">
+                <label class="field-label" for="@Id-href">Web address for the selected words</label>
+                <input id="@Id-href" class="input" type="url" name="href" placeholder="https://" data-trix-input required />
+                <div class="flex flex-wrap gap-2">
+                    <input type="button" class="btn-primary" value="Add link" data-trix-method="setAttribute" />
+                    <input type="button" class="btn-secondary" value="Remove link" data-trix-method="removeAttribute" />
+                </div>
+            </div>
+        </div>
+    </trix-toolbar>
+    <input type="hidden" id="@Id-value" />
+    <trix-editor @ref="_editor" id="@Id" class="richtext-body" toolbar="@ToolbarId" input="@Id-value" placeholder="@Placeholder"
+                 aria-label="@(Label ?? Placeholder ?? "Message")" style="@(MinHeight is null ? null : $"min-height:{MinHeight}")"></trix-editor>
+</div>
+@if (MaxLength is { } max)
+{
+    <p class="field-hint justify-self-end tabular-nums @(Text?.Length > max ? "font-strong text-status-danger-fg" : "")" aria-live="polite">
+        @((Text?.Length ?? 0).ToString("N0")) of @max.ToString("N0")@(Text?.Length > max ? ": shorten it to send" : "")
+    </p>
+}
+@if (_failed)
+{
+    <p class="field-hint">The formatting tools didn't load. Reload the page to try again.</p>
+}
+
+@code {
+    /// <summary>The box's id, for a label's aria and for tests; one is made up when not given.</summary>
+    [Parameter] public string Id { get; set; } = $"rt-{Guid.NewGuid():N}"[..11];
+
+    /// <summary>What a screen reader calls the box; the visible label stays on the page.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>The plain words: limits, "write something first" and texts go by these.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+
+    /// <summary>The words with their formatting; null when the box is empty.</summary>
+    [Parameter] public string? Html { get; set; }
+
+    [Parameter] public EventCallback<string?> HtmlChanged { get; set; }
+
+    /// <summary>Shows "1,200 of 4,000" under the box, counting the plain words.</summary>
+    [Parameter] public int? MaxLength { get; set; }
+
+    /// <summary>A CSS length, e.g. "10rem".</summary>
+    [Parameter] public string? MinHeight { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private string ToolbarId => $"{Id}-tools";
+
+    private ElementReference _editor;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<RichTextBox>? _self;
+    private bool _failed;
+    private bool _reporting;
+
+    // What the box last showed, so the values coming back from the page after a change aren't loaded again.
+    private string? _shownText;
+    private string? _shownHtml;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/richtext.js");
+            _self = DotNetObjectReference.Create(this);
+            (_shownText, _shownHtml) = (Text, Html);
+            await _module.InvokeVoidAsync("attach", _editor, _self, Html ?? RichText.FromPlain(Text));
+        }
+        catch (JSException)
+        {
+            _failed = true;
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_module is null || _reporting || (Text == _shownText && Html == _shownHtml)) return;
+        // New words from outside: their formatting when the page has it, else the plain words as paragraphs.
+        var html = Html != _shownHtml && Html is not null ? Html : RichText.FromPlain(Text);
+        (_shownText, _shownHtml) = (Text, Html);
+        await _module.InvokeVoidAsync("setHtml", _editor, html);
+    }
+
+    /// <summary>Puts the cursor in the box.</summary>
+    public async Task FocusAsync()
+    {
+        if (_module is not null) await _module.InvokeVoidAsync("focus", _editor);
+    }
+
+    [JSInvokable]
+    public async Task Changed(string html, string text)
+    {
+        var (newHtml, newText) = (html.Length == 0 ? null : html, text.Length == 0 ? null : text);
+        if (newHtml == _shownHtml && newText == _shownText) return;
+        (_shownText, _shownHtml) = (newText, newHtml);
+        _reporting = true;
+        try
+        {
+            await TextChanged.InvokeAsync(newText);
+            await HtmlChanged.InvokeAsync(newHtml);
+        }
+        finally
+        {
+            _reporting = false;
+        }
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("detach", _editor);
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _self?.Dispose();
+    }
+}

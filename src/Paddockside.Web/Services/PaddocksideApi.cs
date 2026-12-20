@@ -176,7 +176,8 @@ public sealed record RecipientLeftOut(Guid PartyId, string Name, string Why);
 /// <param name="ToConfirm">Owners on "share to confirm", sent nothing until their share is set.</param>
 public sealed record RecipientsView(string Category, List<RecipientGoing> Going, List<RecipientLeftOut> LeftOut, int ToConfirm);
 
-public sealed record ComposeRequest(string Audience, string Scope, string? Step, string Channel, IReadOnlyList<Guid> NamedParties, string Body, PromptRequest? Prompt = null);
+public sealed record ComposeRequest(string Audience, string Scope, string? Step, string Channel, IReadOnlyList<Guid> NamedParties, string Body, PromptRequest? Prompt = null,
+    string? BodyHtml = null);
 
 public sealed record Posted(Guid Id, int Recipients);
 
@@ -245,7 +246,7 @@ public sealed record SenderView(string? Address, string? Name, string TenantName
 
 public sealed record MailoutDetail(Guid Id, string Subject, string Body, string Audience, string Sent, string SentBy, Guid? HorseId, string? Horse, string Summary,
     List<MailoutRecipientLine> Recipients, List<MailoutConversation> Conversations, string? Signature = null, List<MailoutAttachmentView>? Attachments = null,
-    Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null);
+    Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null, string? BodyHtml = null);
 
 /// <param name="Size">"340 KB".</param>
 public sealed record MailoutAttachmentView(Guid Id, string FileName, string Size, long Bytes);
@@ -614,9 +615,10 @@ public sealed class PaddocksideApi(HttpClient http)
 
     /// <summary>Photos, video or voice notes onto an event: "Owners" to share them, "Internal" for staff only.</summary>
     public async Task<ApiResult<MediaUploaded>> UploadMediaAsync(Guid eventId, string scope, string caption, string? step,
-        IEnumerable<Microsoft.AspNetCore.Components.Forms.IBrowserFile> files, long maxBytes)
+        IEnumerable<Microsoft.AspNetCore.Components.Forms.IBrowserFile> files, long maxBytes, string? captionHtml = null)
     {
         using var form = new MultipartFormDataContent { { new StringContent(scope), "scope" }, { new StringContent(caption), "caption" } };
+        if (captionHtml is not null) form.Add(new StringContent(captionHtml), "captionHtml");
         if (step is not null) form.Add(new StringContent(step), "step");
         foreach (var file in files)
         {
@@ -629,8 +631,8 @@ public sealed class PaddocksideApi(HttpClient http)
     }
 
     /// <summary>An email's photos and video, shared with the owners as a new post with this caption.</summary>
-    public Task<ApiResult<MediaUploaded>> ShareMediaAsync(Guid itemId, string caption) =>
-        PostAsync<MediaUploaded>($"api/items/{itemId}/share-media", new { caption });
+    public Task<ApiResult<MediaUploaded>> ShareMediaAsync(Guid itemId, string caption, string? captionHtml = null) =>
+        PostAsync<MediaUploaded>($"api/items/{itemId}/share-media", new { caption, captionHtml });
 
     public Task<ApiResult<FactRecorded>> RecordFactAsync(Guid eventId, string? step, string title, string source, IEnumerable<FactFieldInput> fields, string scope, bool tell) =>
         PostAsync<FactRecorded>($"api/events/{eventId}/facts", new { step, title, source, fields = fields.Select(f => new { label = f.Label, value = f.Value }), scope, tell });
@@ -731,8 +733,8 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<List<MailoutSummary>>> MailoutsAsync() => GetAsync<List<MailoutSummary>>("api/mailouts");
 
-    public Task<ApiResult<ConversationAnswered>> AnswerConversationAsync(Guid recipientId, string body) =>
-        PostAsync<ConversationAnswered>($"api/mailouts/conversations/{recipientId}/answer", new { body });
+    public Task<ApiResult<ConversationAnswered>> AnswerConversationAsync(Guid recipientId, string body, string? bodyHtml = null) =>
+        PostAsync<ConversationAnswered>($"api/mailouts/conversations/{recipientId}/answer", new { body, bodyHtml });
 
     /// <summary>Their reply needs no answer: off Today, and nothing sent.</summary>
     public Task<ApiResult<object>> SetConversationAsideAsync(Guid recipientId) => PostAsync<object>($"api/mailouts/conversations/{recipientId}/done", new { });
@@ -743,8 +745,8 @@ public sealed class PaddocksideApi(HttpClient http)
         PostAsync<MailoutPreview>("api/mailouts/preview", new { listIds, statuses, clientIds });
 
     public Task<ApiResult<MailoutCreated>> SendMailoutAsync(string subject, string body, IEnumerable<Guid> listIds, IEnumerable<string> statuses, IEnumerable<Guid> clientIds,
-        Guid? horseId, string? signature, IEnumerable<Guid> attachmentIds) =>
-        PostAsync<MailoutCreated>("api/mailouts", new { subject, body, listIds, statuses, clientIds, horseId, signature, attachmentIds });
+        Guid? horseId, string? signature, IEnumerable<Guid> attachmentIds, string? bodyHtml = null) =>
+        PostAsync<MailoutCreated>("api/mailouts", new { subject, body, listIds, statuses, clientIds, horseId, signature, attachmentIds, bodyHtml });
 
     /// <summary>A file for the mailout being written: stored now, sent with it.</summary>
     public async Task<ApiResult<MailoutAttachmentView>> AttachToMailoutAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file, long maxBytes)
@@ -805,8 +807,8 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<TicketsView>> SaveTicketsAsync(Guid eventId, int? available, IEnumerable<(Guid PartyId, int Given)> lines) =>
         PutAsync<TicketsView>($"api/events/{eventId}/tickets", new { available, lines = lines.Select(l => new { partyId = l.PartyId, given = l.Given }) });
 
-    public Task<ApiResult<TicketsConfirmed>> ConfirmTicketsAsync(Guid eventId, string? note) =>
-        PostAsync<TicketsConfirmed>($"api/events/{eventId}/tickets/confirm", new { note });
+    public Task<ApiResult<TicketsConfirmed>> ConfirmTicketsAsync(Guid eventId, string? note, string? noteHtml = null) =>
+        PostAsync<TicketsConfirmed>($"api/events/{eventId}/tickets/confirm", new { note, noteHtml });
 
     public Task<ApiResult<object>> RecordAnswerAsync(Guid eventId, Guid itemId, Guid partyId, string value) =>
         PostAsync<object>($"api/events/{eventId}/items/{itemId}/answers", new { partyId, value });
@@ -862,24 +864,26 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<SocialInvitationDraft>> InvitationDraftAsync(Guid id) => GetAsync<SocialInvitationDraft>($"api/social/{id}/invitation");
 
-    public Task<ApiResult<SocialInvitationSample>> InvitationSampleAsync(Guid id, string? subject, string? body, string? signature) =>
-        PostAsync<SocialInvitationSample>($"api/social/{id}/invitation/sample", new { subject, body, signature });
+    public Task<ApiResult<SocialInvitationSample>> InvitationSampleAsync(Guid id, string? subject, string? body, string? signature, string? bodyHtml = null) =>
+        PostAsync<SocialInvitationSample>($"api/social/{id}/invitation/sample", new { subject, body, signature, bodyHtml });
 
     /// <summary>The invitation, to exactly these people; anyone invited in the meantime is left out.</summary>
-    public Task<ApiResult<MailoutCreated>> SendInvitationAsync(Guid id, string subject, string body, IEnumerable<Guid> clientIds, string? signature, IEnumerable<Guid> attachmentIds) =>
+    public Task<ApiResult<MailoutCreated>> SendInvitationAsync(Guid id, string subject, string body, IEnumerable<Guid> clientIds, string? signature, IEnumerable<Guid> attachmentIds,
+        string? bodyHtml = null) =>
         PostAsync<MailoutCreated>($"api/social/{id}/invite",
-            new { subject, body, listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds, horseId = (Guid?)null, signature, attachmentIds });
+            new { subject, body, listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds, horseId = (Guid?)null, signature, attachmentIds, bodyHtml });
 
     /// <summary>Who a message to the guests with these answers goes to, and who it can't reach. Sends nothing.</summary>
     public Task<ApiResult<SocialInvitationDraft>> GuestMessageDraftAsync(Guid id, IEnumerable<string> statuses) =>
         GetAsync<SocialInvitationDraft>($"api/social/{id}/message?statuses={Uri.EscapeDataString(string.Join(',', statuses))}");
 
-    public Task<ApiResult<SocialInvitationSample>> GuestMessageSampleAsync(Guid id, string? subject, string? body, string? signature, IEnumerable<string> statuses) =>
-        PostAsync<SocialInvitationSample>($"api/social/{id}/message/sample", new { subject, body, signature, statuses });
+    public Task<ApiResult<SocialInvitationSample>> GuestMessageSampleAsync(Guid id, string? subject, string? body, string? signature, IEnumerable<string> statuses, string? bodyHtml = null) =>
+        PostAsync<SocialInvitationSample>($"api/social/{id}/message/sample", new { subject, body, signature, statuses, bodyHtml });
 
     /// <summary>A message to everyone invited whose answer is one of these, worked out again when it's sent.</summary>
-    public Task<ApiResult<MailoutCreated>> SendGuestMessageAsync(Guid id, string subject, string body, string? signature, IEnumerable<string> statuses, IEnumerable<Guid> attachmentIds) =>
-        PostAsync<MailoutCreated>($"api/social/{id}/message", new { subject, body, signature, statuses, attachmentIds });
+    public Task<ApiResult<MailoutCreated>> SendGuestMessageAsync(Guid id, string subject, string body, string? signature, IEnumerable<string> statuses, IEnumerable<Guid> attachmentIds,
+        string? bodyHtml = null) =>
+        PostAsync<MailoutCreated>($"api/social/{id}/message", new { subject, body, signature, statuses, attachmentIds, bodyHtml });
 
     public Task<ApiResult<List<CalendarEntry>>> CalendarAsync(DateOnly from, DateOnly to) =>
         GetAsync<List<CalendarEntry>>($"api/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
@@ -917,8 +921,8 @@ public sealed class PaddocksideApi(HttpClient http)
     /// <summary>A client's message, or the replies under something sent, needs no answer: it stops waiting.</summary>
     public Task<ApiResult<object>> NoReplyNeededAsync(Guid itemId) => PostAsync<object>($"api/items/{itemId}/no-reply-needed", new { });
 
-    public Task<ApiResult<RepliedToSender>> ReplyToSenderAsync(Guid itemId, string body) =>
-        PostAsync<RepliedToSender>($"api/items/{itemId}/reply-to-sender", new { body });
+    public Task<ApiResult<RepliedToSender>> ReplyToSenderAsync(Guid itemId, string body, string? bodyHtml = null) =>
+        PostAsync<RepliedToSender>($"api/items/{itemId}/reply-to-sender", new { body, bodyHtml });
 
     public Task<ApiResult<List<HorseItem>>> OnTheHorseAsync(Guid horseId) => GetAsync<List<HorseItem>>($"api/horses/{horseId}/unplaced");
 
@@ -1021,7 +1025,8 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<SupportThread>> SupportThreadAsync(Guid id) => GetAsync<SupportThread>($"api/ops/inbox/{id}");
 
-    public Task<ApiResult<object>> SendSupportReplyAsync(Guid id, string text, int seen) => PostAsync<object>($"api/ops/inbox/{id}/send", new { text, seen });
+    public Task<ApiResult<object>> SendSupportReplyAsync(Guid id, string text, int seen, string? textHtml = null) =>
+        PostAsync<object>($"api/ops/inbox/{id}/send", new { text, seen, textHtml });
 
     public Task<ApiResult<object>> RedraftSupportAsync(Guid id, string? note) => PostAsync<object>($"api/ops/inbox/{id}/redraft", new { note });
 

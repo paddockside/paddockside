@@ -17,7 +17,8 @@ else
 {
     <form class="grid gap-3" @onsubmit="SendAsync" @onsubmit:preventDefault>
         <label class="field-label" for="reply-@ItemId">Reply to @(Author ?? "the sender")</label>
-        <textarea id="reply-@ItemId" class="input min-h-[6rem] py-3" @bind="_body" @bind:event="oninput"></textarea>
+        <RichTextBox Id="@($"reply-{ItemId}")" Label="@($"Reply to {Author ?? "the sender"}")" MinHeight="6rem"
+                     Text="@_body" TextChanged="@(v => _body = v ?? "")" @bind-Html="_bodyHtml" />
         <p class="field-hint">Sent by email to them alone. Their answer comes back here.</p>
         @if (_error is not null)
         {
@@ -42,6 +43,7 @@ else
     private bool _open;
     private bool _busy;
     private string _body = "";
+    private string? _bodyHtml;
     private string? _error;
     private string? _sent;
 
@@ -51,9 +53,9 @@ else
         (_busy, _error) = (true, null);
         try
         {
-            var result = await Api.ReplyToSenderAsync(ItemId, _body);
+            var result = await Api.ReplyToSenderAsync(ItemId, _body, _bodyHtml);
             if (!result.Succeeded) { _error = result.Error; return; }
-            (_open, _body, _sent) = (false, "", $"Sent to {result.Value!.To}.");
+            (_open, _body, _bodyHtml, _sent) = (false, "", null, $"Sent to {result.Value!.To}.");
             await OnSent.InvokeAsync();
         }
         finally

@@ -8,9 +8,9 @@ namespace Paddockside.Web.Services;
 public sealed class MailoutSelection
 {
     private List<(Guid Id, string Name)> _people = [];
-    private (string Subject, string Body)? _draft;
+    private (string Subject, string Body, string? BodyHtml)? _draft;
 
-    public void Set(IEnumerable<(Guid Id, string Name)> people, (string Subject, string Body)? draft = null) => (_people, _draft) = (people.ToList(), draft);
+    public void Set(IEnumerable<(Guid Id, string Name)> people, (string Subject, string Body, string? BodyHtml)? draft = null) => (_people, _draft) = (people.ToList(), draft);
 
     public List<(Guid Id, string Name)> Take()
     {
@@ -20,7 +20,7 @@ public sealed class MailoutSelection
     }
 
     /// <summary>The words to start from, if they came with the people; taken once.</summary>
-    public (string Subject, string Body)? TakeDraft()
+    public (string Subject, string Body, string? BodyHtml)? TakeDraft()
     {
         var draft = _draft;
         _draft = null;

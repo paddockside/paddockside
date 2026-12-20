@@ -282,7 +282,7 @@
 
 @if (_draft is { } draft && _event is { } shown)
 {
-    <SocialInvitation EventId="Id" EventTitle="@shown.Event.Title" Draft="draft" @bind-Subject="_subject" @bind-Body="_body" @bind-Signature="_signature" OnClose="SentAsync" />
+    <SocialInvitation EventId="Id" EventTitle="@shown.Event.Title" Draft="draft" @bind-Subject="_subject" @bind-Body="_body" @bind-BodyHtml="_bodyHtml" @bind-Signature="_signature" OnClose="SentAsync" />
 }
 
 @if (_messaging && _event is { } about)
@@ -331,6 +331,7 @@
     private int _places = 1;
     private SocialInvitationDraft? _draft;
     private string _subject = "", _body = "", _signature = "";
+    private string? _bodyHtml;
     private bool _worded;
 
     private List<SocialAttendeeLine> Waiting => _event!.Attendees.Where(a => a.Unsent).ToList();

@@ -144,7 +144,9 @@ public sealed record ComposeDraft(
     /// <summary>A question for owners to answer with buttons, or null.</summary>
     Services.PromptRequest? Prompt = null,
     /// <summary>Photos, video or voice notes to add, with the body as their caption.</summary>
-    IReadOnlyList<Microsoft.AspNetCore.Components.Forms.IBrowserFile>? Files = null);
+    IReadOnlyList<Microsoft.AspNetCore.Components.Forms.IBrowserFile>? Files = null,
+    /// <summary>The body with its formatting (bold, lists, links), or null for plain words.</summary>
+    string? BodyHtml = null);
 
 /// <summary>Labels and colour classes, written out in full so Tailwind finds every class it must build.</summary>
 public static class Marks

@@ -89,7 +89,7 @@ function state() {
     return {
         online: navigator.onLine && !backoff, needsSignIn: stopped === 'signin',
         updates: [...updates.values()].sort((a, b) => a.created - b.created).map(u => ({
-            id: u.id, horseId: u.horseId, horse: u.horse, state: u.state, body: u.body, eventId: u.eventId, options: u.options, error: u.error ?? null,
+            id: u.id, horseId: u.horseId, horse: u.horse, state: u.state, body: u.body, bodyHtml: u.bodyHtml ?? null, eventId: u.eventId, options: u.options, error: u.error ?? null,
             recipients: u.recipients ?? 0, sentEventId: u.sentEventId ?? null, unkept: !!u.unkept,
             files: u.files.map(f => ({
                 key: f.key, name: f.name, kind: f.kind, size: f.size, seconds: f.seconds ?? null, state: f.state, error: f.error ?? null,
@@ -136,10 +136,10 @@ export async function draft(horseId, horse) {
     return { id: update.id, state: state() };
 }
 
-export async function save(id, body, eventId, options) {
+export async function save(id, body, eventId, options, bodyHtml) {
     const update = updates.get(id);
     if (!update || (update.state !== 'draft' && update.state !== 'failed')) return;
-    Object.assign(update, { body, eventId, options });
+    Object.assign(update, { body, bodyHtml: bodyHtml ?? null, eventId, options });
     if (body || update.files.length) await keep(update);
 }
 

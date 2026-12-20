@@ -124,9 +124,9 @@
     }
 
     <div class="flex flex-wrap items-end gap-3">
-        <label class="sr-only" for="@_id-body">@(_files.Count > 0 ? "Caption" : _audience == Audience.InternalNote ? "Note" : "Message")</label>
-        <textarea @ref="_bodyBox" id="@_id-body" class="input min-h-[64px] min-w-0 flex-1 basis-[16rem] rounded-card py-3" rows="2" @bind="_body" @bind:event="oninput"
-                  placeholder="@Placeholder" aria-describedby="@(_error is null ? null : $"{_id}-error")"></textarea>
+        <RichTextBox @ref="_bodyBox" Id="@($"{_id}-body")" Class="min-w-0 flex-1 basis-[16rem]" MinHeight="64px" Placeholder="@Placeholder"
+                     Label="@(_files.Count > 0 ? "Caption" : _audience == Audience.InternalNote ? "Note" : "Message")"
+                     Text="@_body" TextChanged="@(v => _body = v ?? "")" @bind-Html="_bodyHtml" />
         @if (_audience != Audience.Trainer)
         {
             @* The mockup's image button: photos, video or a voice note, with the message as the caption. *@
@@ -154,7 +154,8 @@
     private Channel _channel = Channel.Preferred;
     private string _step = "";
     private string _body = "";
-    private ElementReference _bodyBox;
+    private string? _bodyHtml;
+    private RichTextBox? _bodyBox;
     private bool _focusBody;
     private const string ChoicesExample = "10%\n5%\nTell me more";
     private string? _error;
@@ -277,7 +278,7 @@
     /// </summary>
     public void StartFrom(string body, string? step)
     {
-        (_audience, _scope, _channel, _body, _step, _asking, _error) = (Audience.Owners, Scope.Owners, Channel.Preferred, body, step ?? "", false, null);
+        (_audience, _scope, _channel, _body, _bodyHtml, _step, _asking, _error) = (Audience.Owners, Scope.Owners, Channel.Preferred, body, null, step ?? "", false, null);
         _named.Clear();
         _files.Clear();
         _focusBody = true;
@@ -288,7 +289,7 @@
     {
         if (!_focusBody) return;
         _focusBody = false;
-        await _bodyBox.FocusAsync();
+        if (_bodyBox is not null) await _bodyBox.FocusAsync();
     }
 
     private async Task Submit()
@@ -304,10 +305,10 @@
             : null;
         if (_error is not null) return;
 
-        var draft = new ComposeDraft(_audience, _scope, _step == "" ? null : _step, _channel, _named.ToList(), _body.Trim(), Prompt, _files.ToList());
+        var draft = new ComposeDraft(_audience, _scope, _step == "" ? null : _step, _channel, _named.ToList(), _body.Trim(), Prompt, _files.ToList(), _bodyHtml);
         if (OnSend is not null && !await OnSend(draft)) return;
         _files.Clear();
-        _body = "";
+        (_body, _bodyHtml) = ("", null);
         _named.Clear();
         (_asking, _question, _options) = (false, "", "");
     }

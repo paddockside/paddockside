@@ -1,0 +1,3 @@
+trix 2.1.21 (npm, MIT, 37signals)
+sha512-o6HlcQh1xZJ/LRg5+afPvNbIleWhLA50XB+VpnD9IaBLHLABeA4880IUezxe4YZF47Vw52eWDS/fLP0MAMZ1ZA==
+File: dist/trix.umd.min.js, unchanged. Its trix.css is not used: Styles/app.css (.richtext) styles the box.

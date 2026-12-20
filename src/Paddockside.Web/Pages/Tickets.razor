@@ -123,7 +123,8 @@
             }
             <div class="field">
                 <label class="field-label" for="note">Add a note to everyone told (optional)</label>
-                <textarea id="note" class="input min-h-[5rem] py-3" @bind="_note" placeholder="Collect them from the owners' entrance on Gate 3 by 12:30."></textarea>
+                <RichTextBox Id="note" Label="Note to everyone told" MinHeight="5rem" Placeholder="Collect them from the owners' entrance on Gate 3 by 12:30."
+                             @bind-Text="_note" @bind-Html="_noteHtml" />
             </div>
             <button type="button" class="btn-primary justify-self-start" disabled="@(_busy || ToTell == 0 || Over)" @onclick="ConfirmAsync">Confirm to owners</button>
             @if (Over)
@@ -141,6 +142,7 @@
     private int? _available;
     private readonly Dictionary<Guid, int> _given = [];
     private string? _note;
+    private string? _noteHtml;
     private string? _error;
     private string? _notice;
     private bool _busy;
@@ -221,10 +223,10 @@
         (_busy, _error, _notice) = (true, null, null);
         try
         {
-            var result = await Api.ConfirmTicketsAsync(Id, _note);
+            var result = await Api.ConfirmTicketsAsync(Id, _note, _noteHtml);
             if (!result.Succeeded) { _error = result.Error; return; }
             _notice = $"Told {result.Value!.Told} {(result.Value.Told == 1 ? "owner" : "owners")}. Their messages are on the race, each visible only to them.";
-            _note = null;
+            (_note, _noteHtml) = (null, null);
             var fresh = await Api.TicketsAsync(Id);
             if (fresh.Succeeded) Show(fresh.Value!);
         }

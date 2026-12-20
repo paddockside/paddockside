@@ -61,7 +61,7 @@
                 </div>
                 <div class="field">
                     <label class="field-label" for="message-body">Message</label>
-                    <textarea id="message-body" class="input min-h-[10rem] py-3" value="@_body" @onchange="BodyAsync"></textarea>
+                    <RichTextBox Id="message-body" Label="Message" MinHeight="10rem" Text="@_body" TextChanged="@(v => _body = v ?? "")" Html="@_bodyHtml" HtmlChanged="BodyHtmlAsync" />
                     <span class="field-hint">It starts "Hi {first name},". The event's date and place are added for you; guests with no answer yet, or a maybe, also get the reply buttons.</span>
                 </div>
                 <div class="field">
@@ -123,6 +123,7 @@
     private SocialInvitationDraft? _draft;
     private string? _html, _error;
     private string _subject = "", _body = "", _signature = "";
+    private string? _bodyHtml;
     private bool _busy, _uploading, _worded;
     private readonly HashSet<string> _statuses = ["Coming"];
     private readonly List<MailoutAttachmentView> _files = [];
@@ -155,7 +156,7 @@
 
     private async Task ShowAsync()
     {
-        var result = await Api.GuestMessageSampleAsync(EventId, _subject, _body, _signature, _statuses);
+        var result = await Api.GuestMessageSampleAsync(EventId, _subject, _body, _signature, _statuses, _bodyHtml);
         if (result.Succeeded) _html = result.Value!.Html;
         else _error = result.Error;
     }
@@ -172,10 +173,23 @@
         await ShowAsync();
     }
 
-    private async Task BodyAsync(ChangeEventArgs e)
+    private Task BodyHtmlAsync(string? html)
     {
-        _body = e.Value?.ToString() ?? "";
+        _bodyHtml = html;
+        _ = ShowSoonAsync();
+        return Task.CompletedTask;
+    }
+
+    // The preview follows the words a moment after typing stops, not on every key.
+    private CancellationTokenSource? _pause;
+
+    private async Task ShowSoonAsync()
+    {
+        _pause?.Cancel();
+        var pause = _pause = new CancellationTokenSource();
+        try { await Task.Delay(700, pause.Token); } catch (TaskCanceledException) { return; }
         await ShowAsync();
+        StateHasChanged();
     }
 
     private async Task SignatureAsync(ChangeEventArgs e)
@@ -216,7 +230,7 @@
         _busy = true;
         try
         {
-            var result = await Api.SendGuestMessageAsync(EventId, subject, _body, _signature, _statuses, _files.Select(f => f.Id));
+            var result = await Api.SendGuestMessageAsync(EventId, subject, _body, _signature, _statuses, _files.Select(f => f.Id), _bodyHtml);
             if (result.Succeeded) await OnClose.InvokeAsync(result.Value!.Sending);
             else _error = result.Error;
         }

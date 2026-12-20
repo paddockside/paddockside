@@ -117,8 +117,9 @@
                 </div>
 
                 <div class="field">
-                    <label class="sr-only" for="words">@(update.Files.Count > 0 ? "Words to go with it" : "Message")</label>
-                    <textarea id="words" class="input min-h-[120px] py-3" maxlength="4000" placeholder="@(update.Files.Count > 0 ? "Add a few words, if you like" : "Write something, or just record it")" @bind="_body" @bind:event="oninput" @bind:after="SaveSoon"></textarea>
+                    <RichTextBox Id="words" Label="@(update.Files.Count > 0 ? "Words to go with it" : "Message")" MinHeight="120px" MaxLength="4000"
+                                 Placeholder="@(update.Files.Count > 0 ? "Add a few words, if you like" : "Write something, or just record it")"
+                                 Text="@_body" TextChanged="@(v => _body = v ?? "")" Html="@_bodyHtml" HtmlChanged="BodyHtmlAsync" />
                 </div>
 
                 <div class="grid grid-cols-4 gap-2" role="group" aria-label="Add to this update">
@@ -338,6 +339,13 @@
     private string? _id, _error, _voiceProblem;
     private Guid? _event;
     private string _body = "";
+    private string? _bodyHtml;
+
+    private Task BodyHtmlAsync(string? html)
+    {
+        _bodyHtml = html;
+        return SaveSoon();
+    }
     private Options _o = new();
     private bool _busy, _more, _recording, _paused, _fixing, _discarding, _bind;
     private RecipientsView? _who;
@@ -426,7 +434,7 @@
     {
         _id ??= await Outbox.DraftAsync(Id, _options!.Horse);
         var update = Update;
-        _body = update?.Body ?? "";
+        (_body, _bodyHtml) = (update?.Body ?? "", update?.BodyHtml);
         try { _o = update?.Options is { } kept ? System.Text.Json.JsonSerializer.Deserialize<Options>(kept) ?? new() : new(); }
         catch (System.Text.Json.JsonException) { _o = new(); }
         var keptEvent = update is { HasContent: true } ? Guid.TryParse(update.EventId, out var e) ? e : (Guid?)null : EventFromQuery ?? _options!.Events[0].Id;
@@ -462,7 +470,7 @@
 
     // ---- keeping it ------------------------------------------------------------------------------------------------
 
-    private Task SaveAsync() => _id is null ? Task.CompletedTask : Outbox.SaveAsync(_id, _body, _event, _o);
+    private Task SaveAsync() => _id is null ? Task.CompletedTask : Outbox.SaveAsync(_id, _body, _event, _o, _bodyHtml);
 
     private async Task SaveSoon()
     {
@@ -575,7 +583,7 @@
     private Task GoAsync()
     {
         _fixing = false;
-        return Outbox.SendAsync(_id!, new UpdatePayload(_event, _o.Scope, _o.Step == "" ? null : _o.Step, _o.Channel, _o.Scope == "NamedParties" ? _o.Named : [], _body.Trim(), Prompt));
+        return Outbox.SendAsync(_id!, new UpdatePayload(_event, _o.Scope, _o.Step == "" ? null : _o.Step, _o.Channel, _o.Scope == "NamedParties" ? _o.Named : [], _body.Trim(), Prompt, _bodyHtml));
     }
 
     private void SheetKey(KeyboardEventArgs e)

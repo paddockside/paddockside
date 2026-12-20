@@ -142,3 +142,140 @@
 .validation-message {
   @apply text-status-danger-fg;
 }
+
+/* Formatted text boxes (RichTextBox, 20 Dec 2026): the app's own input with a quiet toolbar on top. Trix's own stylesheet
+   isn't loaded; these are the only looks it gets. */
+@layer components {
+  .richtext {
+    @apply grid w-full overflow-hidden rounded-control border border-border-strong bg-surface-default text-text-primary;
+  }
+
+  .richtext:focus-within {
+    @apply outline outline-[3px] outline-offset-2 outline-focus;
+  }
+
+  .richtext-toolbar {
+    @apply block border-b border-border-subtle bg-surface-sunken;
+  }
+
+  .richtext-tools {
+    @apply flex flex-wrap items-center gap-[2px] px-1 py-1;
+  }
+
+  .richtext-gap {
+    @apply mx-1 h-[20px] w-[1px] bg-border-subtle;
+  }
+
+  /* 36px with a mouse, 44px under a finger. */
+  .richtext-tool {
+    @apply inline-flex h-[36px] w-[36px] items-center justify-center rounded-control text-text-muted transition-colors duration-fast ease-out
+      hover:bg-surface-raised hover:text-text-primary disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+
+  @media (pointer: coarse) {
+    .richtext-tool {
+      @apply h-[44px] w-[44px];
+    }
+
+    /* Seven buttons fit across a phone without the dividers. */
+    .richtext-gap {
+      @apply hidden;
+    }
+  }
+
+  .richtext-tool svg {
+    @apply h-[20px] w-[20px] fill-none stroke-current;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .richtext-tool circle {
+    @apply fill-current stroke-none;
+  }
+
+  .richtext-tool[data-trix-attribute='bold'] svg {
+    stroke-width: 2.2;
+  }
+
+  .richtext-tool[data-trix-active] {
+    @apply bg-surface-raised text-text-primary shadow-raised;
+  }
+
+  .richtext-tool:focus-visible {
+    @apply outline-offset-0;
+  }
+
+  /* The link box opens under the toolbar, where the words are. */
+  .richtext-link {
+    @apply hidden gap-2 border-t border-border-subtle px-3 py-3;
+  }
+
+  .richtext-link[data-trix-active] {
+    @apply grid;
+  }
+
+  .richtext-body {
+    @apply block min-h-[7rem] px-4 py-3 outline-none;
+    overflow-wrap: anywhere;
+  }
+
+  .richtext-body:empty:not(:focus)::before {
+    content: attr(placeholder);
+    @apply pointer-events-none text-text-muted;
+  }
+
+  /* A gap in the box is a paragraph in the email: Trix's blank lines (two line breaks) and its separate blocks
+     (pasted or pre-filled paragraphs) both become the email's paragraphs, so both show as a gap here. */
+  .richtext-body > :where(div) {
+    @apply min-h-[1.5em];
+  }
+
+  .richtext-body > :where(div, ul, ol) + :where(div, ul, ol) {
+    @apply mt-4;
+  }
+
+  .richtext-body :where(ul) {
+    @apply my-2 list-disc pl-6;
+  }
+
+  .richtext-body :where(ol) {
+    @apply my-2 list-decimal pl-6;
+  }
+
+  .richtext-body :where(a) {
+    @apply text-text-primary underline underline-offset-2;
+  }
+
+  .richtext-body :where(strong) {
+    @apply font-strong;
+  }
+}
+
+/* Formatted words on a page (MessageText): the same paragraphs, lists and links as in the box. */
+@layer components {
+  .formatted :where(p) {
+    @apply mb-3 last:mb-0;
+  }
+
+  .formatted :where(ul) {
+    @apply mb-3 list-disc pl-6 last:mb-0;
+  }
+
+  .formatted :where(ol) {
+    @apply mb-3 list-decimal pl-6 last:mb-0;
+  }
+
+  .formatted :where(li) {
+    @apply mb-1;
+  }
+
+  .formatted :where(a) {
+    @apply font-medium underline underline-offset-4;
+    overflow-wrap: anywhere;
+  }
+
+  .formatted :where(strong) {
+    @apply font-strong;
+  }
+}

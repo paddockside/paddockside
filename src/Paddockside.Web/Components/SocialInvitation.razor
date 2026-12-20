@@ -44,7 +44,7 @@
                 </div>
                 <div class="field">
                     <label class="field-label" for="send-body">Message</label>
-                    <textarea id="send-body" class="input min-h-[10rem] py-3" value="@Body" @onchange="BodyAsync"></textarea>
+                    <RichTextBox Id="send-body" Label="Message" MinHeight="10rem" Text="@Body" TextChanged="BodyAsync" Html="@BodyHtml" HtmlChanged="BodyHtmlAsync" />
                     <span class="field-hint">It starts "Hi {first name},". The date, place and reply buttons are added for you.</span>
                 </div>
                 <div class="field">
@@ -118,6 +118,11 @@
 
     [Parameter] public EventCallback<string> BodyChanged { get; set; }
 
+    /// <summary>The message with its formatting, or null for plain words.</summary>
+    [Parameter] public string? BodyHtml { get; set; }
+
+    [Parameter] public EventCallback<string?> BodyHtmlChanged { get; set; }
+
     [Parameter, EditorRequired] public string Signature { get; set; } = "";
 
     [Parameter] public EventCallback<string> SignatureChanged { get; set; }
@@ -138,7 +143,7 @@
 
     private async Task ShowAsync()
     {
-        var result = await Api.InvitationSampleAsync(EventId, Subject, Body, Signature);
+        var result = await Api.InvitationSampleAsync(EventId, Subject, Body, Signature, BodyHtml);
         if (result.Succeeded) _html = result.Value!.Html;
         else _error = result.Error;
     }
@@ -149,10 +154,24 @@
         await ShowAsync();
     }
 
-    private async Task BodyAsync(ChangeEventArgs e)
+    private async Task BodyAsync(string? body) => await BodyChanged.InvokeAsync(body ?? "");
+
+    private async Task BodyHtmlAsync(string? html)
     {
-        await BodyChanged.InvokeAsync(e.Value?.ToString() ?? "");
+        await BodyHtmlChanged.InvokeAsync(html);
+        _ = ShowSoonAsync();
+    }
+
+    // The preview follows the words a moment after typing stops, not on every key.
+    private CancellationTokenSource? _pause;
+
+    private async Task ShowSoonAsync()
+    {
+        _pause?.Cancel();
+        var pause = _pause = new CancellationTokenSource();
+        try { await Task.Delay(700, pause.Token); } catch (TaskCanceledException) { return; }
         await ShowAsync();
+        StateHasChanged();
     }
 
     private async Task SignatureAsync(ChangeEventArgs e)
@@ -192,7 +211,7 @@
         _busy = true;
         try
         {
-            var result = await Api.SendInvitationAsync(EventId, Subject, Body, Draft.Going.Select(g => g.PartyId), Signature, _files.Select(f => f.Id));
+            var result = await Api.SendInvitationAsync(EventId, Subject, Body, Draft.Going.Select(g => g.PartyId), Signature, _files.Select(f => f.Id), BodyHtml);
             if (result.Succeeded) await OnClose.InvokeAsync(result.Value!.Sending);
             else _error = result.Error;
         }

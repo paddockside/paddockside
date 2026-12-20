@@ -208,7 +208,8 @@ else
                                             {
                                                 <form class="grid gap-3 rounded-card border border-border-subtle bg-surface-raised p-4" @onsubmit="() => ShareAsync(item)" @onsubmit:preventDefault>
                                                     <label class="field-label" for="share-@item.Id">Caption for the owners (optional)</label>
-                                                    <textarea id="share-@item.Id" class="input min-h-[64px] py-3" @bind="_shareCaption" placeholder="What the owners are looking at…"></textarea>
+                                                    <RichTextBox Id="@($"share-{item.Id}")" Label="Caption for the owners" MinHeight="64px" Placeholder="What the owners are looking at…"
+                                                                 @bind-Text="_shareCaption" @bind-Html="_shareCaptionHtml" />
                                                     <p class="field-hint">Owners see the photos and video with your caption. The email itself stays with staff.</p>
                                                     <div class="flex flex-wrap gap-3">
                                                         <button type="submit" class="btn-primary min-h-[36px] px-4" disabled="@_busy">Share with owners</button>
@@ -218,7 +219,7 @@ else
                                             }
                                             else
                                             {
-                                                <button type="button" class="btn-secondary min-h-[36px] justify-self-start px-4" @onclick="() => (_sharing, _shareCaption) = (item.Id, null)">
+                                                <button type="button" class="btn-secondary min-h-[36px] justify-self-start px-4" @onclick="() => (_sharing, _shareCaption, _shareCaptionHtml) = (item.Id, null, null)">
                                                     Share @(item.Media.Count == 1 ? "this" : "these") with owners
                                                 </button>
                                             }
@@ -434,13 +435,14 @@ else
         await Load();
     }
     private string? _shareCaption;
+    private string? _shareCaptionHtml;
 
     private async Task ShareAsync(ItemView item)
     {
         (_busy, _error, _saved) = (true, null, null);
         try
         {
-            var result = await Api.ShareMediaAsync(item.Id, _shareCaption ?? "");
+            var result = await Api.ShareMediaAsync(item.Id, _shareCaption ?? "", _shareCaptionHtml);
             if (!result.Succeeded) { _error = result.Error; return; }
             _sharing = null;
             _saved = "Shared with the owners. Those who asked to hear about new photos and videos are told.";
@@ -784,7 +786,7 @@ else
             {
                 // Photos, video or a voice note, with the message as their caption (MediaEndpoints).
                 var shared = draft.Audience == Audience.Owners;
-                var upload = await Api.UploadMediaAsync(Id, shared ? "Owners" : "Internal", draft.Body, draft.Step, files, ComposeBox.MaxFileBytes);
+                var upload = await Api.UploadMediaAsync(Id, shared ? "Owners" : "Internal", draft.Body, draft.Step, files, ComposeBox.MaxFileBytes, draft.BodyHtml);
                 if (!upload.Succeeded) { _error = upload.Error; return false; }
                 _saved = shared
                     ? $"Added {files.Count} {(files.Count == 1 ? "file" : "files")}. Owners see them on their page{(upload.Value!.Recipients > 0 ? $", and {upload.Value.Recipients} {(upload.Value.Recipients == 1 ? "is" : "are")} being told now" : "")}."
@@ -800,7 +802,8 @@ else
                 draft.Channel.ToString(),
                 draft.NamedParties.Select(Guid.Parse).ToList(),
                 draft.Body,
-                draft.Prompt);
+                draft.Prompt,
+                draft.BodyHtml);
             var result = await Api.PostToEventAsync(Id, request);
             if (!result.Succeeded) { _error = result.Error; return false; }
 
