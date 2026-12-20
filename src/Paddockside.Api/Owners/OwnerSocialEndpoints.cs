@@ -26,7 +26,8 @@ public static class OwnerSocialEndpoints
     /// <param name="Message">What their invitation said.</param>
     /// <param name="Full">No places left for someone who isn't coming: a yes goes on the waiting list.</param>
     /// <param name="Emailed">They have an invitation in their email, to reply to with a question.</param>
-    public sealed record MyInvitationPage(MyInvitation Event, int Places, int MostPlaces, string? Note, string? Message, bool Full, bool Emailed);
+    public sealed record MyInvitationPage(MyInvitation Event, int Places, int MostPlaces, string? Note, string? Message, bool Full, bool Emailed,
+        string? MessageHtml = null);
 
     public sealed record AnswerRequest(string Answer, int Places, string? Note);
 
@@ -91,9 +92,11 @@ public static class OwnerSocialEndpoints
 
     private static async Task<MyInvitationPage> PageAsync(SocialEvent e, SocialAttendee a, PaddocksideDbContext db, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var message = a.MailoutId is { } sent ? await db.Mailouts.AsNoTracking().Where(m => m.Id == sent).Select(m => m.Body).SingleOrDefaultAsync(cancellationToken) : null;
+        var sentMessage = a.MailoutId is { } sent ? await db.Mailouts.AsNoTracking().Where(m => m.Id == sent).Select(m => new { m.Body, m.BodyHtml }).SingleOrDefaultAsync(cancellationToken) : null;
+        var message = sentMessage?.Body;
         var left = await SocialEndpoints.PlacesLeftAsync(db, e, a, cancellationToken);
-        return new MyInvitationPage(View(e, a, now), a.Places, Math.Max(SocialEndpoints.UsualPlaces, a.Places), a.Note, message, left == 0 && !a.Counts, a.MailoutId is not null);
+        return new MyInvitationPage(View(e, a, now), a.Places, Math.Max(SocialEndpoints.UsualPlaces, a.Places), a.Note, message, left == 0 && !a.Counts, a.MailoutId is not null,
+            Formatted.Show(sentMessage?.BodyHtml));
     }
 
     private static MyInvitation View(SocialEvent e, SocialAttendee a, DateTimeOffset now)

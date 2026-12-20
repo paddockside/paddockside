@@ -24,7 +24,8 @@ public static class MailoutConversations
     /// <param name="Delivery">Staff's: "Sending", "Sent", "Delivered", "Opened", "Bounced" or "Not sent".</param>
     /// <param name="Note">Why it didn't go, or who said a reply needs no answer.</param>
     /// <param name="Files">What came attached (names only).</param>
-    public sealed record Message(Guid Id, bool Out, string Who, string At, string Body, string? Delivery = null, string? Note = null, IReadOnlyList<string>? Files = null);
+    public sealed record Message(Guid Id, bool Out, string Who, string At, string Body, string? Delivery = null, string? Note = null, IReadOnlyList<string>? Files = null,
+        string? BodyHtml = null);
 
     /// <param name="Address">Where an answer goes: the address they last wrote from.</param>
     /// <param name="Waiting">They wrote last, and it hasn't been answered or set aside.</param>
@@ -64,7 +65,7 @@ public static class MailoutConversations
                 var messages = g.Select(r => (At: r.ReceivedAt, Message: new Message(r.Id, false, name, Words.Recently(r.ReceivedAt, now), r.Body,
                         Note: r.SetAsideBy is { } by ? $"No answer needed ({by})" : null,
                         Files: files.GetValueOrDefault(r.InboundMessageId) is { Count: > 0 } f ? f : null)))
-                    .Concat(answers[g.Key].Select(a => (At: a.CreatedAt, Message: new Message(a.Id, true, a.Author, Words.Recently(a.CreatedAt, now), a.Body, Delivery(a), a.Note))))
+                    .Concat(answers[g.Key].Select(a => (At: a.CreatedAt, Message: new Message(a.Id, true, a.Author, Words.Recently(a.CreatedAt, now), a.Body, Delivery(a), a.Note, BodyHtml: Formatted.Show(a.BodyHtml)))))
                     .OrderBy(x => x.At).Select(x => x.Message).ToList();
                 return (latest.ReceivedAt, Conversation: new Conversation(g.Key, latest.PartyId, name, latest.FromAddress, g.Any(r => r.Waiting), messages));
             })

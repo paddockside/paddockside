@@ -56,7 +56,8 @@ public static class MailoutEndpoints
 
     public sealed record MailoutDetail(Guid Id, string Subject, string Body, string Audience, string Sent, string SentBy, Guid? HorseId, string? Horse,
         string Summary, IReadOnlyList<RecipientLine> Recipients, IReadOnlyList<MailoutConversations.Conversation> Conversations, string? Signature = null,
-        IReadOnlyList<AttachmentView>? Attachments = null, Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null);
+        IReadOnlyList<AttachmentView>? Attachments = null, Guid? SocialEventId = null, string? SocialEvent = null, MailoutStats? Stats = null,
+        string? BodyHtml = null);
 
     public sealed record Created(Guid Id, int Sending);
 
@@ -221,7 +222,8 @@ public static class MailoutEndpoints
                 .Select(r => new RecipientLine(r.PartyId, names.GetValueOrDefault(r.PartyId) ?? "Unknown", r.Address, StatusWords(r.Status), r.Note,
                     Formatting.Words.Recently(r.StatusAt, now), r.Status.ToString()))
                 .ToList(),
-            conversations, mailout.Signature, files.Select(ToView).ToList(), mailout.SocialEventId, social, Stats(mailout, recipients, conversations.Count)));
+            conversations, mailout.Signature, files.Select(ToView).ToList(), mailout.SocialEventId, social, Stats(mailout, recipients, conversations.Count),
+            Formatted.Show(mailout.BodyHtml)));
     }
 
     /// <summary>Opens are counted in 4-hour steps over the first 2 days.</summary>

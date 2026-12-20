@@ -50,7 +50,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         else
         {
             html.Append(Paragraph($"Hi {recipient.FirstName},"));
-            foreach (var paragraph in Paragraphs(message.Body)) html.Append(Paragraph(paragraph));
+            html.Append(Body(message.Body, message.BodyHtml, EmailPalette.For(tenant.BrandColour).Line, linked: false));
         }
 
         if (message.Prompt is { } prompt)
@@ -97,7 +97,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
 
         var html = new StringBuilder();
         html.Append(Paragraph($"Hi {recipient.FirstName},"));
-        foreach (var paragraph in Paragraphs(message.Body)) html.Append(Paragraph(paragraph));
+        html.Append(Body(message.Body, message.BodyHtml, EmailPalette.For(tenant.BrandColour).Line, linked: false));
         html.Append(signature.Html);
 
         var text = new StringBuilder().AppendLine($"Hi {recipient.FirstName},").AppendLine();
@@ -265,6 +265,17 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
             TextFrame(body + "\n\n", null, Senders.Product, null, why));
     }
 
+    /// <summary>An operator's answer to support@: a notice from Paddockside, with its formatting when it has some.</summary>
+    public RenderedEmail RenderSupportReply(string subject, string plain, string? html)
+    {
+        const string why = "You're receiving this because you wrote to Paddockside.";
+        if (html is null) return RenderNotice(subject, plain, why);
+        var body = Body(plain, html, EmailPalette.For(null).Line, linked: true);
+        return new RenderedEmail(subject,
+            Frame(EmailBrand.Product, subject, Preview(plain), subject, null, body, null, why),
+            TextFrame(plain + "\n\n", null, Senders.Product, null, why));
+    }
+
     /// <summary>
     /// A mailout to one client: the business's own email, with a reply that comes back to the mailout and an
     /// unsubscribe link in the footer (messaging-channels.md §7). No portal link: most people on a list have none. An
@@ -277,7 +288,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var html = new StringBuilder();
         html.Append(Paragraph($"Hi {recipient.FirstName},"));
         var linkColour = EmailPalette.For(tenant.BrandColour).Line;
-        foreach (var paragraph in Paragraphs(mailout.Body)) html.Append(LinkedParagraph(paragraph, linkColour));
+        html.Append(Body(mailout.Body, mailout.BodyHtml, linkColour, linked: true));
         if (rsvp is { Buttons: true })
         {
             var palette = EmailPalette.For(tenant.BrandColour);
@@ -312,7 +323,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
         var whyLine = $"You are receiving this because you wrote to {tenant.Name}.";
 
         var html = new StringBuilder().Append(Paragraph($"Hi {recipient.FirstName},"));
-        foreach (var paragraph in Paragraphs(answer.Body)) html.Append(LinkedParagraph(paragraph, EmailPalette.For(tenant.BrandColour).Line));
+        html.Append(Body(answer.Body, answer.BodyHtml, EmailPalette.For(tenant.BrandColour).Line, linked: true));
         foreach (var paragraph in Paragraphs(answer.Signature)) html.Append(Paragraph(paragraph));
 
         var text = new StringBuilder().AppendLine($"Hi {recipient.FirstName},").AppendLine();
@@ -366,6 +377,18 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
     private static readonly string Font = $"font-family:{E(T.FontUi)}";
 
     private static string Paragraph(string text) => $"<p style=\"margin:0 0 {T.Space4};\">{Lines(text)}</p>";
+
+    /// <summary>
+    /// The words of a message: its formatting when staff wrote some (formatted text, 20 Dec 2026), cleaned again here and given
+    /// the email's own styles; otherwise its plain paragraphs as before, with web addresses as links where <paramref name="linked"/>.
+    /// </summary>
+    private static string Body(string plain, string? html, string linkColour, bool linked)
+    {
+        if (html is not null && FormattedText.ForEmail(html, linkColour, $"margin:0 0 {T.Space4};") is { Length: > 0 } formatted) return formatted;
+        var paragraphs = new StringBuilder();
+        foreach (var paragraph in Paragraphs(plain)) paragraphs.Append(linked ? LinkedParagraph(paragraph, linkColour) : Paragraph(paragraph));
+        return paragraphs.ToString();
+    }
 
     /// <summary>A web address written in the words (https://…): a punctuation mark after it stays outside the link.</summary>
     private static readonly System.Text.RegularExpressions.Regex WebAddress =

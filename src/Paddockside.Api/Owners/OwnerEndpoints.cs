@@ -40,7 +40,7 @@ public static class OwnerEndpoints
     /// <param name="Mine">Something they wrote themselves ("Contact {tenant}"), shown as theirs.</param>
     public sealed record OwnerItem(Guid Id, string Kind, string At, string? Title, string Body, string? Author, string? Source,
         IReadOnlyList<OwnerField> Fields, string? Corrected, IReadOnlyList<OwnerReply> Replies, bool CanReply, bool Unread, bool Mine,
-        OwnerPrompt? Prompt = null, IReadOnlyList<Events.EventEndpoints.MediaView>? Media = null);
+        OwnerPrompt? Prompt = null, IReadOnlyList<Events.EventEndpoints.MediaView>? Media = null, string? BodyHtml = null);
 
     /// <summary>The message's question, the buttons to answer it, and their own answer so far.</summary>
     public sealed record OwnerPrompt(string Kind, string Question, IReadOnlyList<string> Answers, string? Mine);
@@ -260,7 +260,8 @@ public static class OwnerEndpoints
                     IsUnread(i, party.Id, read),
                     mine,
                     i.Prompt is { } p && CanReplyTo(i) ? new OwnerPrompt(p.Kind.ToString(), p.Question, p.Answers, myAnswers.GetValueOrDefault(i.Id)) : null,
-                    media[i.Id].Select(Events.EventEndpoints.ToView).ToList());
+                    media[i.Id].Select(Events.EventEndpoints.ToView).ToList(),
+                    Formatted.Show(i.BodyHtml));
             })
             .ToList());
 

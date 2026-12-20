@@ -49,7 +49,8 @@ public static class EventEndpoints
         string? FromRole = null,
         bool CanTagSender = false,
         string? SendOnStep = null,
-        bool AwaitingReply = false);
+        bool AwaitingReply = false,
+        string? BodyHtml = null);
 
     /// <summary>One photo, video or voice note; its file is at /api/media/{Id}.</summary>
     public sealed record MediaView(Guid Id, string Kind, string ContentType, string FileName, long Length);
@@ -212,7 +213,8 @@ public static class EventEndpoints
                     i.Direction == StreamItemDirection.Inbound && RoleOf(i) is { } role ? HorseContact.Label(role) : null,
                     i is { Direction: StreamItemDirection.Inbound, InReplyToId: null } && i.Channel is not null && RoleOf(i) is null,
                     i is { Direction: StreamItemDirection.Inbound, InReplyToId: null } ? SendOn(i) : null,
-                    awaiting.Contains(i.Id) || replies[i.Id].Any(r => awaiting.Contains(r.Id)));
+                    awaiting.Contains(i.Id) || replies[i.Id].Any(r => awaiting.Contains(r.Id)),
+                    Formatted.Show(i.BodyHtml));
             })
             .ToList();
 

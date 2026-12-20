@@ -50,7 +50,7 @@ public static class HorseEndpoints
     /// <param name="FromRole">Who the sender is to the horse ("Trainer"), once staff have said.</param>
     /// <param name="CanTagSender">Came in from someone the horse doesn't know yet: staff can say who they are.</param>
     public sealed record HorseItem(Guid Id, string Kind, string At, string? Title, string Body, string? Author, string? Channel, bool CanReplyToSender = false,
-        IReadOnlyList<HorseReply>? Replies = null, IReadOnlyList<Events.EventEndpoints.MediaView>? Media = null, string? FromRole = null, bool CanTagSender = false);
+        IReadOnlyList<HorseReply>? Replies = null, IReadOnlyList<Events.EventEndpoints.MediaView>? Media = null, string? FromRole = null, bool CanTagSender = false, string? BodyHtml = null);
 
     public sealed record HorseReply(string Author, string At, string Body);
 
@@ -182,7 +182,8 @@ public static class HorseEndpoints
             replies[i.Id].Select(r => new HorseReply(r.AuthorName ?? "Unknown", Words.Recently(r.OccurredAt, now), r.Body)).ToList(),
             media[i.Id].Select(Events.EventEndpoints.ToView).ToList(),
             i.Direction == StreamItemDirection.Inbound ? RoleOf(i) : null,
-            i.Direction == StreamItemDirection.Inbound && i.Channel is not null && RoleOf(i) is null)).ToList());
+            i.Direction == StreamItemDirection.Inbound && i.Channel is not null && RoleOf(i) is null,
+            Formatted.Show(i.BodyHtml))).ToList());
     }
 
     public static EventSummary Summarise(DomainEvent e, IEnumerable<string?> stepCodes, DateTimeOffset? lastActivity, DateTimeOffset now)

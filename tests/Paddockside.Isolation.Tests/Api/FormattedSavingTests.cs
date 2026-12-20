@@ -107,6 +107,45 @@ public sealed partial class OwnerSignInTests
         Assert.EndsWith(".\n\n" + Plain, message.Body);
     }
 
+    private static List<string> BodyHtmls(string json)
+    {
+        var found = new List<string>();
+        void Walk(System.Text.Json.JsonElement e)
+        {
+            if (e.ValueKind == System.Text.Json.JsonValueKind.Object)
+                foreach (var p in e.EnumerateObject())
+                    if (p.Name == "bodyHtml" && p.Value.ValueKind == System.Text.Json.JsonValueKind.String) found.Add(p.Value.GetString()!);
+                    else Walk(p.Value);
+            else if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var item in e.EnumerateArray()) Walk(item);
+        }
+        Walk(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        return found;
+    }
+
+    [Fact]
+    public async Task Owner_and_staff_views_return_cleaned_html()
+    {
+        var seed = await SeedAsync();
+        await using (var context = db.ContextFor(seed.TenantId))
+        {
+            // Written straight to the database, past the cleaning: the screens clean it again.
+            (await context.StreamItems.SingleAsync(i => i.Id == seed.MessageId)).SetFormatted("<p>Hi <strong>all</strong></p><script>steal()</script><img src=x onerror=steal()>");
+            await context.SaveChangesAsync();
+        }
+
+        using var ann = await SignInAsync(seed.AnnEmail);
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var owners = await ann.GetStringAsync($"/api/my/events/{seed.EventId}");
+        var staffs = await staff.GetStringAsync($"/api/events/{seed.EventId}");
+
+        foreach (var page in new[] { owners, staffs })
+        {
+            Assert.Contains("<p>Hi <strong>all</strong></p>", BodyHtmls(page));
+            Assert.DoesNotContain("steal", page);
+        }
+    }
+
     [Fact]
     public async Task A_formatted_mailout_saves_clean_html_and_plain()
     {
