@@ -486,7 +486,7 @@
             var result = await Api.InvitationDraftAsync(Id);
             if (!result.Succeeded) { _error = result.Error; return; }
             // Words typed and then "Not yet" are still there; who it goes to is always fresh.
-            if (!_worded) (_subject, _body, _signature, _worded) = (result.Value!.Subject, result.Value.Body, result.Value.Signature, true);
+            if (!_worded) (_subject, _body, _bodyHtml, _signature, _worded) = (result.Value!.Subject, result.Value.Body, result.Value.BodyHtml, result.Value.Signature, true);
             _draft = result.Value;
         }
         finally

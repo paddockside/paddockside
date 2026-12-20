@@ -46,6 +46,19 @@ public sealed partial record FormattedText(string Html, string Plain)
         Rename(first, "b", "strong");
         Rename(first, "i", "em");
         Rename(first, "div", "p");
+        // Pasted headings, quotes and preformatted text aren't allowed but are paragraphs of their own (Word's Heading 1 is h1).
+        foreach (var pre in first.QuerySelectorAll("pre"))
+            foreach (var text in pre.Descendants<IText>().Where(t => t.Data.Contains('\n')).ToList())
+            {
+                var lines = text.Data.Replace("\r\n", "\n").Split('\n');
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    if (i > 0) text.Parent!.InsertBefore(first.CreateElement("br"), text);
+                    text.Parent!.InsertBefore(first.CreateTextNode(lines[i]), text);
+                }
+                text.RemoveFromParent();
+            }
+        foreach (var block in new[] { "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre" }) Rename(first, block, "p");
         var body = first.Body?.InnerHtml ?? "";
 
         // The allow-list, then tidy what it leaves.
@@ -86,16 +99,45 @@ public sealed partial record FormattedText(string Html, string Plain)
     }
 
     /// <summary>Cleaned formatting with an email's inline styles: paragraph spacing, list indents, links in the business's colour.</summary>
-    public static string ForEmail(string html, string linkColour, string paragraphStyle)
+    public static string ForEmail(string html, string linkColour, string paragraphStyle, bool linkAddresses = false)
     {
         if (Clean(html) is not { } clean) return "";
-        var root = Parser.ParseDocument($"<body>{clean.Html}</body>").Body!;
+        var document = Parser.ParseDocument($"<body>{clean.Html}</body>");
+        var root = document.Body!;
+        if (linkAddresses) LinkAddresses(document, root);
         foreach (var p in root.QuerySelectorAll("p")) p.SetAttribute("style", paragraphStyle);
         foreach (var list in root.QuerySelectorAll("ul, ol")) list.SetAttribute("style", "margin:0 0 16px;padding-left:24px;");
         foreach (var item in root.QuerySelectorAll("li")) item.SetAttribute("style", "margin:0 0 4px;");
         foreach (var link in root.QuerySelectorAll("a")) link.SetAttribute("style", $"color:{linkColour};text-decoration:underline;word-break:break-word;");
         return root.InnerHtml;
     }
+
+    /// <summary>A web address typed or pasted as words (https://…) becomes a link, as plain mailouts have since 3 Dec 2026; a punctuation mark after it stays outside.</summary>
+    private static void LinkAddresses(IDocument document, IElement root)
+    {
+        foreach (var text in root.Descendants<IText>().Where(t => t.ParentElement?.Closest("a") is null).ToList())
+        {
+            var matches = WebAddress().Matches(text.Data);
+            if (matches.Count == 0) continue;
+            var at = 0;
+            foreach (System.Text.RegularExpressions.Match m in matches)
+            {
+                text.Parent!.InsertBefore(document.CreateTextNode(text.Data[at..m.Index]), text);
+                var link = document.CreateElement("a");
+                link.SetAttribute("href", m.Value);
+                link.SetAttribute("target", "_blank");
+                link.SetAttribute("rel", "noopener noreferrer");
+                link.TextContent = m.Value;
+                text.Parent!.InsertBefore(link, text);
+                at = m.Index + m.Length;
+            }
+            text.Parent!.InsertBefore(document.CreateTextNode(text.Data[at..]), text);
+            text.RemoveFromParent();
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"https?://[^\s<>""]+?(?=[.,;:!?)\]""']*(?:\s|$))", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex WebAddress();
 
     private static void Rename(IDocument document, string from, string to)
     {

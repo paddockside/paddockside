@@ -161,6 +161,31 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(Plain, mailout.Body);
         Assert.Equal(Clean, mailout.BodyHtml);
     }
+
+    private sealed record InvitationAgain(string Body, string? BodyHtml);
+
+    [Fact]
+    public async Task The_next_invitation_starts_from_the_last_ones_formatting()
+    {
+        // Final review: a proforma invitation sent with hidden links came back for the next round as plain words with addresses.
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var day = DateTime.Today.AddDays(30).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var made = await (await staff.PostApiAsync("/api/social", new { title = "Formatted day", kind = "Golf", date = day })).Content.ReadFromJsonAsync<Made>();
+        await staff.PostApiAsync($"/api/social/{made!.Id}/attendees", new { clientIds = new[] { seed.AnnId } });
+        var sent = await staff.PostApiAsync($"/api/social/{made.Id}/invite", new
+        {
+            subject = "Come along", body = "x", signature = "", clientIds = new[] { seed.AnnId },
+            bodyHtml = "<p>See <a href=\"https://r.test/day\">the day</a></p><script>x()</script>",
+        });
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+
+        var next = (await staff.GetFromJsonAsync<InvitationAgain>($"/api/social/{made.Id}/invitation"))!;
+        Assert.Equal("See the day (https://r.test/day)", next.Body);
+        Assert.Equal("<p>See <a href=\"https://r.test/day\" target=\"_blank\" rel=\"noopener noreferrer\">the day</a></p>", next.BodyHtml);
+    }
+
+    private sealed record Made(Guid Id);
 }
 
 public sealed partial class SupportInboxTests

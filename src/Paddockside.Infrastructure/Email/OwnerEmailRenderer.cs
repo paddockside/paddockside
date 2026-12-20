@@ -384,7 +384,7 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
     /// </summary>
     private static string Body(string plain, string? html, string linkColour, bool linked)
     {
-        if (html is not null && FormattedText.ForEmail(html, linkColour, $"margin:0 0 {T.Space4};") is { Length: > 0 } formatted) return formatted;
+        if (html is not null && FormattedText.ForEmail(html, linkColour, $"margin:0 0 {T.Space4};", linkAddresses: linked) is { Length: > 0 } formatted) return formatted;
         var paragraphs = new StringBuilder();
         foreach (var paragraph in Paragraphs(plain)) paragraphs.Append(linked ? LinkedParagraph(paragraph, linkColour) : Paragraph(paragraph));
         return paragraphs.ToString();

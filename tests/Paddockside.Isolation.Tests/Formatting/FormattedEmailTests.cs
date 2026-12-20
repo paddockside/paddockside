@@ -79,6 +79,19 @@ public sealed class FormattedEmailTests
     }
 
     [Fact]
+    public void A_web_address_typed_into_a_formatted_mailout_is_still_a_link()
+    {
+        // Final review: the editor doesn't link a typed address, and mailouts have linked them since 3 Dec 2026.
+        var mailout = new Mailout(Tenant.Id, "News", "Sign up at https://r.test/form. Or see the replay (https://r.test/replay)", "Everyone", "Kate", DateTimeOffset.UtcNow);
+        mailout.SetFormatted("<p><strong>Sign up</strong> at https://r.test/form. Or see <a href=\"https://r.test/replay\">the replay</a></p>");
+        var email = Renderer.RenderMailout(Tenant, mailout, Owner, "https://app.test/unsubscribe");
+        Assert.Contains(">https://r.test/form</a>.", email.Html);
+        Assert.Contains("<a href=\"https://r.test/form\"", email.Html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(email.Html, "href=\"https://r.test/replay\""));
+        Assert.Contains("<strong>Sign up</strong>", email.Html);
+    }
+
+    [Fact]
     public void A_mailout_answer_email_shows_formatting_and_the_text_part_is_plain()
     {
         var mailout = new Mailout(Tenant.Id, "News", "Hello", "Everyone", "Kate", DateTimeOffset.UtcNow);

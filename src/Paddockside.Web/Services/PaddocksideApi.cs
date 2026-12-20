@@ -71,7 +71,8 @@ public sealed record SocialGuest(Guid PartyId, string Name, string Email);
 
 public sealed record SocialLeftOut(string Name, string Why);
 
-public sealed record SocialInvitationDraft(string Subject, string Body, string Signature, List<SocialGuest> Going, List<SocialLeftOut> LeftOut, string? Problem);
+public sealed record SocialInvitationDraft(string Subject, string Body, string Signature, List<SocialGuest> Going, List<SocialLeftOut> LeftOut, string? Problem,
+    string? BodyHtml = null);
 
 public sealed record SocialInvitationSample(string Html);
 

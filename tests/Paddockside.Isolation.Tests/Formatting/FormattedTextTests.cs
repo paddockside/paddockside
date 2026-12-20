@@ -68,6 +68,15 @@ public sealed class FormattedTextTests
     }
 
     [Fact]
+    public void Pasted_headings_quotes_and_preformatted_text_stay_separate_paragraphs()
+    {
+        // Final review: Word's Heading 1 arrives as h1, which isn't allowed, and ran into the next line.
+        var clean = FormattedText.Clean("<h1>Race day</h1><h2>Randwick</h2><blockquote>Gates open 11</blockquote><pre>Barrier 4\nJockey booked</pre>")!;
+        Assert.Equal("<p>Race day</p><p>Randwick</p><p>Gates open 11</p><p>Barrier 4<br>Jockey booked</p>", clean.Html);
+        Assert.Equal("Race day\n\nRandwick\n\nGates open 11\n\nBarrier 4\nJockey booked", clean.Plain);
+    }
+
+    [Fact]
     public void Divs_and_b_i_become_paragraphs_strong_em()
     {
         var text = FormattedText.Clean("<div><b>Bold</b> and <i>it</i></div><div>Next</div>")!;

@@ -58,7 +58,9 @@ public static class SocialEndpoints
 
     /// <summary>The invitation, ready to check and send: its words, who it goes to and who it can't reach.</summary>
     /// <param name="Problem">Why nothing can be sent at the moment, if so.</param>
-    public sealed record InvitationDraft(string Subject, string Body, string Signature, IReadOnlyList<Guest> Going, IReadOnlyList<LeftOut> LeftOut, string? Problem);
+    /// <param name="BodyHtml">The last invitation's formatting, cleaned, so the next round starts from it (formatted text).</param>
+    public sealed record InvitationDraft(string Subject, string Body, string Signature, IReadOnlyList<Guest> Going, IReadOnlyList<LeftOut> LeftOut, string? Problem,
+        string? BodyHtml = null);
 
     public sealed record WordingRequest(string? Subject, string? Body, string? Signature, string? BodyHtml = null);
 
@@ -374,7 +376,8 @@ public static class SocialEndpoints
             parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, p.PrimaryEmail!.Value)).ToList(),
             parties.Where(p => Excluded(p) is not null).Select(p => new LeftOut(p.DisplayName, Excluded(p)!)).ToList(),
             e.Status != SocialStatus.Open ? "This event isn't open. Open it again to send invitations."
-            : !email.CanBroadcast ? "Invitations can't be sent yet: Postmark's broadcast stream needs setting up first." : null));
+            : !email.CanBroadcast ? "Invitations can't be sent yet: Postmark's broadcast stream needs setting up first." : null,
+            Formatted.Show(last?.BodyHtml)));
     }
 
     /// <summary>The email as the first person it goes to would get it. Nothing is saved or sent, and its buttons do nothing.</summary>
