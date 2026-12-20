@@ -33,7 +33,7 @@ else if (Item.Mine)
                     <span class="text-small text-text-muted">@Item.At</span>
                 }
             </p>
-            <p class="whitespace-pre-line break-words">@Item.Body</p>
+            <MessageText Text="@Item.Body" Html="@Item.BodyHtml" />
             <p class="text-small font-strong text-action-primary-bg">@TenantName has @(Preview ? "their" : "your") message</p>
         </div>
     </article>
@@ -69,7 +69,7 @@ else
 
         @if (!string.IsNullOrWhiteSpace(Item.Body))
         {
-            <div class="whitespace-pre-line break-words">@Item.Body</div>
+            <MessageText Text="@Item.Body" Html="@Item.BodyHtml" />
         }
 
         @if (Item.Prompt is { } prompt)

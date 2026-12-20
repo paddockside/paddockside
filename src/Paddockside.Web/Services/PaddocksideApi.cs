@@ -118,7 +118,8 @@ public sealed record ItemView(
     string? FromRole = null,
     bool CanTagSender = false,
     string? SendOnStep = null,
-    bool AwaitingReply = false);
+    bool AwaitingReply = false,
+    string? BodyHtml = null);
 
 /// <summary>Client messages nobody has answered: "2 waiting for a reply · Sam Example, today, 3:15 pm · Randwick".</summary>
 /// <param name="Fresh">The newest came in within 72 hours: it stands out; after that it's greyed.</param>
@@ -234,7 +235,8 @@ public sealed record MailoutRecipientLine(Guid PartyId, string Name, string? Add
 public sealed record MailoutStats(int Sent, int Sending, int Delivered, int Opened, int Replied, int Bounced, int LeftOut, int NotOpened, List<int> Opens);
 
 /// <param name="Out">Staff's answer; otherwise what they wrote.</param>
-public sealed record MailoutMessage(Guid Id, bool Out, string Who, string At, string Body, string? Delivery = null, string? Note = null, List<string>? Files = null);
+public sealed record MailoutMessage(Guid Id, bool Out, string Who, string At, string Body, string? Delivery = null, string? Note = null, List<string>? Files = null,
+    string? BodyHtml = null);
 
 /// <summary>What one person wrote back to a mailout or invitation, and staff's answers.</summary>
 public sealed record MailoutConversation(Guid RecipientId, Guid PartyId, string Name, string Address, bool Waiting, List<MailoutMessage> Messages);
@@ -491,7 +493,8 @@ public sealed record OwnerTenant(Guid Id, string Name, bool Current);
 /// <summary>One of their social events, and where their answer is up to.</summary>
 public sealed record MyInvitation(Guid Id, string Title, string Kind, string When, string? Venue, string Answer, string Line, bool CanAnswer, bool NeedsAnswer);
 
-public sealed record MyInvitationPage(MyInvitation Event, int Places, int MostPlaces, string? Note, string? Message, bool Full, bool Emailed);
+public sealed record MyInvitationPage(MyInvitation Event, int Places, int MostPlaces, string? Note, string? Message, bool Full, bool Emailed,
+    string? MessageHtml = null);
 
 public sealed record OwnerSession(string Name, string? Email, string? Mobile, string TenantName, string? TenantLogoUrl, List<OwnerTenant> Tenants,
     string? TenantSquareLogoUrl = null);
@@ -507,7 +510,7 @@ public sealed record OwnerReply(string Author, string At, string Body);
 
 public sealed record OwnerItem(Guid Id, string Kind, string At, string? Title, string Body, string? Author, string? Source,
     List<OwnerField> Fields, string? Corrected, List<OwnerReply> Replies, bool CanReply, bool Unread, bool Mine, OwnerPrompt? Prompt = null,
-    List<MediaView>? Media = null);
+    List<MediaView>? Media = null, string? BodyHtml = null);
 
 public sealed record OwnerPrompt(string Kind, string Question, List<string> Answers, string? Mine);
 
@@ -543,7 +546,8 @@ public sealed record SupportList(SupportCounts Counts, List<SupportRow> Rows, bo
 
 public sealed record SupportCount(int Needs);
 
-public sealed record SupportMessageView(bool Outgoing, string From, string Text, string At, List<string> Attachments, string? SentBy);
+public sealed record SupportMessageView(bool Outgoing, string From, string Text, string At, List<string> Attachments, string? SentBy,
+    string? TextHtml = null);
 
 public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
     string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, List<SupportMessageView> Messages);

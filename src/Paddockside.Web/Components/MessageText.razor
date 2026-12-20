@@ -1,0 +1,21 @@
+@*
+    A message's words on a page (formatted text, David 20 Dec 2026): with its bold, lists and links when staff wrote some,
+    otherwise the plain words with their line breaks, as before. The formatting comes from the server already cleaned (it
+    is cleaned again on its way out of the database), so it's shown as it is.
+*@
+@if (Html is { Length: > 0 } html)
+{
+    <div class="formatted break-words @Class">@((MarkupString)html)</div>
+}
+else
+{
+    <div class="whitespace-pre-line break-words @Class">@Text</div>
+}
+
+@code {
+    [Parameter] public string? Text { get; set; }
+
+    [Parameter] public string? Html { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

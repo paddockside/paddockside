@@ -181,7 +181,7 @@ else
                                                 <span class="kind-label text-kind-note-fg">Internal note</span>
                                                 <ScopeMark Scope="Scope.Internal" />
                                             </div>
-                                            <p class="whitespace-pre-line break-words">@item.Body</p>
+                                            <MessageText Text="@item.Body" Html="@item.BodyHtml" />
                                             <p class="text-small text-text-muted">@item.Author@(item.Step is null ? null : $" · Step: {item.Step}")</p>
                                         </article>
                                         break;

@@ -112,7 +112,8 @@ public sealed record MessageModel(
     string? Step = null,
     string? Title = null,
     bool Inbound = false,
-    string? Channel = null);
+    string? Channel = null,
+    string? BodyHtml = null);
 
 /// <summary>The one audience class a message goes to (data-model.md D12), or an internal note.</summary>
 public enum Audience

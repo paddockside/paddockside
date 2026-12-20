@@ -31,7 +31,7 @@ else
                                 <span class="font-strong">@m.Who</span>
                                 <span class="text-text-muted">@m.At@(m.Delivery is null ? null : $" · {m.Delivery.ToLowerInvariant()}")</span>
                             </p>
-                            <p class="whitespace-pre-line break-words">@m.Body</p>
+                            <MessageText Text="@m.Body" Html="@m.BodyHtml" />
                             @if (m.Files is { Count: > 0 } files)
                             {
                                 <p class="text-small text-text-muted">Attached, not shown here yet: @string.Join(", ", files)</p>

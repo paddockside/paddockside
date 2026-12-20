@@ -132,7 +132,7 @@
         else
         {
             <section role="tabpanel" aria-label="The email" class="card grid gap-4">
-                <div class="whitespace-pre-line break-words">@m.Body</div>
+                <MessageText Text="@m.Body" Html="@m.BodyHtml" />
                 @if (m.Signature is not null)
                 {
                     <div class="whitespace-pre-line break-words text-text-muted">@m.Signature</div>

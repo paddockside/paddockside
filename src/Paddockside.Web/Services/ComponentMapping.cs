@@ -39,7 +39,8 @@ public static class ComponentMapping
         i.Step,
         i.Title,
         Inbound: i.Audience is null && i.Kind == "Message",
-        Channel: i.Channel);
+        Channel: i.Channel,
+        BodyHtml: i.BodyHtml);
 
     public static Scope ToScope(string scope) => Enum.TryParse<Scope>(scope, out var s) ? s : Scope.Internal;
 

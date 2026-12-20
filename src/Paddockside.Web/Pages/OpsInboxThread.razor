@@ -83,7 +83,7 @@
                         <span>@(m.Outgoing ? $"Sent by {m.SentBy ?? "Paddockside Support"}" : m.From)</span>
                         <span>@m.At</span>
                     </p>
-                    <p class="mt-2 whitespace-pre-line break-words">@m.Text</p>
+                    <MessageText Class="mt-2" Text="@m.Text" Html="@m.TextHtml" />
                     @if (m.Attachments.Count > 0)
                     {
                         <p class="mt-2 text-small text-text-muted">Attached (in the support@@ mailbox): @string.Join(", ", m.Attachments)</p>

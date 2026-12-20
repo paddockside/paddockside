@@ -33,7 +33,7 @@
         @if (!string.IsNullOrWhiteSpace(invite.Message))
         {
             <section class="card" aria-label="The invitation">
-                <p class="whitespace-pre-line break-words">@invite.Message</p>
+                <MessageText Text="@invite.Message" Html="@invite.MessageHtml" />
             </section>
         }
 
