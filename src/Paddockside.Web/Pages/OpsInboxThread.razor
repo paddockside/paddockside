@@ -1,0 +1,225 @@
+@page "/ops/inbox/{Id:guid}"
+@layout OpsLayout
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    One support conversation: the messages in order, the AI's sort, and the reply. A draft is only ever a draft: it goes when an
+    operator presses Send, to the address the button names (David, 8 Dec 2026: one-click approval).
+*@
+<PageTitle>@(_thread is null ? "Support" : $"#{_thread.Number} {_thread.Subject}") · Paddockside</PageTitle>
+
+<div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <a href="ops/inbox" class="text-small underline underline-offset-4">Back to Support</a>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_notice is not null)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
+    }
+
+    @if (_thread is not { } t)
+    {
+        @if (_error is null)
+        {
+            <p class="text-text-muted">Opening…</p>
+        }
+    }
+    else
+    {
+        <header class="grid gap-1">
+            <span class="text-small text-text-muted tabular-nums">#@t.Number, @SourceWords(t.Source)</span>
+            <h1 class="break-words">@t.Subject</h1>
+            <p class="text-small">
+                @t.FromName &lt;@t.FromEmail&gt;@if (t.Business is not null)
+                {
+                    <span>, @t.Business</span>
+                }
+            </p>
+        </header>
+
+        @* The AI's sort, and where it stands. *@
+        <section aria-label="Where it stands" class="grid gap-1 rounded-control border-l-4 @StatusRule(t.Status) bg-surface-raised px-4 py-3">
+            <p class="font-strong">@StatusWords(t.Status) <span class="font-normal text-text-muted">since @t.Waiting.ToLowerInvariant()</span></p>
+            @if (t.Summary is not null || t.Kind is not null)
+            {
+                <p class="text-small">
+                    @if (t.Urgent)
+                    {
+                        <span class="font-strong text-status-danger-fg">Urgent. </span>
+                    }
+                    @if (t.Kind is not null)
+                    {
+                        <span>@t.Kind: </span>
+                    }
+                    @t.Summary
+                </p>
+            }
+            @if (t.Reason is not null)
+            {
+                <p class="text-small text-text-muted">@t.Reason</p>
+            }
+        </section>
+
+        @if (t.Details is not null)
+        {
+            <dl class="card grid gap-1 text-small">
+                @foreach (var line in t.Details.Split('\n'))
+                {
+                    var parts = line.Split(": ", 2);
+                    <div class="flex gap-2"><dt class="text-text-muted">@parts[0]</dt><dd>@(parts.Length > 1 ? parts[1] : "")</dd></div>
+                }
+            </dl>
+        }
+
+        <ol class="grid gap-3" aria-label="Messages">
+            @foreach (var m in t.Messages)
+            {
+                <li class="@(m.Outgoing ? "ml-6 border-l-4 border-l-status-success-fg pl-4 sm:ml-12" : "card")">
+                    <p class="flex flex-wrap justify-between gap-x-3 text-small text-text-muted">
+                        <span>@(m.Outgoing ? $"Sent by {m.SentBy ?? "Paddockside Support"}" : m.From)</span>
+                        <span>@m.At</span>
+                    </p>
+                    <p class="mt-2 whitespace-pre-line break-words">@m.Text</p>
+                    @if (m.Attachments.Count > 0)
+                    {
+                        <p class="mt-2 text-small text-text-muted">Attached (in the support@@ mailbox): @string.Join(", ", m.Attachments)</p>
+                    }
+                </li>
+            }
+        </ol>
+
+        @if (t.Status != "Notice")
+        {
+            @* The reply: the one thing on this page that reaches a customer, and only on Send. *@
+            <section aria-labelledby="reply-heading" class="grid gap-3 rounded-card border-2 border-action-primary-bg bg-surface-raised p-4 shadow-raised">
+                <h2 id="reply-heading" class="text-title">@(t.Draft is null ? "Reply" : "Draft reply")</h2>
+                @if (t.Draft is not null)
+                {
+                    <p class="text-small text-text-muted">Written by the AI from the fact sheet. Read it, change anything, then send.</p>
+                }
+                <label class="grid gap-1">
+                    <span class="sr-only">Reply to @t.FromName</span>
+                    <textarea class="input min-h-[14rem]" @bind="_reply" @bind:event="oninput"></textarea>
+                </label>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button type="button" class="btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_reply))" @onclick="SendAsync">Send to @t.FromEmail</button>
+                    @if (t.Draft is not null)
+                    {
+                        <button type="button" class="btn-secondary" disabled="@_busy" @onclick="@(() => ActAsync("discard", "Draft discarded."))">Discard draft</button>
+                    }
+                </div>
+                <details class="text-small">
+                    <summary class="cursor-pointer underline underline-offset-4">Write a new draft</summary>
+                    <div class="mt-3 grid gap-2">
+                        <label class="grid gap-1">
+                            <span class="font-strong">What should it say? (optional)</span>
+                            <input class="input" placeholder="Say we'll call them tomorrow" @bind="_note" />
+                        </label>
+                        <div><button type="button" class="btn-secondary" disabled="@_busy" @onclick="RedraftAsync">@(_busy ? "Writing…" : "Write a new draft")</button></div>
+                    </div>
+                </details>
+            </section>
+        }
+
+        <div class="flex flex-wrap gap-3">
+            @if (t.Status is "Closed" or "Waiting")
+            {
+                <button type="button" class="btn-secondary" disabled="@_busy" @onclick="@(() => ActAsync("reopen", "Reopened."))">Reopen</button>
+            }
+            @if (t.Status is not "Closed" and not "Spam")
+            {
+                <button type="button" class="btn-secondary" disabled="@_busy" @onclick="@(() => ActAsync("close", "Closed."))">Close</button>
+            }
+            @if (t.Status == "Spam")
+            {
+                <button type="button" class="btn-secondary" disabled="@_busy" @onclick="@(() => ActAsync("not-spam", "Moved out of spam and sorted again."))">Not spam</button>
+            }
+            else if (t.Status != "Notice")
+            {
+                <button type="button" class="btn-link" disabled="@_busy" @onclick="@(() => ActAsync("spam", "Marked as spam."))">Mark as spam</button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private SupportThread? _thread;
+    private string? _error, _notice, _note;
+    private string _reply = "";
+    private bool _busy;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.SupportThreadAsync(Id);
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _thread = result.Value;
+        _reply = _thread!.Draft ?? "";
+    }
+
+    private async Task SendAsync()
+    {
+        _busy = true;
+        var to = _thread!.FromEmail;
+        var sent = await Api.SendSupportReplyAsync(Id, _reply);
+        _busy = false;
+        if (!sent.Succeeded) { (_error, _notice) = (sent.Error, null); return; }
+        (_error, _notice) = (null, $"Sent to {to}. It's under Waiting on them until they answer.");
+        await LoadAsync();
+        _reply = "";
+    }
+
+    private async Task RedraftAsync()
+    {
+        _busy = true;
+        var result = await Api.RedraftSupportAsync(Id, _note);
+        _busy = false;
+        if (!result.Succeeded) { (_error, _notice) = (result.Error, null); return; }
+        await LoadAsync();
+        (_error, _notice, _note) = (null, _thread!.Draft is null ? "The AI couldn't write a draft for this one. Write the reply yourself." : "New draft written.", null);
+    }
+
+    private async Task ActAsync(string action, string done)
+    {
+        _busy = true;
+        var result = await Api.SupportActionAsync(Id, action);
+        _busy = false;
+        if (!result.Succeeded) { (_error, _notice) = (result.Error, null); return; }
+        (_error, _notice) = (null, done);
+        await LoadAsync();
+    }
+
+    private static string SourceWords(string source) => source switch
+    {
+        "Website" => "from the website",
+        "App" => "from inside the app",
+        "Notice" => "from Paddockside",
+        _ => "by email",
+    };
+
+    private static string StatusWords(string status) => status switch
+    {
+        "DraftReady" => "Draft ready",
+        "NeedsYou" => "Needs you",
+        "Waiting" => "Waiting on them",
+        "Closed" => "Closed",
+        "Spam" => "Spam",
+        _ => "Notice from Paddockside",
+    };
+
+    private static string StatusRule(string status) => status switch
+    {
+        "NeedsYou" => "border-l-status-warning-fg",
+        "DraftReady" => "border-l-status-info-fg",
+        "Waiting" or "Closed" => "border-l-status-success-fg",
+        "Spam" => "border-l-status-danger-fg",
+        _ => "border-l-border-subtle",
+    };
+}

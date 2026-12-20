@@ -1,0 +1,60 @@
+@page "/contact-paddockside"
+@inject PaddocksideApi Api
+@inject SessionState Session
+
+@*
+    Staff asking Paddockside for help from inside the app (support inbox, David, 8 Dec 2026): it arrives in the operator
+    console's Support inbox with their business and name, and is answered by email.
+*@
+<PageTitle>Contact Paddockside</PageTitle>
+
+<div class="grid max-w-prose grid-cols-[minmax(0,1fr)] gap-6">
+    <div class="grid gap-2">
+        <h1>Contact Paddockside</h1>
+        <p class="text-text-muted">Ask a question, report something that isn't working, or tell us what would help. We reply by email within one business day.</p>
+    </div>
+
+    @if (_sent)
+    {
+        <div class="grid gap-3 rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">
+            <p class="font-strong">Sent to Paddockside.</p>
+            <p>We'll reply by email@(_email is null ? "" : $" to {_email}").</p>
+        </div>
+        <div><button type="button" class="btn-secondary" @onclick="() => (_sent, _subject, _message) = (false, string.Empty, string.Empty)">Send another</button></div>
+    }
+    else
+    {
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        <form class="grid gap-4" @onsubmit="SendAsync">
+            <label class="grid gap-1">
+                <span class="font-strong">Subject</span>
+                <input class="input" maxlength="200" @bind="_subject" @bind:event="oninput" />
+            </label>
+            <label class="grid gap-1">
+                <span class="font-strong">Message</span>
+                <span class="text-small text-text-muted">If something isn't working, say what you were doing and what you saw.</span>
+                <textarea class="input min-h-[12rem]" maxlength="5000" @bind="_message" @bind:event="oninput"></textarea>
+            </label>
+            <div><button type="submit" class="btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_subject) || string.IsNullOrWhiteSpace(_message))">Send to Paddockside</button></div>
+        </form>
+    }
+</div>
+
+@code {
+    private string _subject = "", _message = "";
+    private string? _error, _email;
+    private bool _busy, _sent;
+
+    private async Task SendAsync()
+    {
+        _busy = true;
+        var result = await Api.ContactPaddocksideAsync(_subject, _message);
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        (_sent, _error) = (true, null);
+        _email = Session.Current?.Email;
+    }
+}

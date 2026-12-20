@@ -534,6 +534,21 @@ public sealed record LinkOutcome(string? Destination, string? Error, string? Ret
 public sealed record InboundCounts(int Pending, int Placed, int Ignored, int? Held, int Waiting = 0, int Suggested = 0, string? Ages = null, string? MedianToPlace = null);
 
 /// <summary>The outcome of a call: a value, or a message that can be shown to the person as it is.</summary>
+public sealed record SupportCounts(int Needs, int Drafts, int Waiting, int Notices);
+
+public sealed record SupportRow(Guid Id, int Number, string From, string? Business, string Subject, string? Kind, string? Summary, bool Urgent, string Last);
+
+public sealed record SupportList(SupportCounts Counts, List<SupportRow> Rows, bool Connected, string? MailboxProblem, string? LastRead);
+
+public sealed record SupportCount(int Needs);
+
+public sealed record SupportMessageView(bool Outgoing, string From, string Text, string At, List<string> Attachments, string? SentBy);
+
+public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
+    string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, List<SupportMessageView> Messages);
+
+public sealed record SupportFactSheet(string Text, bool IsDefault, string? Updated);
+
 public sealed record ApiResult<T>(T? Value, string? Error, HttpStatusCode Status)
 {
     public bool Succeeded => Error is null;
@@ -998,6 +1013,26 @@ public sealed class PaddocksideApi(HttpClient http)
 
     /// <summary>Reads Postmark, Twilio and Stripe now rather than at the next 15 minutes.</summary>
     public Task<ApiResult<object>> RefreshServicesAsync() => PostAsync<object>("api/ops/health/refresh", new { });
+
+    // The support inbox (David, 8 Dec 2026).
+    public Task<ApiResult<SupportList>> SupportInboxAsync(string tab) => GetAsync<SupportList>($"api/ops/inbox?tab={tab}");
+
+    public Task<ApiResult<SupportCount>> SupportCountAsync() => GetAsync<SupportCount>("api/ops/inbox/count");
+
+    public Task<ApiResult<SupportThread>> SupportThreadAsync(Guid id) => GetAsync<SupportThread>($"api/ops/inbox/{id}");
+
+    public Task<ApiResult<object>> SendSupportReplyAsync(Guid id, string text) => PostAsync<object>($"api/ops/inbox/{id}/send", new { text });
+
+    public Task<ApiResult<object>> RedraftSupportAsync(Guid id, string? note) => PostAsync<object>($"api/ops/inbox/{id}/redraft", new { note });
+
+    /// <summary>discard, close, reopen, spam or not-spam.</summary>
+    public Task<ApiResult<object>> SupportActionAsync(Guid id, string action) => PostAsync<object>($"api/ops/inbox/{id}/{action}", new { });
+
+    public Task<ApiResult<SupportFactSheet>> SupportFactSheetAsync() => GetAsync<SupportFactSheet>("api/ops/inbox/fact-sheet");
+
+    public Task<ApiResult<object>> SaveSupportFactSheetAsync(string text) => PutAsync<object>("api/ops/inbox/fact-sheet", new { text });
+
+    public Task<ApiResult<object>> ContactPaddocksideAsync(string subject, string message) => PostAsync<object>("api/account/contact-paddockside", new { subject, message });
 
     public Task<ApiResult<object>> SaveHealthSettingsAsync(HealthSettings settings) => PutAsync<object>("api/ops/health/settings", settings);
 

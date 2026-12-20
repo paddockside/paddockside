@@ -1,0 +1,207 @@
+@page "/ops/inbox"
+@layout OpsLayout
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    The support inbox (David, 8 Dec 2026): support@ mail, website enquiries, staff help requests and Paddockside's own warnings,
+    sorted by the AI. Simple ones wait with a draft; nothing goes to anyone until an operator presses Send on the conversation.
+*@
+<PageTitle>Support · Paddockside</PageTitle>
+
+<div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1>Support</h1>
+        @if (_list is { } l)
+        {
+            <span class="text-small text-text-muted">@MailboxWords(l)</span>
+        }
+        <button type="button" class="ml-auto text-small underline underline-offset-4" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+    </div>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_list is { MailboxProblem: { } problem })
+    {
+        <p class="rounded-control bg-status-danger-bg px-4 py-3 text-status-danger-fg" role="alert">
+            The support mailbox can't be read: @problem. Check the password in Key Vault (Support--ImapPassword), then restart the app.
+        </p>
+    }
+
+    <nav aria-label="Conversations by status" class="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <ul class="flex gap-2 whitespace-nowrap">
+            @foreach (var (key, label) in Tabs)
+            {
+                var count = Count(key);
+                <li>
+                    <button type="button" aria-pressed="@(_tab == key ? "true" : "false")" @onclick="() => ShowAsync(key)"
+                            class="min-h-control rounded-control border px-3 text-small @(_tab == key ? "border-action-primary-bg bg-action-primary-bg text-action-primary-fg font-strong" : "border-border-subtle bg-surface-raised")">
+                        @label@if (count is > 0)
+                        {
+                            <span class="ml-1 tabular-nums @(_tab == key ? "" : "text-text-muted")">@count</span>
+                        }
+                    </button>
+                </li>
+            }
+        </ul>
+    </nav>
+
+    @if (_list is null)
+    {
+        @if (_error is null)
+        {
+            <p class="text-text-muted">Opening the inbox…</p>
+        }
+    }
+    else if (_list.Rows.Count == 0)
+    {
+        <p class="text-text-muted">@EmptyWords</p>
+    }
+    else
+    {
+        <ul class="grid gap-2" aria-label="@Tabs.First(t => t.Key == _tab).Label">
+            @foreach (var r in _list.Rows)
+            {
+                <li>
+                    <a href="ops/inbox/@r.Id" class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-card border border-border-subtle bg-surface-raised p-4 shadow-raised hover:border-text-muted @(r.Urgent ? "border-l-4 border-l-status-danger-fg" : "")">
+                        <span class="truncate font-strong">@r.Subject</span>
+                        <span class="text-small text-text-muted tabular-nums">#@r.Number</span>
+                        <span class="truncate text-small">@r.From@(r.Business is null ? "" : $", {r.Business}")</span>
+                        <span class="text-small text-text-muted">@r.Last</span>
+                        @if (r.Summary is not null)
+                        {
+                            <span class="col-span-2 text-small text-text-muted">@r.Summary</span>
+                        }
+                        @if (r.Urgent || r.Kind is not null)
+                        {
+                            <span class="col-span-2 flex flex-wrap gap-2 text-small">
+                                @if (r.Urgent)
+                                {
+                                    <span class="font-strong text-status-danger-fg">Urgent</span>
+                                }
+                                @if (r.Kind is not null)
+                                {
+                                    <span class="text-text-muted">@r.Kind</span>
+                                }
+                            </span>
+                        }
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+
+    @* What the AI answers from. *@
+    <section class="grid gap-3" aria-labelledby="facts-heading">
+        <h2 id="facts-heading">Fact sheet</h2>
+        <p class="text-small text-text-muted">
+            The AI drafts answers only from this. Keep prices, plans and how-tos current here; anything it doesn't cover goes to Needs you.
+            @if (_facts is { IsDefault: true })
+            {
+                <span>This is the starting sheet, from the website.</span>
+            }
+            else if (_facts is { Updated: { } updated })
+            {
+                <span>Last changed @updated.</span>
+            }
+        </p>
+        @if (_factsOpen)
+        {
+            <form class="grid gap-3" @onsubmit="SaveFactsAsync">
+                <label class="grid gap-1">
+                    <span class="sr-only">Fact sheet</span>
+                    <textarea class="input min-h-[24rem]" @bind="_factsText"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-3">
+                    <button type="submit" class="btn-primary" disabled="@_busy">Save fact sheet</button>
+                    <button type="button" class="btn-secondary" @onclick="() => _factsOpen = false">Cancel</button>
+                </div>
+            </form>
+        }
+        else
+        {
+            <div><button type="button" class="btn-secondary" @onclick="OpenFactsAsync">Edit fact sheet</button></div>
+        }
+        @if (_factsNotice is not null)
+        {
+            <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_factsNotice</p>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("needs", "Needs you"), ("drafts", "Drafts ready"), ("waiting", "Waiting on them"), ("notices", "Notices"), ("closed", "Closed"), ("spam", "Spam"),
+    ];
+
+    private SupportList? _list;
+    private SupportFactSheet? _facts;
+    private string _tab = "needs", _factsText = "";
+    private string? _error, _factsNotice;
+    private bool _busy, _factsOpen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var tab = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&').Select(p => p.Split('=')).FirstOrDefault(p => p[0] == "tab" && p.Length == 2)?[1];
+        if (Tabs.Any(t => t.Key == tab)) _tab = tab!;
+        await LoadAsync();
+        var facts = await Api.SupportFactSheetAsync();
+        _facts = facts.Value;
+    }
+
+    private async Task ShowAsync(string tab)
+    {
+        _tab = tab;
+        Navigation.NavigateTo($"ops/inbox?tab={tab}", replace: true);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        var result = await Api.SupportInboxAsync(_tab);
+        (_list, _error) = result.Succeeded ? (result.Value, (string?)null) : (_list, result.Error);
+        _busy = false;
+    }
+
+    private int? Count(string tab) => _list?.Counts is not { } c ? null : tab switch
+    {
+        "needs" => c.Needs, "drafts" => c.Drafts, "waiting" => c.Waiting, "notices" => c.Notices, _ => null,
+    };
+
+    private string EmptyWords => _tab switch
+    {
+        "needs" => "Nothing needs you. New mail is checked every 2 minutes.",
+        "drafts" => "No drafts waiting. Simple questions get one here, ready for you to check and send.",
+        "waiting" => "No one has a reply from us that they haven't answered.",
+        "notices" => "No warnings from Paddockside.",
+        "closed" => "Nothing closed yet.",
+        _ => "No spam. Spam is kept for 90 days.",
+    };
+
+    private static string MailboxWords(SupportList l) =>
+        !l.Connected ? "Mailbox not connected yet: website and in-app messages still arrive"
+        : l.LastRead is { } read ? $"support@ checked {read.ToLowerInvariant()}" : "support@ connected, not checked yet";
+
+    private async Task OpenFactsAsync()
+    {
+        var facts = await Api.SupportFactSheetAsync();
+        if (!facts.Succeeded) { _error = facts.Error; return; }
+        _facts = facts.Value;
+        _factsText = facts.Value!.Text;
+        (_factsOpen, _factsNotice) = (true, null);
+    }
+
+    private async Task SaveFactsAsync()
+    {
+        _busy = true;
+        var saved = await Api.SaveSupportFactSheetAsync(_factsText);
+        _busy = false;
+        if (!saved.Succeeded) { _error = saved.Error; return; }
+        (_factsOpen, _factsNotice) = (false, "Fact sheet saved. New drafts use it now.");
+        _facts = (await Api.SupportFactSheetAsync()).Value;
+    }
+}

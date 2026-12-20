@@ -96,6 +96,7 @@
                 </div>
                 <div class="flex flex-wrap gap-x-4">
                     <a href="account" class="inline-flex min-h-control items-center text-small text-rail-muted underline underline-offset-4" aria-current="@AccountCurrent">Account</a>
+                    <a href="contact-paddockside" class="inline-flex min-h-control items-center text-small text-rail-muted underline underline-offset-4" aria-current="@(IsCurrent("contact-paddockside") ? "page" : null)">Contact Paddockside</a>
                     @foreach (var other in _otherTenants)
                     {
                         <button type="button" class="min-h-control text-small text-rail-muted underline underline-offset-4" @onclick="() => SwitchTenant(other)">Switch to @other.Name</button>

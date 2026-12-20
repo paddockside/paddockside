@@ -12,6 +12,10 @@
         <span class="text-title font-heading">Paddockside · Operator console</span>
         <nav aria-label="Main" class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <a href="ops" class="btn-link">Console</a>
+            <a href="ops/inbox" class="btn-link">Support@if (_supportCount > 0)
+            {
+                <span class="ml-1 rounded-control bg-status-warning-bg px-2 text-small tabular-nums text-status-warning-fg" aria-label="@_supportCount waiting on you">@_supportCount</span>
+            }</a>
             <a href="ops/health" class="btn-link">Health</a>
             <a href="horses" class="btn-link">Staff side</a>
             <button type="button" class="btn-secondary" @onclick="SignOut">Sign out</button>
@@ -24,6 +28,15 @@
 </div>
 
 @code {
+    private int _supportCount;
+
+    /// <summary>How many support conversations wait on an operator, for the Support link. Read on each page change.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        var count = await Api.SupportCountAsync();
+        if (count.Succeeded) _supportCount = count.Value!.Needs;
+    }
+
     private async Task SignOut()
     {
         await Api.SignOutAsync();
