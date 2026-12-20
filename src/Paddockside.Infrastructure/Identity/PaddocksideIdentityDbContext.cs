@@ -31,6 +31,12 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<ServiceSnapshot> ServiceSnapshots => Set<ServiceSnapshot>();
 
+    public DbSet<SupportConversation> SupportConversations => Set<SupportConversation>();
+
+    public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
+
+    public DbSet<SupportFactSheet> SupportFactSheets => Set<SupportFactSheet>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -142,6 +148,50 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.Property(s => s.Spend).HasPrecision(18, 4);
             b.Property(s => s.Balance).HasPrecision(18, 4);
             b.HasIndex(s => new { s.Service, s.Day }).IsUnique();
+        });
+
+        // The support inbox (David, 8 Dec 2026): numbered from 1001 by a sequence, so two arrivals at once never share a number.
+        builder.HasSequence<int>("SupportNumbers").StartsAt(1001);
+        builder.Entity<SupportConversation>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.Number).HasDefaultValueSql("NEXT VALUE FOR SupportNumbers");
+            b.HasIndex(c => c.Number).IsUnique();
+            b.Property(c => c.Subject).HasMaxLength(SupportConversation.SubjectLength);
+            b.Property(c => c.FromName).HasMaxLength(SupportConversation.NameLength);
+            b.Property(c => c.FromEmail).HasMaxLength(SupportConversation.EmailLength);
+            b.Property(c => c.TenantName).HasMaxLength(SupportConversation.NameLength);
+            b.Property(c => c.Source).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(c => c.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(c => c.Kind).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(c => c.Summary).HasMaxLength(SupportConversation.SummaryLength);
+            b.Property(c => c.Reason).HasMaxLength(SupportConversation.ReasonLength);
+            b.Property(c => c.Details).HasMaxLength(SupportConversation.DetailsLength);
+            b.HasIndex(c => new { c.Status, c.StatusSince });
+            b.HasIndex(c => new { c.FromEmail, c.LastMessageAt });
+            b.HasMany(c => c.Messages).WithOne().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SupportMessage>(b =>
+        {
+            b.HasKey(m => m.Id);
+            b.Property(m => m.FromName).HasMaxLength(SupportConversation.NameLength);
+            b.Property(m => m.FromEmail).HasMaxLength(SupportConversation.EmailLength);
+            b.Property(m => m.Text).HasMaxLength(SupportMessage.TextLength);
+            b.Property(m => m.MessageId).HasMaxLength(SupportMessage.MessageIdLength);
+            b.Property(m => m.InReplyTo).HasMaxLength(SupportMessage.MessageIdLength);
+            b.Property(m => m.References).HasMaxLength(SupportMessage.ReferencesLength);
+            b.Property(m => m.AttachmentNames).HasMaxLength(SupportMessage.AttachmentsLength);
+            b.Property(m => m.SentBy).HasMaxLength(SupportConversation.NameLength);
+            b.HasIndex(m => m.MessageId).IsUnique().HasFilter("[MessageId] IS NOT NULL");
+            b.HasIndex(m => new { m.ConversationId, m.At });
+        });
+
+        builder.Entity<SupportFactSheet>(b =>
+        {
+            b.HasKey(s => s.Id);
+            b.Property(s => s.Id).ValueGeneratedNever();
+            b.Property(s => s.UpdatedBy).HasMaxLength(SupportConversation.NameLength);
         });
 
         builder.Entity<StaffInvitation>(b =>

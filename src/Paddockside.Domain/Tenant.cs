@@ -258,12 +258,21 @@ public sealed class Tenant
         (BrandColour, FooterDetails) = (hex, footer);
     }
 
+    /// <summary>Short names kept for Paddockside's own addresses (support inbox, David, 8 Dec 2026), so no business's reply
+    /// addresses or sign-in name can collide with them.</summary>
+    public static readonly IReadOnlySet<string> ReservedSlugs = new HashSet<string>(StringComparer.Ordinal)
+        { "support", "ops", "admin", "www", "app", "mail", "in", "help", "billing", "paddockside" };
+
+    public static bool IsReservedSlug(string slug) => ReservedSlugs.Contains(slug.ToLowerInvariant());
+
     private static string NormaliseSlug(string value)
     {
         var slug = new StringBuilder();
         foreach (var c in value.ToLowerInvariant())
             if (c is >= 'a' and <= 'z' or >= '0' and <= '9') slug.Append(c);
         if (slug.Length == 0) throw new DomainException("A tenant's short name needs at least one letter or digit.");
-        return slug.Length > 30 ? slug.ToString(0, 30) : slug.ToString();
+        var result = slug.Length > 30 ? slug.ToString(0, 30) : slug.ToString();
+        if (IsReservedSlug(result)) throw new DomainException($"'{result}' is kept for Paddockside's own addresses. Choose another short name.");
+        return result;
     }
 }

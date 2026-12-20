@@ -76,6 +76,9 @@ public sealed partial class OperatorTests(IsolationDatabase db, ApiFactoryFixtur
 
         // The short name is now taken.
         Assert.Equal(HttpStatusCode.Conflict, (await ops.PostApiAsync("/api/ops/tenants", new { name = "Another", slug = $"rb{suffix}", adminEmail })).StatusCode);
+        var reserved = await ops.PostApiAsync("/api/ops/tenants", new { name = "Another", slug = "support", adminEmail });
+        Assert.Equal(HttpStatusCode.BadRequest, reserved.StatusCode); // kept for Paddockside's own addresses (support inbox)
+        Assert.Contains("kept for Paddockside", await reserved.Content.ReadAsStringAsync());
 
         var email = Api.Emails.Sent.Last(e => e.Email.ToAddress == adminEmail).Email;
         Assert.Equal($"Riverbend Stud {suffix} via Paddockside", email.FromName);

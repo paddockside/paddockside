@@ -169,7 +169,7 @@ public static class BillingEndpoints
         var letters = new string(name.ToLowerInvariant().Where(c => c is >= 'a' and <= 'z' or >= '0' and <= '9').ToArray());
         if (letters.Length == 0) letters = "business";
         if (letters.Length > 26) letters = letters[..26];
-        if (await tenants.TenantIdForSlugAsync(letters, cancellationToken) is null) return letters;
+        if (!Tenant.IsReservedSlug(letters) && await tenants.TenantIdForSlugAsync(letters, cancellationToken) is null) return letters;
         for (var n = 2; n < 1000; n++)
             if (await tenants.TenantIdForSlugAsync($"{letters}{n}", cancellationToken) is null) return $"{letters}{n}";
         return $"{letters[..Math.Min(20, letters.Length)]}{Guid.NewGuid():N}"[..30];

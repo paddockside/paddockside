@@ -86,7 +86,16 @@ public static class OperatorEndpoints
         if (!address.Contains('@') || address.Length > 320)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the email address of their first admin.");
 
-        var tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug);
+        Tenant tenant;
+        try
+        {
+            tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug);
+        }
+        catch (DomainException ex)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: ex.Message);
+        }
+
         if (tenant.Slug.Length == 0)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose a short name of letters and digits for their email addresses.");
         if (await tenants.TenantIdForSlugAsync(tenant.Slug, cancellationToken) is not null)
