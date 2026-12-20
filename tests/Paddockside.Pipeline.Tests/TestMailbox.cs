@@ -19,7 +19,7 @@ public sealed class TestMailbox(LoopTestSettings settings)
         await imap.AuthenticateAsync(settings.MailboxUsername, settings.MailboxPassword);
 
         var folders = new List<IMailFolder> { imap.Inbox };
-        if (imap.Capabilities.HasFlag(ImapCapabilities.SpecialUse) && imap.GetFolder(SpecialFolder.Junk) is { } junk) folders.Add(junk);
+        if (imap.Capabilities.Contains(ImapCapability.SpecialUse) && imap.GetFolder(SpecialFolder.Junk) is { } junk) folders.Add(junk);
 
         while (true)
         {
