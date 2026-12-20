@@ -70,6 +70,8 @@ builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
 builder.Services.AddScoped<Paddockside.Api.Support.SupportIntake>();
+builder.Services.AddScoped<Paddockside.Api.Support.SupportTriage>();
+builder.Services.AddSingleton<Paddockside.Api.Support.ISupportWriter, Paddockside.Api.Support.ClaudeSupportWriter>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformChecks>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformAlertWriter>();
