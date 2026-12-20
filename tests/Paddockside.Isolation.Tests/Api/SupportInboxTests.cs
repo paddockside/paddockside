@@ -14,7 +14,7 @@ namespace Paddockside.Isolation.Tests.Api;
 /// nothing goes to a customer until an operator presses Send.
 /// </summary>
 [Collection(IsolationCollection.Name)]
-public sealed class SupportInboxTests(IsolationDatabase db, ApiFactoryFixture api) : IClassFixture<ApiFactoryFixture>
+public sealed partial class SupportInboxTests(IsolationDatabase db, ApiFactoryFixture api) : IClassFixture<ApiFactoryFixture>
 {
     private ApiFactory Api => api.For(db);
 

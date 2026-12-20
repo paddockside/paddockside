@@ -30,7 +30,7 @@ public static class MailoutConversations
     /// <param name="Waiting">They wrote last, and it hasn't been answered or set aside.</param>
     public sealed record Conversation(Guid RecipientId, Guid PartyId, string Name, string Address, bool Waiting, IReadOnlyList<Message> Messages);
 
-    public sealed record AnswerRequest(string? Body);
+    public sealed record AnswerRequest(string? Body, string? BodyHtml = null);
 
     public sealed record Answered(string To);
 
@@ -101,7 +101,9 @@ public static class MailoutConversations
         MailoutAnswer answer;
         try
         {
-            answer = new MailoutAnswer(recipient, replies[^1], request.Body ?? "", signature, author, now);
+            var (body, html) = Formatted.Read(request.Body, request.BodyHtml);
+            answer = new MailoutAnswer(recipient, replies[^1], body, signature, author, now);
+            answer.SetFormatted(html);
         }
         catch (DomainException ex)
         {

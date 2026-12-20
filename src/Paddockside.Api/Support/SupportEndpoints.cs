@@ -32,7 +32,7 @@ public static class SupportEndpoints
     public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
         string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, IReadOnlyList<SupportMessageView> Messages);
 
-    public sealed record SendRequest(string? Text, int? Seen = null);
+    public sealed record SendRequest(string? Text, int? Seen = null, string? TextHtml = null);
 
     public sealed record RedraftRequest(string? Note);
 
@@ -109,7 +109,8 @@ public static class SupportEndpoints
     private static async Task<IResult> Send(Guid id, SendRequest request, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, IEmailSender sender,
         OwnerEmailRenderer renderer, IOptions<SupportOptions> options, TimeProvider clock, ILogger<SupportRow> logger, CancellationToken cancellationToken)
     {
-        var text = request.Text?.Trim() ?? "";
+        var (written, html) = Formatted.Read(request.Text, request.TextHtml);
+        var text = written.Trim();
         if (text.Length == 0) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Write the reply first.");
         if (text.Length > SupportMessage.TextLength) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Keep the reply shorter.");
         if (await identity.SupportConversations.Include(c => c.Messages).SingleOrDefaultAsync(c => c.Id == id, cancellationToken) is not { } c) return Results.NotFound();
@@ -144,6 +145,7 @@ public static class SupportEndpoints
         var draft = c.Draft;
         var message = new SupportMessage(true, settings.ReplyFromName, settings.ReplyFrom, text, now, messageId: ours, inReplyTo: theirs?.MessageId,
             sentBy: user.FindFirstValue(ClaimTypes.Email) ?? "an operator");
+        message.SetFormatted(html);
         c.Add(message);
         identity.SupportMessages.Add(message);
         c.Sent(now);

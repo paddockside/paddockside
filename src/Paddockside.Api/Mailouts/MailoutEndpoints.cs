@@ -34,7 +34,7 @@ public static class MailoutEndpoints
     public sealed record Preview(int Chosen, int Sending, IReadOnlyList<Reason> LeftOut);
 
     public sealed record MailoutRequest(string Subject, string Body, IReadOnlyList<Guid>? ListIds, IReadOnlyList<string>? Statuses, IReadOnlyList<Guid>? ClientIds,
-        Guid? HorseId, string? Signature = null, IReadOnlyList<Guid>? AttachmentIds = null);
+        Guid? HorseId, string? Signature = null, IReadOnlyList<Guid>? AttachmentIds = null, string? BodyHtml = null);
 
     /// <param name="Size">"340 KB".</param>
     public sealed record AttachmentView(Guid Id, string FileName, string Size, long Bytes);
@@ -149,10 +149,12 @@ public static class MailoutEndpoints
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
         var now = clock.GetUtcNow();
         Mailout mailout;
+        var (body, html) = Formatted.Read(request.Body, request.BodyHtml);
         try
         {
-            mailout = new Mailout(tenant.Id, request.Subject ?? "", request.Body ?? "", toGuests is null ? await DescribeAsync(db, audience, cancellationToken) : Mailout.GuestsPrefix + toGuests,
+            mailout = new Mailout(tenant.Id, request.Subject ?? "", body, toGuests is null ? await DescribeAsync(db, audience, cancellationToken) : Mailout.GuestsPrefix + toGuests,
                 user.FindFirstValue(ClaimTypes.Email) ?? "Staff", now, request.HorseId, request.Signature);
+            mailout.SetFormatted(html);
             if (social is not null) mailout.Invites(social);
             foreach (var a in attachments) a.AttachTo(mailout);
         }

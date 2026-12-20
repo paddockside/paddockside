@@ -1,3 +1,4 @@
+using Paddockside.Api.Formatting;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
@@ -25,7 +26,7 @@ public static class MediaEndpoints
 {
     public sealed record Uploaded(Guid Id, int Files, int Recipients);
 
-    public sealed record ShareRequest(string? Caption);
+    public sealed record ShareRequest(string? Caption, string? CaptionHtml = null);
 
     /// <summary>A handful of photos at once, or one video; more is a second post.</summary>
     public const int MaxFiles = 10;
@@ -77,7 +78,7 @@ public static class MediaEndpoints
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
         var now = clock.GetUtcNow();
         var author = await StaffNames.AuthorAsync(user, db, cancellationToken);
-        var caption = form["caption"].ToString();
+        var (caption, captionHtml) = Formatted.Read(form["caption"].ToString(), form["captionHtml"].ToString());
         if (caption.Length > 4000) return Problem("That caption is too long.");
         string? stepCode = null;
         if (form["step"].ToString() is { Length: > 0 } step)
@@ -94,6 +95,7 @@ public static class MediaEndpoints
         try
         {
             item = StreamItem.Media(horse, e, Title(kinds), caption, scope.Value, now, author, stepCode: stepCode).SentBy(Account.StaffNames.PersonOf(user));
+            item.SetFormatted(captionHtml);
             // A millisecond apart, so they keep the order they were chosen in.
             foreach (var (file, n) in files.Select((f, n) => (f, n)))
                 assets.Add((new MediaAsset(item, file.FileName, TypeOf(file), file.Length, now.AddMilliseconds(n)), file));
@@ -143,7 +145,8 @@ public static class MediaEndpoints
         var assetIds = assets.Select(a => a.Id).ToList();
         if (await db.MediaAssets.AnyAsync(a => a.SharedFromId != null && assetIds.Contains(a.SharedFromId.Value), cancellationToken))
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "These are already shared with the owners.");
-        if ((request.Caption?.Length ?? 0) > 4000) return Problem("That caption is too long.");
+        var (shareCaption, shareHtml) = Formatted.Read(request.Caption, request.CaptionHtml);
+        if (shareCaption.Length > 4000) return Problem("That caption is too long.");
 
         var e = await db.Events.SingleAsync(x => x.Id == eventId, cancellationToken);
         if (e.Status == EventStatus.Draft) return Problem("This event is still a draft: owners can't see it. Open it first.");
@@ -151,8 +154,9 @@ public static class MediaEndpoints
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
         var now = clock.GetUtcNow();
 
-        var item = StreamItem.Media(horse, e, Title(assets.Select(a => a.Kind).ToList()), request.Caption, StreamItemScope.Owners, now,
+        var item = StreamItem.Media(horse, e, Title(assets.Select(a => a.Kind).ToList()), shareCaption, StreamItemScope.Owners, now,
             await StaffNames.AuthorAsync(user, db, cancellationToken)).SentBy(StaffNames.PersonOf(user));
+        item.SetFormatted(shareHtml);
         db.StreamItems.Add(item);
         db.MediaAssets.AddRange(assets.Select((a, n) => a.ShareOn(item, now.AddMilliseconds(n))));
         var deliveries = await OutboundQueue.QueueAsync(db, tenant, horse, e, item, null, texts.IsConfigured, now, cancellationToken);

@@ -1,3 +1,4 @@
+using Paddockside.Api.Formatting;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Paddockside.Api.Account;
@@ -18,7 +19,7 @@ namespace Paddockside.Api.Events;
 /// </summary>
 public static class ReplyToSenderEndpoints
 {
-    public sealed record ReplyToSenderRequest(string Body);
+    public sealed record ReplyToSenderRequest(string Body, string? BodyHtml = null);
 
     public sealed record Replied(Guid Id, string To);
 
@@ -56,7 +57,8 @@ public static class ReplyToSenderEndpoints
     {
         if (!CanReply.Contains(user.FindFirstValue(SessionClaims.Role)))
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can read mail but not reply to it.");
-        if (string.IsNullOrWhiteSpace(request.Body)) return Problem("Write your reply first.");
+        var (body, html) = Formatted.Read(request.Body, request.BodyHtml);
+        if (string.IsNullOrWhiteSpace(body)) return Problem("Write your reply first.");
 
         var item = await db.StreamItems.SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
         if (item is null) return Results.NotFound();
@@ -87,7 +89,8 @@ public static class ReplyToSenderEndpoints
             ? title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase) ? title : $"Re: {title}"
             : $"Re: {horse.Name}";
 
-        var reply = StreamItem.Message(horse, e, subject, request.Body.Trim(), StreamItemScope.NamedParties, now, author, [party.Id]).SentBy(Account.StaffNames.PersonOf(user));
+        var reply = StreamItem.Message(horse, e, subject, body.Trim(), StreamItemScope.NamedParties, now, author, [party.Id]).SentBy(Account.StaffNames.PersonOf(user));
+        reply.SetFormatted(html);
         db.StreamItems.Add(reply);
         await OutboundQueue.QueueDirectAsync(db, reply, party, now, cancellationToken);
         e?.RecordActivity();

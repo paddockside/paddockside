@@ -60,10 +60,11 @@ public static class SocialEndpoints
     /// <param name="Problem">Why nothing can be sent at the moment, if so.</param>
     public sealed record InvitationDraft(string Subject, string Body, string Signature, IReadOnlyList<Guest> Going, IReadOnlyList<LeftOut> LeftOut, string? Problem);
 
-    public sealed record WordingRequest(string? Subject, string? Body, string? Signature);
+    public sealed record WordingRequest(string? Subject, string? Body, string? Signature, string? BodyHtml = null);
 
     /// <param name="Statuses">Whose answer it goes to: Coming, Maybe, Waiting, Invited (no answer yet), NotComing.</param>
-    public sealed record GuestMessageRequest(string? Subject, string? Body, string? Signature, IReadOnlyList<string>? Statuses, IReadOnlyList<Guid>? AttachmentIds = null);
+    public sealed record GuestMessageRequest(string? Subject, string? Body, string? Signature, IReadOnlyList<string>? Statuses, IReadOnlyList<Guid>? AttachmentIds = null,
+        string? BodyHtml = null);
 
     /// <summary>The answers a message can go to, in the order they're offered, with how they read.</summary>
     internal static readonly (AttendeeStatus Status, string Label)[] GuestGroups =
@@ -390,7 +391,9 @@ public static class SocialEndpoints
         string Or(string? text, string instead) => string.IsNullOrWhiteSpace(text) ? instead : text;
         try
         {
-            var mailout = new Mailout(tenant.Id, Or(request.Subject, e.Title), Or(request.Body, "(No message yet.)"), "", "", clock.GetUtcNow(), null, request.Signature);
+            var (body, html) = Formatted.Read(request.Body, request.BodyHtml);
+            var mailout = new Mailout(tenant.Id, Or(request.Subject, e.Title), Or(body, "(No message yet.)"), "", "", clock.GetUtcNow(), null, request.Signature);
+            mailout.SetFormatted(html);
             return Results.Ok(new InvitationSample(renderer.RenderMailout(tenant, mailout, first ?? new Party(tenant.Id, "Guest"), link,
                 new RsvpBlock(e.Title, When(e), e.Venue, link, link, link)).Html));
         }
@@ -464,7 +467,9 @@ public static class SocialEndpoints
         string Or(string? text, string instead) => string.IsNullOrWhiteSpace(text) ? instead : text;
         try
         {
-            var mailout = new Mailout(tenant.Id, Or(request.Subject, e.Title), Or(request.Body, "(No message yet.)"), Mailout.GuestsPrefix, "", clock.GetUtcNow(), null, request.Signature);
+            var (body, html) = Formatted.Read(request.Body, request.BodyHtml);
+            var mailout = new Mailout(tenant.Id, Or(request.Subject, e.Title), Or(body, "(No message yet.)"), Mailout.GuestsPrefix, "", clock.GetUtcNow(), null, request.Signature);
+            mailout.SetFormatted(html);
             return Results.Ok(new InvitationSample(renderer.RenderMailout(tenant, mailout, first ?? new Party(tenant.Id, "Guest"), link,
                 new RsvpBlock(e.Title, When(e), e.Venue, link, link, link, status is AttendeeStatus.Invited or AttendeeStatus.Maybe)).Html));
         }
@@ -487,7 +492,7 @@ public static class SocialEndpoints
         if (Groups(request.Statuses) is not { } groups) return Problem("Choose whose answers it goes to.");
         var guests = await GuestsAsync(db, id, groups, cancellationToken);
         if (guests.Count == 0) return Problem("Nobody invited has that answer.");
-        var mailout = new MailoutRequest(request.Subject ?? "", request.Body ?? "", null, null, guests.Select(p => p.Id).ToList(), null, request.Signature, request.AttachmentIds);
+        var mailout = new MailoutRequest(request.Subject ?? "", request.Body ?? "", null, null, guests.Select(p => p.Id).ToList(), null, request.Signature, request.AttachmentIds, request.BodyHtml);
         return await SendAsync(mailout, user, db, email, audit, clock, emailSignal, e, cancellationToken, Who(groups));
     }
 

@@ -30,7 +30,7 @@ public static class TicketEndpoints
 
     public sealed record TicketsChange(int? Available, IReadOnlyList<TicketLineChange> Lines);
 
-    public sealed record ConfirmRequest(string? Note);
+    public sealed record ConfirmRequest(string? Note, string? NoteHtml = null);
 
     public sealed record Confirmed(int Told);
 
@@ -84,11 +84,13 @@ public static class TicketEndpoints
 
         var now = clock.GetUtcNow();
         var author = await StaffNames.AuthorAsync(user, db, cancellationToken);
+        var (note, noteHtml) = Formatted.Read(request.Note, request.NoteHtml);
         var told = new List<Guid>();
         foreach (var grant in state.Allocation.ToTell(state.Asked, state.Tenant.HousePartyId))
         {
-            var message = StreamItem.Message(state.Horse, state.Event, "Your owners tickets", Wording(state.Event, grant, request.Note, now),
+            var message = StreamItem.Message(state.Horse, state.Event, "Your owners tickets", Wording(state.Event, grant, note, now),
                 StreamItemScope.NamedParties, now, author, [grant.PartyId], "TICKETS_CONFIRM").SentBy(Account.StaffNames.PersonOf(user));
+            if (noteHtml is not null) message.SetFormatted(FormattedText.FromPlain(Line(state.Event, grant, now)).Html + noteHtml);
             db.StreamItems.Add(message);
             await OutboundQueue.QueueAsync(db, state.Tenant, state.Horse, state.Event, message, null, texts.IsConfigured, now, cancellationToken);
             told.Add(grant.PartyId);
@@ -103,15 +105,21 @@ public static class TicketEndpoints
     /// <summary>The words each owner gets: their number, or that there were none this time, then staff's note.</summary>
     private static string Wording(DomainEvent e, TicketGrant grant, string? note, DateTimeOffset now)
     {
+        var line = Line(e, grant, now);
+        return string.IsNullOrWhiteSpace(note) ? line : $"{line}\n\n{note.Trim()}";
+    }
+
+    /// <summary>Their number, or that there were none this time.</summary>
+    private static string Line(DomainEvent e, TicketGrant grant, DateTimeOffset now)
+    {
         var race = e.KeyDate is { } day ? $"{e.Title} on {Words.Day(day, now)}" : e.Title;
-        var line = grant.Given switch
+        return grant.Given switch
         {
             0 when grant.Confirmed is > 0 => $"There's been a change: we're no longer able to give you owners tickets for {race}. Sorry for the trouble.",
             0 => $"We weren't able to give you owners tickets for {race} this time.",
             _ when grant.Confirmed is > 0 => $"A change to your owners tickets for {race}: you now have {Count(grant.Given)}.",
             _ => $"You have {Count(grant.Given)} for {race}.",
         };
-        return string.IsNullOrWhiteSpace(note) ? line : $"{line}\n\n{note.Trim()}";
 
         static string Count(int n) => n == 1 ? "1 owners ticket" : $"{n} owners tickets";
     }

@@ -1,0 +1,144 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Paddockside.Domain;
+using Paddockside.Infrastructure.Identity;
+
+namespace Paddockside.Isolation.Tests.Api;
+
+/// <summary>
+/// Formatted text (David, 20 Dec 2026): what staff type with bold, lists and hidden links is kept, cleaned, beside the plain
+/// words every limit, text message and search still uses. Whatever the browser sends is cleaned again here.
+/// </summary>
+public sealed partial class OwnerSignInTests
+{
+    private const string Pasted = "<div><b>Great news</b> from <span style=\"color:red\">Randwick</span>.</div>"
+        + "<div>Watch <a href=\"https://example.com/replay\" onclick=\"steal()\">the race replay</a>.</div><script>steal()</script>";
+
+    private const string Clean = "<p><strong>Great news</strong> from Randwick.</p>"
+        + "<p>Watch <a href=\"https://example.com/replay\" target=\"_blank\" rel=\"noopener noreferrer\">the race replay</a>.</p>";
+
+    private const string Plain = "Great news from Randwick.\n\nWatch the race replay (https://example.com/replay).";
+
+    private async Task<StreamItem> ItemAsync(Guid tenantId, Guid id)
+    {
+        await using var context = db.ContextFor(tenantId);
+        return await context.StreamItems.AsNoTracking().SingleAsync(i => i.Id == id);
+    }
+
+    [Fact]
+    public async Task A_formatted_update_saves_clean_html_and_plain()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var sent = await staff.PostApiAsync($"/api/horses/{seed.HorseId}/updates",
+            new { key = Guid.NewGuid(), eventId = (Guid?)seed.EventId, scope = "Owners", body = "ignored when formatted", bodyHtml = Pasted });
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+
+        var item = await ItemAsync(seed.TenantId, (await sent.Content.ReadFromJsonAsync<UpdateSent>())!.ItemId);
+        Assert.Equal(Plain, item.Body);
+        Assert.Equal(Clean, item.BodyHtml);
+    }
+
+    [Fact]
+    public async Task An_update_without_bodyHtml_saves_as_before()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var sent = await staff.PostApiAsync($"/api/horses/{seed.HorseId}/updates",
+            new { key = Guid.NewGuid(), eventId = (Guid?)seed.EventId, scope = "Owners", body = "She worked well <b>today</b>." });
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+
+        var item = await ItemAsync(seed.TenantId, (await sent.Content.ReadFromJsonAsync<UpdateSent>())!.ItemId);
+        Assert.Equal("She worked well <b>today</b>.", item.Body);
+        Assert.Null(item.BodyHtml);
+    }
+
+    [Fact]
+    public async Task A_formatted_update_over_4000_plain_characters_is_refused()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var path = $"/api/horses/{seed.HorseId}/updates";
+        var words = new string('x', 4001);
+
+        var formatted = await staff.PostApiAsync(path, new { key = Guid.NewGuid(), eventId = (Guid?)seed.EventId, scope = "Owners", bodyHtml = $"<p><strong>{words}</strong></p>" });
+        var plain = await staff.PostApiAsync(path, new { key = Guid.NewGuid(), eventId = (Guid?)seed.EventId, scope = "Owners", body = words });
+
+        Assert.Equal(HttpStatusCode.BadRequest, formatted.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, plain.StatusCode);
+        Assert.Equal(await plain.Content.ReadAsStringAsync(), await formatted.Content.ReadAsStringAsync());
+
+        // Bold and links don't count: 4,000 characters of words with formatting around them still goes.
+        var fits = await staff.PostApiAsync(path, new { key = Guid.NewGuid(), eventId = (Guid?)seed.EventId, scope = "Owners", bodyHtml = $"<p><strong>{words[..4000]}</strong></p>" });
+        Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_formatted_event_message_saves_clean_html_and_plain()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var sent = await staff.PostApiAsync($"/api/events/{seed.EventId}/items",
+            new { audience = "Owners", scope = "Owners", channel = "Preferred", body = "", bodyHtml = Pasted });
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+
+        await using var context = db.ContextFor(seed.TenantId);
+        var item = await context.StreamItems.AsNoTracking().Where(i => i.EventId == seed.EventId).OrderByDescending(i => i.RecordedAt).FirstAsync();
+        Assert.Equal(Plain, item.Body);
+        Assert.Equal(Clean, item.BodyHtml);
+    }
+
+    [Fact]
+    public async Task A_formatted_tickets_note_follows_each_owners_own_line()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        await staff.PutApiAsync($"/api/events/{seed.EventId}/tickets", new { available = 2, lines = new[] { new { partyId = seed.AnnId, given = 2 } } });
+        var told = await staff.PostApiAsync($"/api/events/{seed.EventId}/tickets/confirm", new { note = "ignored", noteHtml = Pasted });
+        Assert.Equal(HttpStatusCode.OK, told.StatusCode);
+
+        await using var context = db.ContextFor(seed.TenantId);
+        var message = await context.StreamItems.AsNoTracking().SingleAsync(i => i.EventId == seed.EventId && i.StepCode == "TICKETS_CONFIRM");
+        Assert.StartsWith("<p>You have 2 owners tickets for ", message.BodyHtml);
+        Assert.EndsWith("</p>" + Clean, message.BodyHtml);
+        Assert.StartsWith("You have 2 owners tickets for ", message.Body);
+        Assert.EndsWith(".\n\n" + Plain, message.Body);
+    }
+
+    [Fact]
+    public async Task A_formatted_mailout_saves_clean_html_and_plain()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var subject = $"Formatted {Guid.NewGuid():N}";
+        var sent = await staff.PostApiAsync("/api/mailouts",
+            new { subject, body = "", bodyHtml = Pasted, listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds = new[] { seed.AnnId }, horseId = (Guid?)null });
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync());
+
+        await using var context = db.ContextFor(seed.TenantId);
+        var mailout = await context.Mailouts.AsNoTracking().SingleAsync(m => m.Subject == subject);
+        Assert.Equal(Plain, mailout.Body);
+        Assert.Equal(Clean, mailout.BodyHtml);
+    }
+}
+
+public sealed partial class SupportInboxTests
+{
+    [Fact]
+    public async Task A_formatted_support_reply_saves_clean_html_and_plain()
+    {
+        var from = $"sam-{Unique()}@customer.test";
+        Api.SupportWriter.Answer = (_, _) => null;
+        var c = await ReceiveAndSortAsync(Mail(from, "Links please"));
+        var (ops, _) = await Api.SignedInOperatorAsync();
+
+        var html = "<div>See <a href=\"https://paddockside.com.au/pricing\" onclick=\"x()\">our prices</a>.</div><img src=x onerror=alert(1)>";
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PostApiAsync($"/api/ops/inbox/{c.Id}/send", new { text = "ignored", textHtml = html, seen = 1 })).StatusCode);
+
+        var ours = (await LoadAsync(c.Id)).Messages.Single(m => m.Outgoing);
+        Assert.Equal("See our prices (https://paddockside.com.au/pricing).", ours.Text);
+        Assert.Equal("<p>See <a href=\"https://paddockside.com.au/pricing\" target=\"_blank\" rel=\"noopener noreferrer\">our prices</a>.</p>", ours.TextHtml);
+    }
+}

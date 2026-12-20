@@ -33,7 +33,7 @@ public static class UpdateEndpoints
     /// <param name="EventId">Null for General updates.</param>
     /// <param name="Scope">Owners, NamedParties or Internal (staff only).</param>
     public sealed record UpdateRequest(Guid Key, Guid? EventId, string Scope, string? Step, string? Channel, IReadOnlyList<Guid>? NamedParties, string? Body,
-        EventEndpoints.PromptRequest? Prompt, IReadOnlyList<Guid>? UploadIds);
+        EventEndpoints.PromptRequest? Prompt, IReadOnlyList<Guid>? UploadIds, string? BodyHtml = null);
 
     public sealed record UpdateRecipients(Guid? EventId, string Scope, string? Step, string? Channel, IReadOnlyList<Guid>? NamedParties, bool Media);
 
@@ -96,6 +96,10 @@ public static class UpdateEndpoints
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can read updates but not send them.");
         if (request.Key == Guid.Empty || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var person)) return Problem("Open the update again and send it from there.");
         if (await AlreadyAsync(db, request.Key, cancellationToken) is { } before) return before;
+        // Formatted or not, the limit is on the words owners read (the box's own 4,000).
+        var (plain, html) = Formatted.Read(request.Body, request.BodyHtml);
+        request = request with { Body = plain, BodyHtml = html };
+        if (plain.Length > 4000) return Problem("That's too long for an update. Keep it under 4,000 characters.");
 
         var horse = await db.Horses.Include(h => h.ManagementPeriods).Include(h => h.Interests).AsSplitQuery().SingleOrDefaultAsync(h => h.Id == id, cancellationToken);
         if (horse is null) return Results.NotFound();
@@ -129,7 +133,7 @@ public static class UpdateEndpoints
             var audience = request.Scope == nameof(StreamItemScope.Internal) ? "InternalNote" : "Owners";
             if (audience == "Owners" && request.Scope is not (nameof(StreamItemScope.Owners) or nameof(StreamItemScope.NamedParties))) return Problem("Choose who can see it.");
             var posted = await EventEndpoints.PrepareAsync(e, horse, tenant, new EventEndpoints.ComposeRequest(audience, request.Scope, request.Step, request.Channel ?? "Preferred",
-                request.NamedParties, request.Body ?? "", audience == "Owners" ? request.Prompt : null), author, db, texts, now, cancellationToken);
+                request.NamedParties, request.Body ?? "", audience == "Owners" ? request.Prompt : null, request.BodyHtml), author, db, texts, now, cancellationToken);
             if (posted.Problem is { } problem) return problem;
             (item, deliveries) = (posted.Item!, posted.Deliveries);
         }
@@ -188,6 +192,7 @@ public static class UpdateEndpoints
         {
             var kinds = uploads.Select(u => MediaAsset.Types[u.ContentType].Kind).ToList();
             var item = StreamItem.Media(horse, e, MediaEndpoints.Title(kinds), request.Body, scope, now, author, scope == StreamItemScope.NamedParties ? named : null, stepCode);
+            item.SetFormatted(request.BodyHtml);
             foreach (var upload in uploads) upload.UseOn(item);
             db.StreamItems.Add(item);
             // A millisecond apart, so they keep the order they were added in.

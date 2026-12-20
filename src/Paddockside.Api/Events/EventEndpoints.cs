@@ -85,7 +85,7 @@ public static class EventEndpoints
 
     /// <param name="Audience">Owners, Trainer or InternalNote: one class only (D12).</param>
     public sealed record ComposeRequest(string Audience, string Scope, string? Step, string Channel, IReadOnlyList<Guid>? NamedParties, string Body,
-        PromptRequest? Prompt = null);
+        PromptRequest? Prompt = null, string? BodyHtml = null);
 
     /// <summary>Staff recording an owner's answer for them, e.g. from a phone call.</summary>
     public sealed record AnswerRequest(Guid PartyId, string Value);
@@ -330,6 +330,8 @@ public static class EventEndpoints
         string author, PaddocksideDbContext db, ISmsSender texts, DateTimeOffset now, CancellationToken cancellationToken)
     {
         (IResult?, StreamItem?, IReadOnlyList<Delivery>) Refused(string title) => (Problem(title), null, []);
+        var (plain, html) = Formatted.Read(request.Body, request.BodyHtml);
+        request = request with { Body = plain };
 
         // Nothing is sent from a draft (event-library.md §2); staff notes are fine.
         if (e.Status == EventStatus.Draft && request.Audience != "InternalNote")
@@ -398,6 +400,7 @@ public static class EventEndpoints
                 return Refused("Choose who to send it to.");
         }
 
+        item.SetFormatted(html);
         if (db.Entry(item).State == EntityState.Detached) db.StreamItems.Add(item);
         return (null, item, deliveries);
     }
