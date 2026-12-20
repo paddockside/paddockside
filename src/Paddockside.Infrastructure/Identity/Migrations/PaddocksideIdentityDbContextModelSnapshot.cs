@@ -811,6 +811,10 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                         .HasMaxLength(20000)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("TextHtml")
+                        .HasMaxLength(80000)
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MessageId")

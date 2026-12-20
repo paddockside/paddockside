@@ -122,6 +122,12 @@ public sealed class StreamItem
 
     public string Body { get; }
 
+    /// <summary>The body with its formatting (bold, lists, hidden links), already cleaned by the app; null for plain text (David, 20 Dec 2026).</summary>
+    public string? BodyHtml { get; private set; }
+
+    /// <summary>Keeps the cleaned formatted copy beside the plain body; blank removes it.</summary>
+    public void SetFormatted(string? html) => BodyHtml = string.IsNullOrWhiteSpace(html) ? null : html.Trim();
+
     public Guid? AuthorPartyId { get; private set; }
 
     /// <summary>An email from someone not known when it came in, now known (staff tagged them as the horse's trainer, say).</summary>

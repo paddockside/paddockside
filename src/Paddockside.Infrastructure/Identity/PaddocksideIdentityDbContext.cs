@@ -178,6 +178,7 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.Property(m => m.FromName).HasMaxLength(SupportConversation.NameLength);
             b.Property(m => m.FromEmail).HasMaxLength(SupportConversation.EmailLength);
             b.Property(m => m.Text).HasMaxLength(SupportMessage.TextLength);
+            b.Property(m => m.TextHtml).HasMaxLength(SupportMessage.HtmlLength);
             b.Property(m => m.MessageId).HasMaxLength(SupportMessage.MessageIdLength);
             b.Property(m => m.InReplyTo).HasMaxLength(SupportMessage.MessageIdLength);
             b.Property(m => m.References).HasMaxLength(SupportMessage.ReferencesLength);

@@ -203,6 +203,14 @@ public sealed class SupportMessage
 
     public string Text { get; private set; }
 
+    /// <summary>An operator's reply with its formatting, already cleaned; null for plain text and for incoming mail.</summary>
+    public string? TextHtml { get; private set; }
+
+    public const int HtmlLength = 80_000;
+
+    /// <summary>Keeps the cleaned formatted copy beside the plain text; blank removes it, too long is cut (as Text is).</summary>
+    public void SetFormatted(string? html) => TextHtml = string.IsNullOrWhiteSpace(html) || html.Length > HtmlLength ? null : html.Trim();
+
     /// <summary>The email's Message-ID: how the same email is never filed twice, and how a reply finds its conversation.</summary>
     public string? MessageId { get; private set; }
 

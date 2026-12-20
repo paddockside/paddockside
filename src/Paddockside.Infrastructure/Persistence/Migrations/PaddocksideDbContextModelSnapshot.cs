@@ -670,6 +670,10 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20000)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("BodyHtml")
+                        .HasMaxLength(80000)
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -722,6 +726,10 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Body")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BodyHtml")
+                        .HasMaxLength(80000)
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1748,6 +1756,9 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Body")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BodyHtml")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Channel")

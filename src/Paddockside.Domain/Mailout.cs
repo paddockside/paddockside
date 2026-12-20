@@ -41,6 +41,22 @@ public sealed class Mailout
 
     public string Body { get; }
 
+    /// <summary>The body with its formatting (bold, lists, hidden links), already cleaned by the app; null for plain text.</summary>
+    public string? BodyHtml { get; private set; }
+
+    /// <summary>Most a formatted body may take: several times the plain limit, for the tags.</summary>
+    public const int HtmlLength = 80_000;
+
+    /// <summary>Keeps the cleaned formatted copy beside the plain body; blank removes it.</summary>
+    public void SetFormatted(string? html) => BodyHtml = Formatted(html);
+
+    internal static string? Formatted(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        if (html.Length > HtmlLength) throw new DomainException("That email is too long.");
+        return html.Trim();
+    }
+
     /// <summary>Who it was for, in words: "2026 prospective · Past owners".</summary>
     public string Audience { get; }
 
@@ -255,6 +271,11 @@ public sealed class MailoutAnswer
     public string ToAddress { get; }
 
     public string Body { get; }
+
+    /// <summary>The answer with its formatting, already cleaned; null for plain text.</summary>
+    public string? BodyHtml { get; private set; }
+
+    public void SetFormatted(string? html) => BodyHtml = Mailout.Formatted(html);
 
     public string Signature { get; }
 

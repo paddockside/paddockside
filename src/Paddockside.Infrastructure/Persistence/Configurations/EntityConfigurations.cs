@@ -104,6 +104,7 @@ internal sealed class MailoutConfiguration : IEntityTypeConfiguration<Mailout>
         b.MapTenantOwned();
         b.Property(x => x.Subject).HasMaxLength(Mailout.SubjectLength);
         b.Property(x => x.Body).HasMaxLength(Mailout.BodyLength);
+        b.Property(x => x.BodyHtml).HasMaxLength(Mailout.HtmlLength);
         b.Property(x => x.Audience).HasMaxLength(500);
         b.Property(x => x.SentBy).HasMaxLength(320);
         b.Property(x => x.CreatedAt);
@@ -262,6 +263,7 @@ internal sealed class MailoutAnswerConfiguration : IEntityTypeConfiguration<Mail
         b.MapTenantOwned();
         b.Property(x => x.ToAddress).HasMaxLength(320);
         b.Property(x => x.Body);
+        b.Property(x => x.BodyHtml).HasMaxLength(Mailout.HtmlLength);
         b.Property(x => x.Signature).HasMaxLength(StaffSignature.Length + 400);
         b.Property(x => x.Author).HasMaxLength(320);
         b.Property(x => x.CreatedAt);
@@ -467,6 +469,7 @@ internal sealed class StreamItemConfiguration : IEntityTypeConfiguration<StreamI
         b.Property(x => x.OccurredAt);
         b.Property(x => x.RecordedAt);
         b.Property(x => x.Body);
+        b.Property(x => x.BodyHtml);
         b.Property(x => x.StepCode).HasMaxLength(100);
         b.Property(x => x.NoReplyNeededAt);
         b.Property(x => x.SentByPersonId);
