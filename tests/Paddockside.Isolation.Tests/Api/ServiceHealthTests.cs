@@ -144,7 +144,22 @@ public sealed class ServiceHealthTests(IsolationDatabase db, ApiFactoryFixture a
     }
 
     [Fact]
-    public async Task Azure_past_its_budget_or_a_certificate_running_out_warns_and_dotnet_9_is_out_of_support()
+    public void Dotnet_9_is_out_of_support_and_dotnet_10_is_not()
+    {
+        var month = ServicePanels.MonthOf(new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero));
+
+        var (old, oldFound) = ServicePanels.Software(new Version(9, 0, 11), null, month);
+        Assert.Equal("red", old.Level);
+        Assert.StartsWith(".NET 9 is out of support", old.Reason);
+        Assert.Contains(oldFound, f => f.Kind == "SoftwareSupport");
+
+        var (current, currentFound) = ServicePanels.Software(new Version(10, 0, 5), null, month);
+        Assert.DoesNotContain("out of support", current.Reason);
+        Assert.DoesNotContain(currentFound, f => f.Kind == "SoftwareSupport");
+    }
+
+    [Fact]
+    public async Task Azure_past_its_budget_or_a_certificate_running_out_warns()
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         Api.Azure.Costs = new AzureCost("AUD", 95.5m, [("Azure App Service", 80m), ("SQL Database", 15.5m)], [(today.AddDays(-1), 3m), (today, 4m)]);
@@ -166,14 +181,13 @@ public sealed class ServiceHealthTests(IsolationDatabase db, ApiFactoryFixture a
             Assert.Equal("red", page.Status.Single(s => s.Name == "Azure").Level);
 
             var software = page.Services.Single(s => s.Name == "Software");
-            Assert.Equal("red", software.Level);
-            Assert.StartsWith($".NET {Environment.Version.Major} is out of support", software.Reason);
+            Assert.DoesNotContain("out of support", software.Reason); // the app runs on a supported .NET
 
             var alerts = (await ops.GetFromJsonAsync<AlertList>("/api/ops/alerts"))!.Alerts.Where(a => a.NeedsAttention).Select(a => a.Kind).ToList();
             Assert.Contains("AzureBudget", alerts);
             Assert.Contains("AzureLoad", alerts);
             Assert.Contains("AzureCertificate", alerts);
-            Assert.Contains("SoftwareSupport", alerts);
+            Assert.DoesNotContain("SoftwareSupport", alerts);
         }
 
         Api.Azure.Costs = null; // back to "not set up" for the other tests

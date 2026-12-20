@@ -147,6 +147,20 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+// Browser protections on every response (21 Dec 2026). No other site may show our pages inside a frame (clickjacking;
+// our own email previews are srcdoc frames on our own page, so 'self' is allowed), browsers mustn't guess file types,
+// and full addresses aren't passed to other sites. The policy deliberately limits only framing, plugins and <base>:
+// a full script/style policy would need testing against Blazor, Trix and Stripe first.
+app.Use((context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers.XContentTypeOptions = "nosniff";
+    headers.XFrameOptions = "SAMEORIGIN";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers.ContentSecurityPolicy = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'";
+    return next(context);
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

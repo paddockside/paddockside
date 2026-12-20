@@ -25,7 +25,7 @@ public sealed class CrossTenantTests(IsolationDatabase db)
     {
         using var context = db.ContextFor(db.A.TenantId);
 
-        Assert.All(RootEntityTypes(context), type => Assert.NotNull(type.GetQueryFilter()));
+        Assert.All(RootEntityTypes(context), type => Assert.NotEmpty(type.GetDeclaredQueryFilters()));
     }
 
     [Theory]

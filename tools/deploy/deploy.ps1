@@ -94,6 +94,22 @@ Run 'az' @('account', 'set', '--subscription', $Sub) 'Choosing the paddockside-d
 $null = Ask 'az' @('account', 'get-access-token', '--resource', 'https://database.windows.net/', '--query', 'expiresOn', '-o', 'tsv')
 if ($script:AskCode -ne 0) { Finish 1 'The Azure sign-in has lapsed. Run az login, then deploy again.' }
 
+# The database only lets in listed addresses (the open "development" rule was removed 21 Dec 2026), and the database
+# updates run from this computer. If this computer's internet address has changed, say how to add it rather than fail later.
+$sqlServer = 'sql-paddockside-dev-cd63cr'
+try { $myIp = (Invoke-RestMethod -Uri 'https://api.ipify.org' -TimeoutSec 15).ToString().Trim() } catch { $myIp = $null }
+if ($myIp -and -not $Rollback) {
+    $rules = Ask 'az' @('sql', 'server', 'firewall-rule', 'list', '-g', $Rg, '-s', $sqlServer, '-o', 'json')
+    $toNumber = { param($ip) $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); [BitConverter]::ToUInt32($b, 0) }
+    $mine = & $toNumber $myIp
+    $allowed = @($rules | ConvertFrom-Json) | Where-Object { $_.startIpAddress -ne '0.0.0.0' -and (& $toNumber $_.startIpAddress) -le $mine -and $mine -le (& $toNumber $_.endIpAddress) }
+    if (-not $allowed) {
+        Finish 1 ("This computer's internet address ($myIp) isn't allowed into the database, so the database update would fail. " +
+            "Add it with: az sql server firewall-rule create -g $Rg -s $sqlServer -n dev-david-$(Get-Date -Format yyyyMMdd) --start-ip-address $myIp --end-ip-address $myIp   " +
+            "(and delete the old dev-david rule), then deploy again.")
+    }
+}
+
 $live = Served
 if ($Check) {
     $script:Build = [int](Ask 'git' @('rev-list', '--count', 'HEAD'))
@@ -183,6 +199,23 @@ else {
 $script:Stage = 'deploy'
 $deployedAt = (Get-Date).ToUniversalTime()
 Run 'az' @('webapp', 'stop', '-g', $Rg, '-n', $App) 'Stopping the web app'
+# The web app's .NET must match the package's (moved from 9 to 10 on 21 Dec 2026; a rollback may need the older one).
+# Read from the package itself, and set through the REST API with a body file: a "|" on the az command line breaks in cmd.
+$tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
+$runtimeConfig = (Lines $tarExe @('-x', '-O', '-f', $zip, '*Paddockside.Api.runtimeconfig.json')) -join "`n"
+$framework = try { $c = ($runtimeConfig | ConvertFrom-Json).runtimeOptions; @($c.framework) + @($c.frameworks) | Where-Object { $_ } | Select-Object -First 1 } catch { $null }
+if (-not $framework) { Finish 1 'Could not read which .NET the package needs (Paddockside.Api.runtimeconfig.json).' }
+$wanted = 'DOTNETCORE|{0}.{1}' -f ([version]$framework.version).Major, ([version]$framework.version).Minor
+$current = Ask 'az' @('webapp', 'config', 'show', '-g', $Rg, '-n', $App, '--query', 'linuxFxVersion', '-o', 'tsv')
+if ($current -ne $wanted) {
+    Say "Switching the web app from $current to $wanted"
+    $subId = Ask 'az' @('account', 'show', '--query', 'id', '-o', 'tsv')
+    $body = Join-Path $env:TEMP 'paddockside-deploy-runtime.json'
+    [IO.File]::WriteAllText($body, (@{ properties = @{ linuxFxVersion = $wanted } } | ConvertTo-Json -Compress))
+    Run 'az' @('rest', '--method', 'patch', '--url', "https://management.azure.com/subscriptions/$subId/resourceGroups/$Rg/providers/Microsoft.Web/sites/$App/config/web?api-version=2023-12-01", '--body', "@$body", '--headers', 'Content-Type=application/json', '-o', 'none') 'Switching the web app''s .NET version'
+    $now = Ask 'az' @('webapp', 'config', 'show', '-g', $Rg, '-n', $App, '--query', 'linuxFxVersion', '-o', 'tsv')
+    if ($now -ne $wanted) { Finish 1 "The web app's .NET version is $now, not $wanted, after switching it." }
+}
 Say 'Uploading (this takes a few minutes with no output).'
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 & az webapp deploy -g $Rg -n $App --src-path $zip --type zip --clean true --restart true 2>&1 | ForEach-Object { $s = "$_"; Add-Content -Path $Log -Value $s; Write-Host $s }
