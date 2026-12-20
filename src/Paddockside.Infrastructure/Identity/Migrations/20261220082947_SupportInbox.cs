@@ -22,7 +22,7 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Number = table.Column<int>(type: "int", nullable: false, defaultValueSql: "NEXT VALUE FOR SupportNumbers"),
+                    Number = table.Column<int>(type: "int", nullable: false, defaultValueSql: "NEXT VALUE FOR [identity].[SupportNumbers]"),
                     Subject = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
                     FromName = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     FromEmail = table.Column<string>(type: "nvarchar(320)", maxLength: 320, nullable: false),

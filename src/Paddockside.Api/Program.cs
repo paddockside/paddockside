@@ -63,11 +63,13 @@ builder.Services.AddInbound(builder.Configuration, builder.Environment.ContentRo
 builder.Services.AddHostedService<InboundProcessingService>();
 builder.Services.AddHostedService<HorseInboxBackfill>();
 builder.Services.Configure<Paddockside.Api.Digests.AnthropicOptions>(builder.Configuration.GetSection("Anthropic")); // Key Vault: Anthropic--ApiKey
+builder.Services.Configure<Paddockside.Api.Support.SupportOptions>(builder.Configuration.GetSection("Support")); // Key Vault: Support--ImapPassword
 builder.Services.AddSingleton<Paddockside.Api.Digests.IDigestWriter, Paddockside.Api.Digests.ClaudeDigestWriter>();
 builder.Services.AddScoped<Paddockside.Api.Digests.DigestRunner>();
 builder.Services.AddHostedService<Paddockside.Api.Digests.DigestService>();
 builder.Services.AddScoped<Paddockside.Api.Audit.AuditLog>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorMail>();
+builder.Services.AddScoped<Paddockside.Api.Support.SupportIntake>();
 builder.Services.AddScoped<Paddockside.Api.Operators.OperatorAlerts>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformChecks>();
 builder.Services.AddScoped<Paddockside.Api.Health.PlatformAlertWriter>();

@@ -684,7 +684,7 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.Property<int>("Number")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValueSql("NEXT VALUE FOR SupportNumbers");
+                        .HasDefaultValueSql("NEXT VALUE FOR [identity].[SupportNumbers]");
 
                     b.Property<Guid?>("PersonId")
                         .HasColumnType("uniqueidentifier");

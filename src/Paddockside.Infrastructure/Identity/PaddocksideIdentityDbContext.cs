@@ -155,7 +155,7 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
         builder.Entity<SupportConversation>(b =>
         {
             b.HasKey(c => c.Id);
-            b.Property(c => c.Number).HasDefaultValueSql("NEXT VALUE FOR SupportNumbers");
+            b.Property(c => c.Number).HasDefaultValueSql("NEXT VALUE FOR [identity].[SupportNumbers]");
             b.HasIndex(c => c.Number).IsUnique();
             b.Property(c => c.Subject).HasMaxLength(SupportConversation.SubjectLength);
             b.Property(c => c.FromName).HasMaxLength(SupportConversation.NameLength);

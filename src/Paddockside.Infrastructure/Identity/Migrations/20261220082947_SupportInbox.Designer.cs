@@ -12,7 +12,7 @@ using Paddockside.Infrastructure.Identity;
 namespace Paddockside.Infrastructure.Identity.Migrations
 {
     [DbContext(typeof(PaddocksideIdentityDbContext))]
-    [Migration("20261220082541_SupportInbox")]
+    [Migration("20261220082947_SupportInbox")]
     partial class SupportInbox
     {
         /// <inheritdoc />
@@ -687,7 +687,7 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.Property<int>("Number")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValueSql("NEXT VALUE FOR SupportNumbers");
+                        .HasDefaultValueSql("NEXT VALUE FOR [identity].[SupportNumbers]");
 
                     b.Property<Guid?>("PersonId")
                         .HasColumnType("uniqueidentifier");
