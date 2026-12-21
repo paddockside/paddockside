@@ -80,22 +80,24 @@ public sealed class NotificationTests
     }
 }
 
-/// <summary>The business's own house share: an owner in the arithmetic, never an audience.</summary>
+/// <summary>
+/// The business's own house share: an owner in the arithmetic, held by one of its own clients (Laurel Oak's is racing@,
+/// David 21 Dec 2026), who gets a copy of everything the owners get.
+/// </summary>
 public sealed class HouseShareTests
 {
     [Fact]
-    public void The_house_share_holds_an_interest_but_is_never_sent_anything()
+    public void The_house_share_holds_an_interest_and_gets_a_copy_of_what_the_owners_get()
     {
         var s = new Stable();
-        var house = new Party(s.Tenant.Id, "Laurel Oak house share", PartyKind.Organisation);
+        var house = s.NewParty("Laurel Oak Racing");
         s.Horse.AddInterest(house, s.Syndicate, 100, Stable.Purchased);
         var ann = s.Owner("Ann", 900);
-        s.Tenant.SetHouseParty(house);
+        s.Tenant.SetHouseParty(house); // a client, person or business
 
-        Stable.AssertParties(s.Audience(s.Item(Stable.On(2026, 10, 1))), ann);
+        Stable.AssertParties(s.Audience(s.Item(Stable.On(2026, 10, 1))), ann, house);
         Assert.Contains(s.Horse.Interests, i => i.PartyId == house.Id && i.IsActive); // still counts as a share
 
-        Assert.Throws<DomainException>(() => s.Tenant.SetHouseParty(s.NewParty("A person")));
         Assert.Throws<DomainException>(() => s.Tenant.SetHouseParty(new Party(Guid.NewGuid(), "Another business", PartyKind.Organisation)));
     }
 }

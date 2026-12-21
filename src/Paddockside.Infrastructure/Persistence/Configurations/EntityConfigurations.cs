@@ -194,6 +194,31 @@ internal sealed class SocialAttendeeConfiguration : IEntityTypeConfiguration<Soc
     }
 }
 
+internal sealed class SocialTakenOffConfiguration : IEntityTypeConfiguration<SocialTakenOff>
+{
+    public void Configure(EntityTypeBuilder<SocialTakenOff> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.At);
+        b.HasIndex(x => new { x.SocialEventId, x.PartyId }).IsUnique();
+        b.HasOne<SocialEvent>().WithMany().HasForeignKey(x => x.SocialEventId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Party>().WithMany().HasForeignKey(x => x.PartyId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class ListUnsubscribeConfiguration : IEntityTypeConfiguration<ListUnsubscribe>
+{
+    public void Configure(EntityTypeBuilder<ListUnsubscribe> b)
+    {
+        b.MapTenantOwned();
+        b.Property(x => x.At);
+        b.Property(x => x.MailoutId);
+        // No key to the list: a deleted list comes back with the same id, and its record with it.
+        b.HasIndex(x => new { x.ClientListId, x.PartyId }).IsUnique();
+        b.HasOne<Party>().WithMany().HasForeignKey(x => x.PartyId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 internal sealed class MailoutAttachmentConfiguration : IEntityTypeConfiguration<MailoutAttachment>
 {
     public void Configure(EntityTypeBuilder<MailoutAttachment> b)
@@ -232,6 +257,7 @@ internal sealed class MailoutRecipientConfiguration : IEntityTypeConfiguration<M
         b.Property(x => x.StatusAt);
         b.Property(x => x.Address).HasMaxLength(ConfigurationExtensions.SentToLength); // "main, second"
         b.Property(x => x.ProviderMessageId).HasMaxLength(100);
+        b.Property(x => x.UnsubscribedAt);
         b.Property(x => x.Note).HasMaxLength(500);
         b.HasIndex("TenantId", nameof(MailoutRecipient.Status));
         b.HasIndex(x => new { x.MailoutId, x.PartyId }).IsUnique();

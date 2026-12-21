@@ -345,11 +345,24 @@
                         {
                             <p class="text-small text-text-muted">No owners yet.</p>
                         }
+                        else if (summary.Owners.Count(o => o.ToConfirm) is var unconfirmed && unconfirmed == 0)
+                        {
+                            @* David, 21 Dec 2026: make it obvious when every owner is confirmed. *@
+                            <p class="badge justify-self-start bg-status-success-bg text-status-success-fg" role="status">
+                                <span aria-hidden="true">✓</span> @(summary.Owners.Count == 1 ? "Owner confirmed" : $"All {summary.Owners.Count} owners confirmed")
+                            </p>
+                        }
+                        else
+                        {
+                            <p class="badge justify-self-start bg-status-warning-bg text-status-warning-fg" role="status">
+                                @(unconfirmed == 1 ? "1 owner" : $"{unconfirmed} owners") still to confirm
+                            </p>
+                        }
                         <ul class="grid gap-1 text-small">
                             @foreach (var o in TopOwners(summary))
                             {
                                 <li class="flex justify-between gap-3">
-                                    <span class="truncate">@(o.IsHouse ? "House share" : o.Name)</span>
+                                    <span class="truncate">@(o.IsHouse ? $"{o.Name} (house share)" : o.Name)</span>
                                     <span class="tabular-nums @(o.ToConfirm ? "text-status-warning-fg" : null)">@(o.ToConfirm ? "to confirm" : o.Percent)</span>
                                 </li>
                             }

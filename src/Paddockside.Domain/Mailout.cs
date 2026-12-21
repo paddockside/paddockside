@@ -153,6 +153,12 @@ public sealed class MailoutRecipient
     /// <summary>Why it wasn't sent, or what went wrong.</summary>
     public string? Note { get; private set; }
 
+    /// <summary>When they clicked this email's unsubscribe link (or their mail app's button); null if they didn't.</summary>
+    public DateTimeOffset? UnsubscribedAt { get; private set; }
+
+    /// <summary>They unsubscribed from this one. The first time counts.</summary>
+    public void Unsubscribed(DateTimeOffset at) => UnsubscribedAt ??= at;
+
     public void MarkSent(string address, string providerMessageId, DateTimeOffset at)
     {
         if (Status != MailoutRecipientStatus.Queued) throw new DomainException("Only a queued mailout is sent.");

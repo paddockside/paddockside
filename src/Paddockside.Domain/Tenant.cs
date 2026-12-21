@@ -208,16 +208,16 @@ public sealed class Tenant
     public bool InviteOwnersOnFirstInterest { get; set; } = true;
 
     /// <summary>
-    /// The party that is the business itself, holding its house share in horses (ownership-model.md: "Laurel Oak
-    /// as an ordinary party holding an interest"). Counted in the ownership arithmetic and shown in owner lists, but
-    /// never an audience: it is not sent owner updates, invited to the portal, or asked questions.
+    /// The client that holds the business's house share in horses (ownership-model.md: "Laurel Oak as an ordinary party
+    /// holding an interest"; for Laurel Oak, racing@, David 21 Dec 2026). Counted in the ownership arithmetic, listed first
+    /// among owners, and given each new horse's house share. It gets a copy of everything the owners get, but is never
+    /// invited to the portal or asked about tickets: it is the business itself.
     /// </summary>
     public Guid? HousePartyId { get; private set; }
 
     public void SetHouseParty(Party party)
     {
         if (party.TenantId != Id) throw new DomainException("The house share belongs to this business.");
-        if (party.Kind != PartyKind.Organisation) throw new DomainException("The house share is the business, not a person.");
         HousePartyId = party.Id;
     }
 

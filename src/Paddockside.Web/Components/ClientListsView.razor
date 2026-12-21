@@ -1,0 +1,346 @@
+@inject PaddocksideApi Api
+
+@*
+    The Clients page's Lists view (David, 21 Dec 2026): every list in one place, with a big green button to make one, and
+    everything you can do to a list on its own row. Each list keeps who unsubscribed while on it, for its whole life,
+    even after they leave it or are put back on mailouts.
+*@
+<section class="grid gap-4" aria-label="Lists">
+    @if (CanEdit)
+    {
+        @if (_creating)
+        {
+            <form class="card grid gap-3" @onsubmit="CreateAsync" @onsubmit:preventDefault aria-label="Create a list">
+                <div class="field">
+                    <label class="field-label" for="new-list-name">Name the list</label>
+                    <input id="new-list-name" class="input" maxlength="100" placeholder="2026 prospective" @bind="_newName" />
+                    <span class="field-hint">It starts empty. Open it afterwards, or tick people under Clients, to put people on it.</span>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <button type="submit" class="btn-create" disabled="@_busy">Create the list</button>
+                    <button type="button" class="btn-secondary" @onclick="() => _creating = false">Cancel</button>
+                </div>
+            </form>
+        }
+        else
+        {
+            <button type="button" class="btn-create justify-self-start" @onclick="() => (_creating, _newName, _error) = (true, null, null)">
+                <span aria-hidden="true" class="text-title leading-none">+</span> Create a list
+            </button>
+        }
+    }
+
+    @if (_message is not null)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_message</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="alert-danger" role="alert">@_error</p>
+    }
+
+    @if (Lists.Count == 0)
+    {
+        <p class="card text-text-muted">No lists yet. @(CanEdit ? "Create one to group clients for a mailout or an event." : null)</p>
+    }
+    else
+    {
+        <p class="text-small text-text-muted">@(Lists.Count == 1 ? "1 list" : $"{Lists.Count} lists")</p>
+        <ul class="card grid !p-0">
+            @foreach (var list in Lists)
+            {
+                var open = _active == list.Id;
+                <li class="grid gap-2 border-b border-border-subtle px-4 py-3 last:border-b-0 @(open ? "bg-surface-sunken" : null)">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                        <button type="button" class="min-w-0 text-left font-strong underline-offset-4 hover:underline" @onclick="() => OnOpen.InvokeAsync(list.Id)">
+                            @list.Name
+                        </button>
+                        <span class="flex flex-wrap items-baseline gap-x-3 text-small">
+                            <span class="tabular-nums">@People(list.Count)</span>
+                            @if (list.Unsubscribed > 0)
+                            {
+                                <button type="button" class="tabular-nums text-status-warning-fg underline underline-offset-4" aria-expanded="@(open && _mode == Unsub ? "true" : "false")"
+                                        @onclick="() => ToggleAsync(list, Unsub)">
+                                    @list.Unsubscribed unsubscribed
+                                </button>
+                            }
+                        </span>
+                    </div>
+                    @if (list.LastChange is { } last)
+                    {
+                        <p class="text-small text-text-muted">Last change: @last</p>
+                    }
+
+                    @if (open && _mode == Unsub)
+                    {
+                        @UnsubscribedPanel(list)
+                    }
+                    else if (open && CanEdit && _mode is not null)
+                    {
+                        @ActionForm(list)
+                    }
+                    else
+                    {
+                        <div class="flex flex-wrap gap-x-4 gap-y-2 text-small">
+                            <button type="button" class="font-strong underline underline-offset-4" @onclick="() => OnOpen.InvokeAsync(list.Id)">See the clients on it</button>
+                            @if (CanEdit)
+                            {
+                                <button type="button" class="underline underline-offset-4" @onclick="() => Start(list, Rename, list.Name)">Rename</button>
+                                <button type="button" class="underline underline-offset-4" @onclick="() => Start(list, Copy, CopyName(list))">Duplicate</button>
+                                @if (Lists.Count > 1)
+                                {
+                                    <button type="button" class="underline underline-offset-4" @onclick="() => Start(list, Merge, null)">Add another list to it</button>
+                                }
+                                @if (list.LastChange is not null)
+                                {
+                                    <button type="button" class="underline underline-offset-4" disabled="@_busy" @onclick="() => UndoAsync(list)">Undo the last change</button>
+                                }
+                                <button type="button" class="text-status-danger-fg underline underline-offset-4" @onclick="() => Start(list, Delete, null)">Delete</button>
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (CanEdit)
+    {
+        <div class="text-small">
+            @if (_deleted is null)
+            {
+                <button type="button" class="text-text-muted underline underline-offset-4" @onclick="ShowDeletedAsync">Deleted lists</button>
+            }
+            else if (_deleted.Count == 0)
+            {
+                <p class="text-text-muted">No lists deleted in the last 30 days. <button type="button" class="underline underline-offset-4" @onclick="() => _deleted = null">Close</button></p>
+            }
+            else
+            {
+                <div class="grid gap-2 rounded-control bg-surface-sunken px-4 py-3">
+                    <p class="font-strong">Deleted in the last 30 days</p>
+                    <ul class="grid gap-2">
+                        @foreach (var gone in _deleted)
+                        {
+                            <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span>@gone.Name <span class="text-text-muted">(@gone.Count, deleted @gone.Deleted)</span></span>
+                                <button type="button" class="btn-secondary min-h-[36px] px-3" disabled="@_busy" @onclick="() => RestoreAsync(gone)">Bring it back</button>
+                            </li>
+                        }
+                    </ul>
+                    <button type="button" class="justify-self-start underline underline-offset-4" @onclick="() => _deleted = null">Close</button>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private const string Rename = "rename", Copy = "copy", Merge = "merge", Delete = "delete", Unsub = "unsubscribed";
+
+    [Parameter, EditorRequired] public List<ClientListView> Lists { get; set; } = [];
+    [Parameter] public bool CanEdit { get; set; }
+
+    /// <summary>"See the clients on it": the Clients view, filtered to this list.</summary>
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    /// <summary>Something changed: the lists are loaded again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Guid? _active;
+    private string? _mode, _text, _message, _error, _newName;
+    private bool _busy, _creating;
+    private Guid? _mergeFrom;
+    private ListMergePreview? _mergePreview;
+    private List<ListUnsubscribedLine>? _unsubscribed;
+    private List<DeletedClientList>? _deleted;
+
+    private void Start(ClientListView list, string mode, string? text) =>
+        (_active, _mode, _text, _mergeFrom, _mergePreview, _message, _error) = (list.Id, mode, text, null, null, null, null);
+
+    private void Close() => (_active, _mode, _mergeFrom, _mergePreview) = (null, null, null, null);
+
+    private async Task ToggleAsync(ClientListView list, string mode)
+    {
+        if (_active == list.Id && _mode == mode) { Close(); return; }
+        Start(list, mode, null);
+        _unsubscribed = null;
+        var result = await Api.ListUnsubscribedAsync(list.Id);
+        if (result.Succeeded) _unsubscribed = result.Value;
+        else _error = result.Error;
+    }
+
+    private RenderFragment UnsubscribedPanel(ClientListView list) => __builder =>
+    {
+        <div class="grid gap-2 rounded-control border border-border-subtle bg-surface-raised px-4 py-3 text-small">
+            <p class="font-strong">Unsubscribed while on "@list.Name"</p>
+            @if (_unsubscribed is null)
+            {
+                <p class="text-text-muted" role="status">Loading…</p>
+            }
+            else
+            {
+                <ul class="grid gap-2">
+                    @foreach (var u in _unsubscribed)
+                    {
+                        <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                            <a href="clients/@u.PartyId" class="font-strong underline-offset-4 hover:underline">@u.Name</a>
+                            <span class="text-text-muted">
+                                @u.When@(u.From is { } from ? $", from \"{from}\"" : null)@(u.OnList ? null : ", since taken off the list")@(u.BackOn ? ", put back on mailouts since" : null)
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+            <button type="button" class="justify-self-start underline underline-offset-4" @onclick="Close">Close</button>
+        </div>
+    };
+
+    private RenderFragment ActionForm(ClientListView list) => __builder =>
+    {
+        <div class="flex flex-wrap items-center gap-2 text-small">
+            @switch (_mode)
+            {
+                case Rename:
+                    <form class="flex flex-wrap items-center gap-2" @onsubmit="() => RenameAsync(list)" @onsubmit:preventDefault>
+                        <label class="sr-only" for="rename-@list.Id">New name</label>
+                        <input id="rename-@list.Id" class="input min-h-[36px] w-[16rem] max-w-full" maxlength="100" @bind="_text" />
+                        <button type="submit" class="btn-secondary min-h-[36px] px-3" disabled="@_busy">Rename</button>
+                        <button type="button" class="underline underline-offset-4" @onclick="Close">Cancel</button>
+                    </form>
+                    break;
+                case Copy:
+                    <form class="flex flex-wrap items-center gap-2" @onsubmit="() => CopyAsync(list)" @onsubmit:preventDefault>
+                        <label for="copy-@list.Id">Copy everyone on it to a new list called</label>
+                        <input id="copy-@list.Id" class="input min-h-[36px] w-[16rem] max-w-full" maxlength="100" @bind="_text" />
+                        <button type="submit" class="btn-secondary min-h-[36px] px-3" disabled="@_busy">Make the copy</button>
+                        <button type="button" class="underline underline-offset-4" @onclick="Close">Cancel</button>
+                    </form>
+                    break;
+                case Merge:
+                    <label for="merge-@list.Id">Add everyone on</label>
+                    <select id="merge-@list.Id" class="input min-h-[36px] w-auto" value="@(_mergeFrom?.ToString() ?? "")"
+                            @onchange="e => PreviewMergeAsync(list, Guid.TryParse(e.Value?.ToString(), out var from) ? from : null)">
+                        <option value="">Choose a list…</option>
+                        @foreach (var other in Lists.Where(l => l.Id != list.Id))
+                        {
+                            <option value="@other.Id">@other.Name (@other.Count)</option>
+                        }
+                    </select>
+                    <span>to "@list.Name".</span>
+                    @if (_mergePreview is { } preview)
+                    {
+                        <span class="font-strong">@(preview.Adds == 1 ? "1 new person" : $"{preview.Adds} new people")@(preview.Already > 0 ? $", {preview.Already} already on it" : "").</span>
+                        <button type="button" class="btn-primary min-h-[36px] px-3" disabled="@(_busy || preview.Adds == 0)" @onclick="() => MergeAsync(list)">Add them</button>
+                    }
+                    <button type="button" class="underline underline-offset-4" @onclick="Close">Cancel</button>
+                    break;
+                case Delete:
+                    <span class="font-strong">Delete "@list.Name"? The clients stay, and you can bring it back for 30 days.</span>
+                    <button type="button" class="btn-secondary min-h-[36px] px-3" disabled="@_busy" @onclick="() => DeleteAsync(list)">Yes, delete it</button>
+                    <button type="button" class="underline underline-offset-4" @onclick="Close">No</button>
+                    break;
+            }
+        </div>
+    };
+
+    private async Task CreateAsync()
+    {
+        await Run(async () =>
+        {
+            var result = await Api.CreateClientListAsync(_newName ?? "");
+            if (!result.Succeeded) return result.Error;
+            _creating = false;
+            _message = $"Created \"{result.Value!.Name}\". It's empty: open it, or tick people under Clients, to put people on it.";
+            return null;
+        });
+    }
+
+    private Task RenameAsync(ClientListView list) => Run(async () =>
+    {
+        var result = await Api.RenameClientListAsync(list.Id, _text ?? "");
+        if (!result.Succeeded) return result.Error;
+        _message = $"Renamed to \"{_text?.Trim()}\".";
+        return null;
+    });
+
+    private Task CopyAsync(ClientListView list) => Run(async () =>
+    {
+        var result = await Api.DuplicateClientListAsync(list.Id, _text ?? "");
+        if (!result.Succeeded) return result.Error;
+        _message = $"Made \"{result.Value!.Name}\", a copy of \"{list.Name}\" with {People(result.Value.Count)} on it.";
+        return null;
+    });
+
+    private async Task PreviewMergeAsync(ClientListView list, Guid? from)
+    {
+        (_mergeFrom, _mergePreview, _error) = (from, null, null);
+        if (from is not { } source) return;
+        var preview = await Api.ClientListMergePreviewAsync(list.Id, source);
+        if (preview.Succeeded) _mergePreview = preview.Value;
+        else _error = preview.Error;
+    }
+
+    private Task MergeAsync(ClientListView list) => Run(async () =>
+    {
+        if (_mergeFrom is not { } from) return null;
+        var result = await Api.MergeClientListsAsync(list.Id, from);
+        if (!result.Succeeded) return result.Error;
+        var name = Lists.SingleOrDefault(l => l.Id == from)?.Name ?? "the other list";
+        _message = $"Added {People(result.Value!.Count)} from \"{name}\" to \"{list.Name}\". \"{name}\" is unchanged.";
+        return null;
+    });
+
+    private Task UndoAsync(ClientListView list) => Run(async () =>
+    {
+        var result = await Api.UndoClientListAsync(list.Id);
+        if (!result.Succeeded) return result.Error;
+        _message = $"Undone: \"{result.Value!.Change}\". \"{list.Name}\" has {People(result.Value.Count)} on it again.";
+        return null;
+    });
+
+    private Task DeleteAsync(ClientListView list) => Run(async () =>
+    {
+        var result = await Api.DeleteClientListAsync(list.Id);
+        if (!result.Succeeded) return result.Error;
+        _message = $"Deleted \"{list.Name}\". The clients on it are still here, and you can bring it back for 30 days.";
+        _deleted = null;
+        return null;
+    });
+
+    private async Task ShowDeletedAsync()
+    {
+        var result = await Api.DeletedClientListsAsync();
+        if (result.Succeeded) _deleted = result.Value;
+        else _error = result.Error;
+    }
+
+    private Task RestoreAsync(DeletedClientList gone) => Run(async () =>
+    {
+        var result = await Api.RestoreClientListAsync(gone.VersionId);
+        if (!result.Succeeded) return result.Error;
+        _message = $"\"{result.Value!.Name}\" is back, with {People(result.Value.Count)} on it.";
+        _deleted = null;
+        return null;
+    });
+
+    /// <summary>One change at a time: an error stays on screen; success closes the form and reloads the lists.</summary>
+    private async Task Run(Func<Task<string?>> change)
+    {
+        (_busy, _error, _message) = (true, null, null);
+        try
+        {
+            if (await change() is { } error) { _error = error; return; }
+            Close();
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string CopyName(ClientListView list) => $"{list.Name} copy";
+
+    private static string People(int n) => n == 1 ? "1 person" : $"{n} people";
+}

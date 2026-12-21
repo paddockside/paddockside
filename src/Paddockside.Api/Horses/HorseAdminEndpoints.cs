@@ -162,6 +162,8 @@ public static class HorseAdminEndpoints
         if (horse.CurrentManagementPeriod is not { } period) return Problem($"{horse.Name} isn't under management, so it can't take new owners.");
 
         if (await ClientEndpoints.ClientAsync(db, request.ClientId, cancellationToken) is not { } party) return Problem(ChooseAClient);
+        if (party.Id == (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId)
+            return Problem($"{party.DisplayName} holds the house share. Change the house share instead.");
         if (party.PrimaryEmail is null && party.PrimaryMobile is null)
             return Problem($"{party.DisplayName} has no email address or mobile. Add one on their client page first, so they can be reached.");
         if (!ValidPercent(request.Percent) || request.Percent <= 0) return Problem("The share is a percentage up to 100, to one decimal place, e.g. 2.5.");

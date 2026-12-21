@@ -121,6 +121,7 @@ public sealed class IsolationDatabase : IAsyncLifetime
         var lunch = new SocialEvent(tenant.Id, $"{name} Christmas Lunch", SocialKind.Lunch, bought.AddMonths(6), null, "The Sydney Club", 60, null, bought);
         mailout.Invites(lunch);
         context.AddRange(lunch, new SocialAttendee(lunch, ann, bought, mailout.Id));
+        context.AddRange(new SocialTakenOff(lunch, eve, bought), new ListUnsubscribe(prospects, eve.Id, mailout.Id, bought));
         context.AddRange(new DigestRun(tenant.Id, DigestRun.Team, bought, bought.AddHours(-2), bought), new DigestPreference(tenant.Id, Guid.NewGuid(), DigestFrequency.Daily),
             new MessageSummary(tenant.Id, $"stream:{Guid.NewGuid()}", "Asks when the horse races next.", bought),
             new OperatorAlert(tenant.Id, OperatorAlertKind.Spike, $"Spike:seed-{name}", "A sudden spike in email", "Seeded", bought));

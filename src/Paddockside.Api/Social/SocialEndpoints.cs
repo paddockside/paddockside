@@ -50,7 +50,8 @@ public static class SocialEndpoints
     public sealed record AddRequest(IReadOnlyList<Guid>? ClientIds, IReadOnlyList<Guid>? ListIds = null);
 
     /// <param name="Already">Chosen, but on the event's list before.</param>
-    public sealed record Added(int Count, int Already);
+    /// <param name="TakenOff">On the list chosen, but taken off this event earlier: left off.</param>
+    public sealed record Added(int Count, int Already, int TakenOff = 0);
 
     public sealed record Guest(Guid PartyId, string Name, string Email);
 
@@ -282,6 +283,7 @@ public static class SocialEndpoints
             await db.MailoutAnswers.Where(a => mailoutIds.Contains(a.MailoutId)).ExecuteDeleteAsync(cancellationToken);
             await db.MailoutReplies.Where(r => mailoutIds.Contains(r.MailoutId)).ExecuteDeleteAsync(cancellationToken);
             await db.InboundMessages.Where(m => m.MailoutId != null && mailoutIds.Contains(m.MailoutId.Value)).ExecuteDeleteAsync(cancellationToken);
+            await db.SocialTakenOffs.Where(t => t.SocialEventId == id).ExecuteDeleteAsync(cancellationToken);
             var count = await db.SocialAttendees.Where(a => a.SocialEventId == id).ExecuteDeleteAsync(cancellationToken);
             await db.MailoutRecipients.Where(r => mailoutIds.Contains(r.MailoutId)).ExecuteDeleteAsync(cancellationToken);
             await db.MailoutAttachments.Where(a => a.MailoutId != null && mailoutIds.Contains(a.MailoutId.Value)).ExecuteDeleteAsync(cancellationToken);
@@ -311,11 +313,16 @@ public static class SocialEndpoints
         var chosen = await ChooseAsync(db, new AudienceRequest(request.ListIds, null, ids), cancellationToken);
         if (chosen.Count == 0) return Problem((request.ListIds ?? []).Count > 0 ? "There's nobody on that list." : "Choose people or a list to add.");
         var already = (await db.SocialAttendees.Where(a => a.SocialEventId == id).Select(a => a.PartyId).ToListAsync(cancellationToken)).ToHashSet();
-        var adding = chosen.Where(p => !already.Contains(p.Id)).ToList();
+        // Someone taken off comes back only when added by name; a list they're on passes them by.
+        var takenOff = await db.SocialTakenOffs.Where(t => t.SocialEventId == id).ToListAsync(cancellationToken);
+        db.SocialTakenOffs.RemoveRange(takenOff.Where(t => ids.Contains(t.PartyId)));
+        var stayOff = takenOff.Where(t => !ids.Contains(t.PartyId)).Select(t => t.PartyId).ToHashSet();
+        var adding = chosen.Where(p => !already.Contains(p.Id) && !stayOff.Contains(p.Id)).ToList();
         var now = clock.GetUtcNow();
         db.SocialAttendees.AddRange(adding.Select(p => new SocialAttendee(e, p, now)));
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(new Added(adding.Count, chosen.Count - adding.Count));
+        var leftOff = chosen.Count(p => stayOff.Contains(p.Id) && !already.Contains(p.Id));
+        return Results.Ok(new Added(adding.Count, chosen.Count - adding.Count - leftOff, leftOff));
     }
 
     /// <summary>Staff set someone's answer, places and note exactly (taking them off the waiting list, say).</summary>
@@ -339,12 +346,18 @@ public static class SocialEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Remove(Guid id, Guid partyId, ClaimsPrincipal user, PaddocksideDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> Remove(Guid id, Guid partyId, ClaimsPrincipal user, PaddocksideDbContext db, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role))) return Forbidden();
         var a = await db.SocialAttendees.SingleOrDefaultAsync(x => x.SocialEventId == id && x.PartyId == partyId, cancellationToken);
         if (a is null) return Results.NotFound();
         db.SocialAttendees.Remove(a);
+        // Off this event only, answer and all, and kept off: a later invitation to their list passes them by (David, 21 Dec 2026).
+        var e = await db.SocialEvents.SingleAsync(x => x.Id == id, cancellationToken);
+        var party = await db.Parties.SingleAsync(p => p.Id == partyId, cancellationToken);
+        if (!await db.SocialTakenOffs.AnyAsync(t => t.SocialEventId == id && t.PartyId == partyId, cancellationToken))
+            db.SocialTakenOffs.Add(new SocialTakenOff(e, party, clock.GetUtcNow()));
         await db.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
@@ -499,7 +512,11 @@ public static class SocialEndpoints
         return await SendAsync(mailout, user, db, email, audit, clock, emailSignal, e, cancellationToken, Who(groups));
     }
 
-    private sealed record Found(PaddocksideDbContext Db, Tenant Tenant, SocialEvent Event, SocialAttendee Attendee, Party Party);
+    /// <param name="Attendee">Their line on the event; null when staff took them off it, and the link doesn't put them back.</param>
+    private sealed record Found(PaddocksideDbContext Db, Tenant Tenant, SocialEvent Event, SocialAttendee? Attendee, Party Party);
+
+    private static string TakenOffPage(SocialEvent e) =>
+        $"<p>You're not on the list for {E(e.Title)}. If you'd like to come, reply to the invitation and we'll sort it out.</p>";
 
     /// <summary>The recipient, their event and their line on it, from the token in their invitation.</summary>
     private static async Task<Found?> FindAsync(TenantScopedDb tenants, string slug, string token, CancellationToken cancellationToken)
@@ -512,6 +529,8 @@ public static class SocialEndpoints
         if (recipient is null || e is null) { await db.DisposeAsync(); return null; }
         var party = await db.Parties.SingleAsync(p => p.Id == recipient.PartyId, cancellationToken);
         var attendee = await db.SocialAttendees.SingleOrDefaultAsync(a => a.SocialEventId == e.Id && a.PartyId == party.Id, cancellationToken);
+        if (attendee is null && await db.SocialTakenOffs.AnyAsync(t => t.SocialEventId == e.Id && t.PartyId == party.Id, cancellationToken))
+            return new Found(db, await db.Tenants.SingleAsync(cancellationToken), e, null, party);
         if (attendee is null) { attendee = new SocialAttendee(e, party, DateTimeOffset.UtcNow, mailout!.Id); db.SocialAttendees.Add(attendee); }
         return new Found(db, await db.Tenants.SingleAsync(cancellationToken), e, attendee, party);
     }
@@ -521,6 +540,7 @@ public static class SocialEndpoints
     {
         if (await FindAsync(tenants, slug, token, cancellationToken) is not { } found) return Page("Link not recognised", "<p>This link isn't one we know. Reply to the invitation instead and we'll sort it out.</p>");
         await using var _ = found.Db;
+        if (found.Attendee is null) return Page(found.Event.Title, TakenOffPage(found.Event));
         var (tenant, e, a) = (found.Tenant, found.Event, found.Attendee);
         if (e.Status != SocialStatus.Open) return Page(e.Title, $"<p>{E(e.Title)} is {(e.Status == SocialStatus.Cancelled ? "cancelled" : "no longer taking replies")}. If you need to change anything, reply to the invitation.</p>");
 
@@ -549,6 +569,7 @@ public static class SocialEndpoints
     {
         if (await FindAsync(tenants, slug, token, cancellationToken) is not { } found) return Page("Link not recognised", "<p>This link isn't one we know.</p>");
         await using var db = found.Db;
+        if (found.Attendee is null) return Page(found.Event.Title, TakenOffPage(found.Event));
         var (tenant, e, a, party) = (found.Tenant, found.Event, found.Attendee, found.Party);
         if (e.Status != SocialStatus.Open) return Page(e.Title, "<p>Replies for this event have closed. Reply to the invitation if you need to change anything.</p>");
 

@@ -122,12 +122,12 @@ public static class EventEndpoints
 
     /// <summary>
     /// "View as an owner": the event exactly as one of the horse's owners sees it in the portal, built by the same code
-    /// as their page. Read-only; it marks nothing as seen. Not the house share, which has no portal.
+    /// as their page. Read-only; it marks nothing as seen.
     /// </summary>
     private static async Task<IResult> AsOwner(Guid id, Guid partyId, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
-        if (partyId == tenant.HousePartyId || !await db.Parties.AnyAsync(p => p.Id == partyId, cancellationToken)) return Results.NotFound();
+        if (!await db.Parties.AnyAsync(p => p.Id == partyId, cancellationToken)) return Results.NotFound();
         return await Owners.OwnerEndpoints.EventPageForAsync(partyId, id, db, clock.GetUtcNow(), cancellationToken) is { } page
             ? Results.Ok(page)
             : Results.NotFound();
@@ -221,7 +221,7 @@ public static class EventEndpoints
         var period = horse.CurrentManagementPeriod;
         var owners = period is null ? [] : horse.Interests
             .Where(i => i.ManagementPeriodId == period.Id && i.IsActive)
-            .Select(i => i.PartyId).Distinct().Where(pid => pid != tenant.HousePartyId) // the house share is never written to
+            .Select(i => i.PartyId).Distinct()
             .Select(pid => new OwnerOption(pid, parties.GetValueOrDefault(pid) ?? "Unknown"))
             .OrderBy(o => o.Name)
             .ToList();

@@ -99,7 +99,7 @@
         }
         else if (_tab == "People")
         {
-            var shown = m.Recipients.Where(r => _filter is null || Filters[_filter].Contains(r.Code)).ToList();
+            var shown = m.Recipients.Where(r => _filter is null || (_filter == Unsubscribed ? r.Unsubscribed is not null : Filters[_filter].Contains(r.Code))).ToList();
             <section role="tabpanel" aria-label="People" class="grid grid-cols-[minmax(0,1fr)] gap-3">
                 <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Show">
                     @Chip(null, "Everyone", m.Recipients.Count)
@@ -110,6 +110,10 @@
                         {
                             @Chip(key, key, count)
                         }
+                    }
+                    @if (m.Recipients.Count(r => r.Unsubscribed is not null) is > 0 and var gone)
+                    {
+                        @Chip(Unsubscribed, Unsubscribed, gone)
                     }
                 </div>
                 @if (CanResend && m.Stats is { NotOpened: > 0 } st)
@@ -122,7 +126,7 @@
                         <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle px-4 py-3 last:border-b-0">
                             <a href="clients/@r.PartyId" class="font-strong underline-offset-4 hover:underline">@r.Name</a>
                             <span class="text-small @(r.Code is "Bounced" ? "font-strong text-status-danger-fg" : r.Code is "Skipped" ? "text-status-warning-fg" : "text-text-muted")">
-                                @r.Status@(r.Note is null ? null : $": {r.Note}") · @r.At
+                                @r.Status@(r.Note is null ? null : $": {r.Note}") · @r.At@(r.Unsubscribed is { } off ? $" · unsubscribed {off}" : null)
                             </span>
                         </li>
                     }
@@ -159,6 +163,9 @@
     private string? _error;
     private string? _tab;
     private string? _filter;
+
+    /// <summary>Who clicked this email's unsubscribe link (David, 21 Dec 2026): a filter of its own, beside what happened to it.</summary>
+    private const string Unsubscribed = "Unsubscribed";
 
     /// <summary>The People tab's filters, by what happened.</summary>
     private static readonly Dictionary<string, string[]> Filters = new()

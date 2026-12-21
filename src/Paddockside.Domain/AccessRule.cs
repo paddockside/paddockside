@@ -61,9 +61,9 @@ public static class AccessRule
         var period = horse.CurrentManagementPeriod;
         if (period is null) return new HashSet<Guid>();
 
-        // The business's own house share holds an interest but is never sent anything (Tenant.HousePartyId).
+        // The house share is held by one of the business's own clients, who gets a copy like any owner (David, 21 Dec 2026).
         return horse.Interests
-            .Where(i => i.ManagementPeriodId == period.Id && i.IsActive && i.PartyId != tenant.HousePartyId)
+            .Where(i => i.ManagementPeriodId == period.Id && i.IsActive)
             .Select(i => i.PartyId)
             .Where(partyId => ClientCanSee(partyId, tenant, horse, item))
             .ToHashSet();

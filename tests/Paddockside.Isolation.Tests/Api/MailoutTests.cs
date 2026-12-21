@@ -24,7 +24,11 @@ public sealed partial class OwnerSignInTests
 
     private sealed record MailoutCreated(Guid Id, int Sending);
 
-    private sealed record RecipientLine(Guid PartyId, string Name, string Status, string? Note);
+    private sealed record RecipientLine(Guid PartyId, string Name, string Status, string? Note, string? Unsubscribed = null);
+
+    private sealed record ListSummaryLine(Guid Id, string Name, int Count, string? LastChange, int Unsubscribed);
+
+    private sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
 
     private sealed record MailoutPage(string Subject, string Audience, string Summary, List<RecipientLine> Recipients, List<ConversationLine> Conversations);
 
@@ -108,6 +112,18 @@ public sealed partial class OwnerSignInTests
         preview = (await (await staff.PostApiAsync("/api/mailouts/preview", new { listIds = Array.Empty<Guid>(), statuses = Array.Empty<string>(), clientIds = new[] { rob } }))
             .Content.ReadFromJsonAsync<MailoutPreview>())!;
         Assert.Equal((1, 0), (preview.Chosen, preview.Sending));
+
+        // It shows on this mailout's results, and on the list he was on, for the life of the list (David, 21 Dec 2026).
+        page = (await staff.GetFromJsonAsync<MailoutPage>($"/api/mailouts/{created.Id}"))!;
+        Assert.NotNull(page.Recipients.Single(r => r.PartyId == rob).Unsubscribed);
+        Assert.Null(page.Recipients.Single(r => r.PartyId == seed.AnnId).Unsubscribed);
+        var gone = Assert.Single(await staff.GetFromJsonAsync<List<UnsubscribedLine>>($"/api/client-lists/{list}/unsubscribed") ?? []);
+        Assert.Equal((rob, "Season news", true, false), (gone.PartyId, gone.From, gone.OnList, gone.BackOn));
+        await staff.PostApiAsync($"/api/client-lists/{list}/remove", new { clientIds = new[] { rob } });
+        await staff.PostApiAsync($"/api/clients/{rob}/resubscribe", new { });
+        gone = Assert.Single(await staff.GetFromJsonAsync<List<UnsubscribedLine>>($"/api/client-lists/{list}/unsubscribed") ?? []);
+        Assert.Equal((false, true), (gone.OnList, gone.BackOn)); // kept after he leaves the list and is put back on
+        Assert.Equal(1, (await staff.GetFromJsonAsync<List<ListSummaryLine>>("/api/client-lists"))!.Single(l => l.Id == list).Unsubscribed);
 
         // A link that isn't one of ours changes nothing and says so.
         Assert.Contains("isn't one we know", await anyone.GetStringAsync("/u/nosuchbusiness/abcdefghjkmn"));

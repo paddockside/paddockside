@@ -57,7 +57,7 @@ public static class UpdateEndpoints
         var open = await db.Events.AsNoTracking().Where(e => e.HorseId == id && e.Status == EventStatus.Open).ToListAsync(cancellationToken);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
         var ownerIds = horse.CurrentManagementPeriod is { } period
-            ? horse.Interests.Where(i => i.ManagementPeriodId == period.Id && i.IsActive && i.PartyId != tenant.HousePartyId).Select(i => i.PartyId).Distinct().ToList()
+            ? horse.Interests.Where(i => i.ManagementPeriodId == period.Id && i.IsActive).Select(i => i.PartyId).Distinct().ToList()
             : [];
         var owners = await db.Parties.AsNoTracking().Where(p => ownerIds.Contains(p.Id)).OrderBy(p => p.DisplayName).Select(p => new UpdateOwner(p.Id, p.DisplayName)).ToListAsync(cancellationToken);
 

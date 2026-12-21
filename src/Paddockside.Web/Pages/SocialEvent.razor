@@ -473,8 +473,10 @@
         _adding = false;
         if (added is null) return;
         var people = added.Count == 1 ? "1 person" : $"{added.Count} people";
-        _saved = added.Count == 0 ? "Everyone you chose was already on the list."
-            : $"Added {people}.{(added.Already > 0 ? $" {added.Already} already on the list." : "")} Nothing is emailed until you send the invitations.";
+        var off = added.TakenOff == 0 ? ""
+            : $" {(added.TakenOff == 1 ? "1 person" : $"{added.TakenOff} people")} taken off earlier stayed off: add them by name to bring them back.";
+        _saved = added.Count == 0 ? $"Nobody new to add.{off}"
+            : $"Added {people}.{(added.Already > 0 ? $" {added.Already} already on the list." : "")}{off} Nothing is emailed until you send the invitations.";
         await LoadAsync();
     }
 

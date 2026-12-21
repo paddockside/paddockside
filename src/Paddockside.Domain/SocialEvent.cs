@@ -225,3 +225,32 @@ public sealed class SocialAttendee
         _ => "Waiting list",
     };
 }
+
+/// <summary>
+/// Someone staff took off an event: their line and answer are gone, and they stay off (David, 21 Dec 2026). Sending the
+/// invitation to a list they're on passes them by, and their old link doesn't put them back. Adding them by name does.
+/// </summary>
+public sealed class SocialTakenOff
+{
+    /// <summary>For EF Core materialisation.</summary>
+    private SocialTakenOff() { }
+
+    public SocialTakenOff(SocialEvent socialEvent, Party party, DateTimeOffset at)
+    {
+        if (party.TenantId != socialEvent.TenantId) throw new DomainException("That person belongs to another business.");
+        TenantId = socialEvent.TenantId;
+        SocialEventId = socialEvent.Id;
+        PartyId = party.Id;
+        At = at;
+    }
+
+    public Guid Id { get; } = Guid.CreateVersion7();
+
+    public Guid TenantId { get; }
+
+    public Guid SocialEventId { get; }
+
+    public Guid PartyId { get; }
+
+    public DateTimeOffset At { get; }
+}

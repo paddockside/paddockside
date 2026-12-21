@@ -53,7 +53,7 @@ public static class RelentaImportEndpoints
         if (read.Contacts is not { } contacts) return read.Problem!;
         var horses = await HorseNamesAsync(db, cancellationToken);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
-        var matcher = new Matcher(await db.Parties.AsNoTracking().Where(p => p.Id != tenant.HousePartyId).ToListAsync(cancellationToken));
+        var matcher = new Matcher(await db.Parties.AsNoTracking().ToListAsync(cancellationToken));
 
         var groups = contacts.SelectMany(c => c.Groups).GroupBy(RelentaCsv.Normalise)
             .Select(g =>
@@ -107,7 +107,7 @@ public static class RelentaImportEndpoints
 
         var tenant = await db.Tenants.SingleAsync(finish);
         var now = clock.GetUtcNow();
-        var parties = await db.Parties.Where(p => p.Id != tenant.HousePartyId).ToListAsync(finish);
+        var parties = await db.Parties.ToListAsync(finish);
         var matcher = new Matcher(parties);
         var horseNames = await HorseNamesAsync(db, finish);
         var horseIds = horseNames.Names.Keys.ToList();

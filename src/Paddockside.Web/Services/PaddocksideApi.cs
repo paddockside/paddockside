@@ -65,7 +65,7 @@ public sealed record SocialRequest(string Title, string Kind, string Date, strin
 
 public sealed record SocialCreated(Guid Id);
 
-public sealed record SocialAdded(int Count, int Already);
+public sealed record SocialAdded(int Count, int Already, int TakenOff = 0);
 
 public sealed record SocialGuest(Guid PartyId, string Name, string Email);
 
@@ -230,7 +230,7 @@ public sealed record MailoutPreview(int Chosen, int Sending, List<MailoutReason>
 public sealed record MailoutSummary(Guid Id, string Subject, string Audience, string Sent, string SentBy, int Recipients, int Delivered, int Opened, int Replies, string? Horse, int Waiting = 0);
 
 /// <param name="Code">Queued, Sent, Delivered, Opened, Bounced or Skipped, for filtering.</param>
-public sealed record MailoutRecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "");
+public sealed record MailoutRecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "", string? Unsubscribed = null);
 
 /// <summary>How a mailout did (3 Dec 2026): <see cref="Opens"/> are counts in each 4 hours of its first 2 days.</summary>
 public sealed record MailoutStats(int Sent, int Sending, int Delivered, int Opened, int Replied, int Bounced, int LeftOut, int NotOpened, List<int> Opens);
@@ -273,7 +273,9 @@ public sealed record EmailPreviewSent(int Sent, List<string> Problems);
 public sealed record MailoutCreated(Guid Id, int Sending);
 
 /// <param name="LastChange">What Undo would put back: "Added 23 from Prospects, today, 3:15 pm".</param>
-public sealed record ClientListView(Guid Id, string Name, int Count, string? LastChange = null);
+public sealed record ClientListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null);
+
+public sealed record ListUnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
 
 public sealed record ListMergePreview(int Adds, int Already);
 
@@ -711,6 +713,8 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<object>> ResendInvitationAsync(Guid id) => PostAsync<object>($"api/clients/{id}/invitation", new { });
 
     public Task<ApiResult<List<ClientListView>>> ClientListsAsync() => GetAsync<List<ClientListView>>("api/client-lists");
+
+    public Task<ApiResult<List<ListUnsubscribedLine>>> ListUnsubscribedAsync(Guid id) => GetAsync<List<ListUnsubscribedLine>>($"api/client-lists/{id}/unsubscribed");
 
     public Task<ApiResult<ClientListView>> CreateClientListAsync(string name) => PostAsync<ClientListView>("api/client-lists", new { name });
 

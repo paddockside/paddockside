@@ -83,6 +83,12 @@
     @apply btn bg-action-primary-bg text-action-primary-fg hover:bg-action-primary-bg-hover;
   }
 
+  /* The one big green button on a page that makes something new (David, 21 Dec 2026: "a big green create list button").
+     Inverted success colours, so it reads in light and dark. */
+  .btn-create {
+    @apply btn min-h-[52px] px-6 font-strong bg-status-success-fg text-status-success-bg hover:opacity-90;
+  }
+
   .btn-secondary {
     @apply btn border border-border-strong bg-action-secondary-bg text-action-secondary-fg hover:bg-action-secondary-bg-hover;
   }

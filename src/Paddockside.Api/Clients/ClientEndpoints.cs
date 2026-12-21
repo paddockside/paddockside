@@ -15,7 +15,7 @@ namespace Paddockside.Api.Clients;
 /// horses have gone, and prospects who want to own one; each is shown as which they are, worked out from their
 /// shares, never set by hand. Staff add prospects with how they know them (the Spam Act's record, messaging-channels.md
 /// §7), correct contact details (identity-access.md: coordinators edit party contacts), resend a portal invitation,
-/// and put any mix of clients on named lists such as "2026 prospective". Staff only; the house share is not a client.
+/// and put any mix of clients on named lists such as "2026 prospective". Staff only. The client holding the house share (racing@ for Laurel Oak) is a client like any other.
 /// </summary>
 public static class ClientEndpoints
 {
@@ -43,7 +43,14 @@ public static class ClientEndpoints
         string? SecondEmail = null);
 
     /// <param name="LastChange">The change Undo would put back: "Added 23 from Prospects, 5 minutes ago".</param>
-    public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null);
+    /// <param name="Unsubscribed">How many have unsubscribed while on it, over its whole life (David, 21 Dec 2026).</param>
+    public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null);
+
+    /// <summary>Someone who unsubscribed while on a list: when, from which mailout if known, and where they are now.</summary>
+    /// <param name="From">The mailout whose link they clicked; null before 21 Dec 2026 or when it wasn't a mailout.</param>
+    /// <param name="OnList">Still on the list.</param>
+    /// <param name="BackOn">Put back on mailouts since (they asked).</param>
+    public sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
 
     public sealed record ListRequest(string Name);
 
@@ -66,6 +73,7 @@ public static class ClientEndpoints
 
         var lists = app.MapGroup("/api/client-lists").RequireAuthorization(StaffPolicy.Name);
         lists.MapGet("/", Lists);
+        lists.MapGet("/{id:guid}/unsubscribed", Unsubscribed);
         lists.MapPost("/", CreateList);
         lists.MapPut("/{id:guid}", RenameList);
         lists.MapPost("/{id:guid}/delete", DeleteList);
@@ -149,8 +157,7 @@ public static class ClientEndpoints
         var email = Clean(request.Email)?.ToLowerInvariant();
         if (email is not null && await ByEmailAsync(db, email, null, cancellationToken) is { } existing)
         {
-            var house = (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
-            if (existing.Id != house && await ClientAsync(db, existing.Id, cancellationToken) is null)
+            if (await ClientAsync(db, existing.Id, cancellationToken) is null)
                 return await MakeClientAsync(existing, request, db, audit, clock.GetUtcNow(), cancellationToken);
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{existing.DisplayName} already has that email address.",
                 extensions: new Dictionary<string, object?> { ["clientId"] = existing.Id });
@@ -213,7 +220,7 @@ public static class ClientEndpoints
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can see clients but not change their details.");
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
         var party = await db.Parties.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        if (party is null || party.Id == tenant.HousePartyId) return Results.NotFound();
+        if (party is null) return Results.NotFound();
 
         var email = Clean(request.Email)?.ToLowerInvariant();
         if (email is not null && await ByEmailAsync(db, email, id, cancellationToken) is { } other)
@@ -299,10 +306,30 @@ public static class ClientEndpoints
     {
         var latest = await ListHistory.LatestAsync(db, cancellationToken);
         var now = clock.GetUtcNow();
+        var unsubscribed = (await db.ListUnsubscribes.AsNoTracking().GroupBy(u => u.ClientListId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
+            .ToDictionary(x => x.Key, x => x.Count);
         return (await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken))
             .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(l => new ListView(l.Id, l.Name, l.Members.Count, latest.TryGetValue(l.Id, out var v) ? ClientListActions.Describe(v, now) : null))
+            .Select(l => new ListView(l.Id, l.Name, l.Members.Count, latest.TryGetValue(l.Id, out var v) ? ClientListActions.Describe(v, now) : null,
+                unsubscribed.GetValueOrDefault(l.Id), Words.Day(l.CreatedAt, now)))
             .ToList();
+    }
+
+    /// <summary>Everyone who unsubscribed while on this list, newest first, kept for the life of the list.</summary>
+    private static async Task<IResult> Unsubscribed(Guid id, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (await db.ClientLists.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken) is not { } list) return Results.NotFound();
+        var records = await db.ListUnsubscribes.AsNoTracking().Where(u => u.ClientListId == id).OrderByDescending(u => u.At).ToListAsync(cancellationToken);
+        var partyIds = records.Select(r => r.PartyId).ToList();
+        var parties = await db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
+        var mailoutIds = records.Where(r => r.MailoutId is not null).Select(r => r.MailoutId!.Value).Distinct().ToList();
+        var subjects = await db.Mailouts.AsNoTracking().Where(m => mailoutIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Subject, cancellationToken);
+        var onList = list.Members.Select(m => m.PartyId).ToHashSet();
+        var now = clock.GetUtcNow();
+        return Results.Ok(records.Where(r => parties.ContainsKey(r.PartyId)).Select(r => new UnsubscribedLine(r.PartyId, parties[r.PartyId].DisplayName,
+                Words.Recently(r.At, now), r.MailoutId, r.MailoutId is { } m ? subjects.GetValueOrDefault(m) : null, onList.Contains(r.PartyId),
+                parties[r.PartyId].UnsubscribedAt is null))
+            .ToList());
     }
 
     private static async Task<IResult> CreateList(ListRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
@@ -381,7 +408,7 @@ public static class ClientEndpoints
         int changed;
         if (add)
         {
-            var parties = await db.Parties.Where(p => ids.Contains(p.Id) && p.Id != tenant.HousePartyId).ToListAsync(cancellationToken);
+            var parties = await db.Parties.Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);
             if (parties.Count != ids.Count) return Results.NotFound();
             changed = list.Add(parties, clock.GetUtcNow());
         }
@@ -443,7 +470,7 @@ public static class ClientEndpoints
     private static async Task<World> WorldAsync(PaddocksideDbContext db, CancellationToken cancellationToken)
     {
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
-        var parties = await db.Parties.AsNoTracking().Where(p => p.Id != tenant.HousePartyId).ToListAsync(cancellationToken);
+        var parties = await db.Parties.AsNoTracking().ToListAsync(cancellationToken);
         var horses = await db.Horses.AsNoTracking().Include(h => h.ManagementPeriods).Include(h => h.Interests).AsSplitQuery().ToListAsync(cancellationToken);
         var lists = await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken);
 
@@ -457,14 +484,13 @@ public static class ClientEndpoints
     }
 
     /// <summary>
-    /// The client with this id, to give a share to: the same people the Clients page lists. Null for anyone else: the house
-    /// share, another business's client, and anyone only known as a horse's contact or from an email staff replied to.
+    /// The client with this id, to give a share to: the same people the Clients page lists. Null for anyone else:
+    /// another business's client, and anyone only known as a horse's contact or from an email staff replied to.
     /// </summary>
     /// <summary>Which of these people are clients, by the same rule as the Clients page (<see cref="WorldAsync"/>).</summary>
     internal static async Task<HashSet<Guid>> ClientsAmongAsync(PaddocksideDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
     {
-        var houseId = (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
-        var parties = await db.Parties.AsNoTracking().Where(p => ids.Contains(p.Id) && p.Id != houseId)
+        var parties = await db.Parties.AsNoTracking().Where(p => ids.Contains(p.Id))
             .Select(p => new { p.Id, p.MadeClientAt, p.AddedAt }).ToListAsync(cancellationToken);
         var contacts = (await db.HorseContacts.AsNoTracking().Where(c => ids.Contains(c.PartyId)).Select(c => c.PartyId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
         var owners = (await db.Horses.AsNoTracking().SelectMany(h => h.Interests).Where(i => ids.Contains(i.PartyId)).Select(i => i.PartyId).Distinct()
@@ -477,8 +503,7 @@ public static class ClientEndpoints
     internal static async Task<Party?> ClientAsync(PaddocksideDbContext db, Guid? id, CancellationToken cancellationToken)
     {
         if (id is not { } partyId) return null;
-        var houseId = (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
-        if (partyId == houseId || await db.Parties.SingleOrDefaultAsync(p => p.Id == partyId, cancellationToken) is not { } party) return null;
+        if (await db.Parties.SingleOrDefaultAsync(p => p.Id == partyId, cancellationToken) is not { } party) return null;
         if (party.MadeClientAt is not null) return party;
         if (party.AddedAt is not null && !await db.HorseContacts.AnyAsync(c => c.PartyId == partyId, cancellationToken)) return party;
         return await db.Horses.AnyAsync(h => h.Interests.Any(i => i.PartyId == partyId), cancellationToken)
@@ -487,7 +512,6 @@ public static class ClientEndpoints
 
     /// <summary>
     /// Who a set of lists, kinds of client and people picked by hand comes to, once each: the people for a mailout.
-    /// The house share is never one of them.
     /// </summary>
     internal static async Task<List<Party>> ChooseAsync(PaddocksideDbContext db, IReadOnlyCollection<Guid> listIds, IReadOnlyCollection<string> statuses,
         IReadOnlyCollection<Guid> clientIds, CancellationToken cancellationToken)

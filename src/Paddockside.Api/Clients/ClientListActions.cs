@@ -49,12 +49,11 @@ public static class ClientListActions
 
     private static IResult Problem(string title, int status = StatusCodes.Status400BadRequest) => Results.Problem(statusCode: status, title: title);
 
-    /// <summary>The clients on a list as people, leaving out the business's own house share.</summary>
+    /// <summary>The clients on a list as people.</summary>
     private static async Task<List<Party>> PeopleAsync(PaddocksideDbContext db, ClientList list, CancellationToken cancellationToken)
     {
-        var house = (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
         var ids = list.Members.Select(m => m.PartyId).ToList();
-        return await db.Parties.Where(p => ids.Contains(p.Id) && p.Id != house).ToListAsync(cancellationToken);
+        return await db.Parties.Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);
     }
 
     private static async Task<IResult> Duplicate(Guid id, ClientEndpoints.ListRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit,

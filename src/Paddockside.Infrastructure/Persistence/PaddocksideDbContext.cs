@@ -75,6 +75,10 @@ public sealed class PaddocksideDbContext(DbContextOptions<PaddocksideDbContext> 
 
     public DbSet<SocialAttendee> SocialAttendees => Set<SocialAttendee>();
 
+    public DbSet<SocialTakenOff> SocialTakenOffs => Set<SocialTakenOff>();
+
+    public DbSet<ListUnsubscribe> ListUnsubscribes => Set<ListUnsubscribe>();
+
     public DbSet<RoutingAddress> RoutingAddresses => Set<RoutingAddress>();
 
     public DbSet<InboundMessage> InboundMessages => Set<InboundMessage>();

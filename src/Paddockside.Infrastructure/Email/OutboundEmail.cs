@@ -46,8 +46,8 @@ public static class OutboundQueue
     public sealed record Recipient(Party Party, IReadOnlySet<DeliveryChannel> Channels, string? Why);
 
     /// <summary>
-    /// Who <paramref name="message"/> would go to and how, without sending anything: every current owner except the house
-    /// share, including those it won't reach and why ("no email address", "switched off …"), so staff can see it before it
+    /// Who <paramref name="message"/> would go to and how, without sending anything: every current owner (the house
+    /// share's holder too, who gets a copy), including those it won't reach and why ("no email address", "switched off …"), so staff can see it before it
     /// goes. The send itself uses exactly this.
     /// </summary>
     public static async Task<IReadOnlyList<Recipient>> PlanAsync(
@@ -57,7 +57,7 @@ public static class OutboundQueue
         var category = NotificationCategories.For(message, @event);
         var audience = AccessRule.CurrentOwnerAudience(tenant, horse, message);
         var current = horse.CurrentManagementPeriod is { } period
-            ? horse.Interests.Where(i => i.ManagementPeriodId == period.Id && i.IsActive && i.PartyId != tenant.HousePartyId).Select(i => i.PartyId).ToHashSet()
+            ? horse.Interests.Where(i => i.ManagementPeriodId == period.Id && i.IsActive).Select(i => i.PartyId).ToHashSet()
             : [];
         var ids = current.Union(audience).ToList();
         var parties = await db.Parties.Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);

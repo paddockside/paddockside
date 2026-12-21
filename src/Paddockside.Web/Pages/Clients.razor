@@ -20,13 +20,38 @@
             {
                 <a href="clients/import" class="btn-secondary">Import from Relenta</a>
             }
-            @if (CanEdit && !_adding)
+            @if (CanEdit && !_adding && !_showLists)
             {
                 <button type="button" class="btn-primary" @onclick="() => (_adding, _addError) = (true, null)">Add a client</button>
             }
         </div>
     </div>
 
+    @* Clients | Lists (David, 21 Dec 2026): the lists, with everything you can do to them, in a view of their own. *@
+    <div class="inline-flex justify-self-start rounded-pill border border-border-strong bg-surface-raised p-1" role="group" aria-label="Show">
+        @foreach (var (lists, label) in new[] { (false, "Clients"), (true, "Lists") })
+        {
+            var on = _showLists == lists;
+            <button type="button" aria-pressed="@(on ? "true" : "false")" @onclick="() => ShowAsync(lists)"
+                    class="min-h-[40px] rounded-pill px-5 text-small font-strong @(on ? "bg-action-primary-bg text-action-primary-fg" : "text-text-muted hover:bg-surface-sunken")">
+                @label@(lists && _lists is { Count: > 0 } all ? $" ({all.Count})" : null)
+            </button>
+        }
+    </div>
+
+    @if (_showLists)
+    {
+        @if (_lists is null)
+        {
+            <p class="text-text-muted" role="status">Loading lists…</p>
+        }
+        else
+        {
+            <ClientListsView Lists="_lists" CanEdit="CanEdit" OnOpen="OpenListAsync" OnChanged="ReloadListsAsync" />
+        }
+    }
+    else
+    {
     @if (_adding)
     {
         <form class="card grid gap-4" @onsubmit="AddAsync" @onsubmit:preventDefault aria-label="Add a client">
@@ -305,6 +330,7 @@
             </button>
         }
     }
+    }
 </div>
 
 @code {
@@ -346,6 +372,31 @@
 
     private ClientListView? CurrentList => _list is { } id ? _lists?.SingleOrDefault(l => l.Id == id) : null;
 
+    /// <summary>Opened at the Lists view ("clients?view=lists").</summary>
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewFromQuery { get; set; }
+    private bool _showLists;
+
+    private async Task ShowAsync(bool lists)
+    {
+        if (_showLists == lists) return;
+        (_showLists, _adding, _message, _error) = (lists, false, null, null);
+        if (lists) await ReloadListsAsync();
+    }
+
+    private async Task ReloadListsAsync()
+    {
+        var lists = await Api.ClientListsAsync();
+        if (lists.Succeeded) _lists = lists.Value;
+        else _error = lists.Error;
+    }
+
+    /// <summary>"See the clients on it": back to the clients, filtered to that list, with its tools above.</summary>
+    private async Task OpenListAsync(Guid id)
+    {
+        _showLists = false;
+        await FilterAsync(null, id);
+    }
+
     protected override async Task OnInitializedAsync()
     {
         if (Session.Current is null && await Session.RefreshAsync() is null)
@@ -355,6 +406,7 @@
         }
 
         _list = ListFromQuery;
+        _showLists = ViewFromQuery == "lists";
         _adding = CanEdit && AddFromQuery == true;
         await LoadAsync();
     }

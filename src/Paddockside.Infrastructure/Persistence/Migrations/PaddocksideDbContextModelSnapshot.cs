@@ -655,6 +655,38 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.ToTable("ItemReads");
                 });
 
+            modelBuilder.Entity("Paddockside.Domain.ListUnsubscribe", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ClientListId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("MailoutId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartyId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("ClientListId", "PartyId")
+                        .IsUnique();
+
+                    b.ToTable("ListUnsubscribes");
+                });
+
             modelBuilder.Entity("Paddockside.Domain.Mailout", b =>
                 {
                     b.Property<Guid>("Id")
@@ -872,6 +904,9 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTimeOffset?>("UnsubscribedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
@@ -1709,6 +1744,35 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.ToTable("SocialEvents");
                 });
 
+            modelBuilder.Entity("Paddockside.Domain.SocialTakenOff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SocialEventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartyId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("SocialEventId", "PartyId")
+                        .IsUnique();
+
+                    b.ToTable("SocialTakenOffs");
+                });
+
             modelBuilder.Entity("Paddockside.Domain.StaffSignature", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2439,6 +2503,21 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Paddockside.Domain.ListUnsubscribe", b =>
+                {
+                    b.HasOne("Paddockside.Domain.Party", null)
+                        .WithMany()
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Paddockside.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Paddockside.Domain.Mailout", b =>
                 {
                     b.HasOne("Paddockside.Domain.Horse", null)
@@ -2877,6 +2956,27 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Paddockside.Domain.SocialEvent", b =>
                 {
+                    b.HasOne("Paddockside.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Paddockside.Domain.SocialTakenOff", b =>
+                {
+                    b.HasOne("Paddockside.Domain.Party", null)
+                        .WithMany()
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Paddockside.Domain.SocialEvent", null)
+                        .WithMany()
+                        .HasForeignKey("SocialEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Paddockside.Domain.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

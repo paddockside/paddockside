@@ -45,7 +45,8 @@ public static class MailoutEndpoints
         string? Horse, int Waiting = 0);
 
     /// <param name="Code">The status as a word for filtering: Queued, Sent, Delivered, Opened, Bounced, Skipped.</param>
-    public sealed record RecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "");
+    /// <param name="Unsubscribed">When they clicked this email's unsubscribe link ("today, 3:15 pm"); null if they didn't.</param>
+    public sealed record RecipientLine(Guid PartyId, string Name, string? Address, string Status, string? Note, string At, string Code = "", string? Unsubscribed = null);
 
     /// <summary>
     /// How a mailout did, at a glance (David, 3 Dec 2026): how many it went to, were delivered, opened (roughly: some mail
@@ -133,7 +134,11 @@ public static class MailoutEndpoints
         if (social is not null && toGuests is null)
         {
             var already = await AlreadyInvitedAsync(db, social.Id, cancellationToken);
-            chosen = chosen.Where(p => !already.Contains(p.Id)).ToList();
+            // Taken off this event: a list they're on passes them by; only choosing them by name sends it (David, 21 Dec 2026).
+            var byName = (request.ClientIds ?? []).ToHashSet();
+            var takenOff = (await db.SocialTakenOffs.Where(t => t.SocialEventId == social.Id).Select(t => t.PartyId).ToListAsync(cancellationToken))
+                .Where(id => !byName.Contains(id)).ToHashSet();
+            chosen = chosen.Where(p => !already.Contains(p.Id) && !takenOff.Contains(p.Id)).ToList();
             if (chosen.Count == 0) return Problem("Everyone you chose has already been invited, or has answered.");
         }
         if (chosen.All(p => Excluded(p) is not null)) return Problem("Nobody you chose can be sent it: see who is left out, and why.");
@@ -174,6 +179,8 @@ public static class MailoutEndpoints
             var onList = await db.SocialAttendees.Where(a => a.SocialEventId == social.Id && sentTo.Contains(a.PartyId)).ToDictionaryAsync(a => a.PartyId, cancellationToken);
             foreach (var attendee in onList.Values) attendee.InvitedBy(mailout.Id);
             db.SocialAttendees.AddRange(chosen.Where(p => sentTo.Contains(p.Id) && !onList.ContainsKey(p.Id)).Select(p => new SocialAttendee(social, p, now, mailout.Id)));
+            // Invited again by name: they're back on.
+            db.SocialTakenOffs.RemoveRange(await db.SocialTakenOffs.Where(t => t.SocialEventId == social.Id && sentTo.Contains(t.PartyId)).ToListAsync(cancellationToken));
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -220,7 +227,8 @@ public static class MailoutEndpoints
             mailout.HorseId, horse, string.Join(" · ", parts),
             recipients.OrderBy(r => r.Status == MailoutRecipientStatus.Skipped).ThenBy(r => names.GetValueOrDefault(r.PartyId))
                 .Select(r => new RecipientLine(r.PartyId, names.GetValueOrDefault(r.PartyId) ?? "Unknown", r.Address, StatusWords(r.Status), r.Note,
-                    Formatting.Words.Recently(r.StatusAt, now), r.Status.ToString()))
+                    Formatting.Words.Recently(r.StatusAt, now), r.Status.ToString(),
+                    r.UnsubscribedAt is { } off ? Formatting.Words.Recently(off, now) : null))
                 .ToList(),
             conversations, mailout.Signature, files.Select(ToView).ToList(), mailout.SocialEventId, social, Stats(mailout, recipients, conversations.Count),
             Formatted.Show(mailout.BodyHtml)));
@@ -344,18 +352,21 @@ public static class MailoutEndpoints
     {
         if (await FindAsync(tenants, slug, token, cancellationToken) is not { } found) return Page("Link not recognised", "<p>This unsubscribe link isn't one we know.</p>");
         await using var db = found.Db;
-        var (tenant, party) = (found.Tenant, found.Party);
-        if (party.UnsubscribedAt is null)
-        {
-            party.Unsubscribe(clock.GetUtcNow());
-            await db.SaveChangesAsync(cancellationToken);
+        var (tenant, party, recipient) = (found.Tenant, found.Party, found.Recipient);
+        var now = clock.GetUtcNow();
+        var already = party.UnsubscribedAt is not null;
+        party.Unsubscribe(now);
+        // Kept where staff look (David, 21 Dec 2026): on the mailout whose link they clicked, and on every list they're on.
+        recipient.Unsubscribed(now);
+        await RecordOnListsAsync(db, party.Id, recipient.MailoutId, now, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (!already)
             await audit.RecordAsync(tenant.Id, "client.unsubscribed", $"{party.DisplayName} unsubscribed from mailouts", "Party", party.Id, cancellationToken: cancellationToken);
-        }
 
         return Page("Unsubscribed", $"<p>Done. You won't get any more of {E(tenant.Name)}'s mailouts.</p>{OwnerNote(tenant)}");
     }
 
-    private sealed record Found(PaddocksideDbContext Db, Tenant Tenant, Party Party);
+    private sealed record Found(PaddocksideDbContext Db, Tenant Tenant, Party Party, MailoutRecipient Recipient);
 
     private static async Task<Found?> FindAsync(TenantScopedDb tenants, string slug, string token, CancellationToken cancellationToken)
     {
@@ -363,7 +374,24 @@ public static class MailoutEndpoints
         var db = tenants.For(tenantId);
         var recipient = await db.MailoutRecipients.SingleOrDefaultAsync(r => r.Token == token, cancellationToken);
         if (recipient is null) { await db.DisposeAsync(); return null; }
-        return new Found(db, await db.Tenants.SingleAsync(cancellationToken), await db.Parties.SingleAsync(p => p.Id == recipient.PartyId, cancellationToken));
+        return new Found(db, await db.Tenants.SingleAsync(cancellationToken), await db.Parties.SingleAsync(p => p.Id == recipient.PartyId, cancellationToken), recipient);
+    }
+
+    /// <summary>
+    /// Puts the unsubscribe on every list they're on now, kept for the life of the list (David, 21 Dec 2026). Someone who
+    /// unsubscribes again, after being put back on, has the latest time kept.
+    /// </summary>
+    internal static async Task RecordOnListsAsync(PaddocksideDbContext db, Guid partyId, Guid? mailoutId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        var lists = await db.ClientLists.Where(l => l.Members.Any(m => m.PartyId == partyId)).ToListAsync(cancellationToken);
+        if (lists.Count == 0) return;
+        var listIds = lists.Select(l => l.Id).ToList();
+        var kept = await db.ListUnsubscribes.Where(u => u.PartyId == partyId && listIds.Contains(u.ClientListId)).ToDictionaryAsync(u => u.ClientListId, cancellationToken);
+        foreach (var list in lists)
+        {
+            if (kept.TryGetValue(list.Id, out var record)) record.Again(mailoutId, at);
+            else db.ListUnsubscribes.Add(new ListUnsubscribe(list, partyId, mailoutId, at));
+        }
     }
 
     private static string OwnerNote(Tenant tenant) =>
