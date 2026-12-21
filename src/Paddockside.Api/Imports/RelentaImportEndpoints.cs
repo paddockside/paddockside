@@ -147,7 +147,12 @@ public static class RelentaImportEndpoints
                 party.SetDetails(contact.Title ?? party.Title, contact.Company ?? party.Company, contact.Address ?? party.Address,
                     Join(party.Notes, contact.Notes), Join(party.OtherPhones, contact.OtherPhones, "; "), contact.Website ?? party.Website, contact.Social ?? party.Social);
                 party.RecordSource(contact.Since, string.Join("; ", contact.Groups));
-                if (contact.Unsubscribed && party.UnsubscribedAt is null) { party.Unsubscribe(now); unsubscribed++; }
+                if (contact.Unsubscribed && party.UnsubscribedAt is null)
+                {
+                    party.Unsubscribe(now);
+                    unsubscribed++;
+                    await Mailouts.MailoutEndpoints.TakeOffListsAsync(db, party.Id, null, now, cancellationToken);
+                }
 
                 foreach (var group in contact.Groups)
                 {

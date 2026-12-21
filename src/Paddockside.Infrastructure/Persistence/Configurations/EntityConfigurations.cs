@@ -213,6 +213,7 @@ internal sealed class ListUnsubscribeConfiguration : IEntityTypeConfiguration<Li
         b.MapTenantOwned();
         b.Property(x => x.At);
         b.Property(x => x.MailoutId);
+        b.Property(x => x.Reason).HasConversion<string>().HasMaxLength(32);
         // No key to the list: a deleted list comes back with the same id, and its record with it.
         b.HasIndex(x => new { x.ClientListId, x.PartyId }).IsUnique();
         b.HasOne<Party>().WithMany().HasForeignKey(x => x.PartyId).OnDelete(DeleteBehavior.Restrict);

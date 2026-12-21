@@ -22,17 +22,39 @@ public sealed class UnsubscribeRecordTests
     }
 
     [Fact]
+    public void A_list_holds_only_people_the_business_can_write_to()
+    {
+        var s = new Stable();
+        Party Client(string name, string? email)
+        {
+            var party = s.NewParty(name);
+            if (email is not null) party.AddEmail(email);
+            return party;
+        }
+
+        var ann = Client("Ann Lee", "ann@home.test");
+        var una = Client("Una Gone", "una@home.test");
+        una.Unsubscribe(Stable.On(2026, 12, 1));
+        var mo = Client("Mo Mobile", null);
+        var list = new ClientList(s.Tenant.Id, "2026 prospective", Stable.On(2026, 1, 1));
+
+        Assert.Equal(1, list.Add([ann, una, mo], Stable.On(2026, 12, 2)));
+        Assert.Equal([ann.Id], list.Members.Select(m => m.PartyId));
+    }
+
+    [Fact]
     public void A_list_keeps_who_unsubscribed_while_on_it_with_the_latest_date()
     {
         var s = new Stable();
         var ann = s.NewParty("Ann Lee");
+        ann.AddEmail("ann@home.test");
         var list = new ClientList(s.Tenant.Id, "2026 prospective", Stable.On(2026, 1, 1));
         list.Add([ann], Stable.On(2026, 1, 1));
 
-        var record = new ListUnsubscribe(list, ann.Id, Guid.NewGuid(), Stable.On(2026, 12, 2));
-        record.Again(null, Stable.On(2026, 12, 9));
+        var record = new ListUnsubscribe(list, ann.Id, ListLeaveReason.Unsubscribed, Guid.NewGuid(), Stable.On(2026, 12, 2));
+        record.Again(ListLeaveReason.NoEmail, null, Stable.On(2026, 12, 9));
 
-        Assert.Equal((list.Id, ann.Id, Stable.On(2026, 12, 9)), (record.ClientListId, record.PartyId, record.At));
+        Assert.Equal((list.Id, ann.Id, ListLeaveReason.NoEmail, Stable.On(2026, 12, 9)), (record.ClientListId, record.PartyId, record.Reason, record.At));
         Assert.Null(record.MailoutId);
     }
 }

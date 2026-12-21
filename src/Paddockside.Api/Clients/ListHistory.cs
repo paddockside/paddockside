@@ -31,12 +31,15 @@ public static class ListHistory
         (await db.ClientListVersions.AsNoTracking().Where(v => !v.Deleted).ToListAsync(cancellationToken))
             .GroupBy(v => v.ListId).ToDictionary(g => g.Key, g => g.MaxBy(v => v.At)!);
 
-    /// <summary>The places that still belong to clients: anyone deleted since is left out.</summary>
+    /// <summary>
+    /// The places that still belong to clients: anyone deleted since is left out, and so is anyone who has unsubscribed
+    /// or lost their email address since, so an undo never puts them back on (David, 21 Dec 2026).
+    /// </summary>
     public static async Task<List<ListPlace>> StillHereAsync(PaddocksideDbContext db, ClientListVersion version, CancellationToken cancellationToken)
     {
         var places = version.Places();
         var ids = places.Select(p => p.PartyId).ToList();
-        var here = (await db.Parties.Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var here = (await db.Parties.AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken)).Where(ClientList.CanBeOn).Select(p => p.Id).ToHashSet();
         return places.Where(p => here.Contains(p.PartyId)).ToList();
     }
 }

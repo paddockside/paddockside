@@ -118,11 +118,10 @@ public sealed partial class OwnerSignInTests
         await DispatchAsync();
         Assert.Contains(Api.Emails.Sent, e => e.Email.ToAddress == right);
 
-        // Someone else's address is refused; so is leaving them unreachable; a prospect has no portal to be invited to.
+        // Someone else's address is refused (leaving them with none is allowed: staff chase a bounced one, David 21 Dec 2026);
+        // a prospect has no portal to be invited to.
         Assert.Equal(HttpStatusCode.Conflict, (await staff.PutApiAsync($"/api/clients/{seed.BobId}",
             new { name = "Bob Owner", email = seed.AnnEmail, mobile = (string?)null, howWeKnowThem = (string?)null })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PutApiAsync($"/api/clients/{seed.BobId}",
-            new { name = "Bob Owner", email = "", mobile = "", howWeKnowThem = (string?)null })).StatusCode);
         var rob = (await (await staff.PostApiAsync("/api/clients", new { name = "Rob Prospect", email = $"rob-{Guid.NewGuid():N}@p.test", mobile = (string?)null, howWeKnowThem = (string?)null }))
             .Content.ReadFromJsonAsync<ClientCreated>())!.Id;
         Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync($"/api/clients/{rob}/invitation", new { })).StatusCode);

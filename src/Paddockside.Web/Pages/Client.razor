@@ -252,7 +252,44 @@
         }
 
         <section class="card grid gap-3" aria-labelledby="lists-heading">
-            <h2 id="lists-heading" class="text-title">Lists</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="lists-heading" class="text-title">Lists</h2>
+                <div class="flex gap-1" role="group" aria-label="Which lists">
+                    @foreach (var (archived, label) in new[] { (false, $"Current ({client.Lists.Count})"), (true, $"Archived ({client.Archived?.Count ?? 0})") })
+                    {
+                        <button type="button" aria-pressed="@(_archived == archived ? "true" : "false")" @onclick="() => _archived = archived"
+                                class="inline-flex min-h-[36px] items-center rounded-pill border px-3 text-small font-medium @(_archived == archived ? "border-action-primary-bg bg-scope-owners-bg text-scope-owners-fg" : "border-border-strong bg-surface-raised hover:bg-surface-sunken")">
+                            @label
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (_archived)
+            {
+                @if (client.Archived is not { Count: > 0 } archivedLists)
+                {
+                    <p class="text-text-muted">No archived lists.</p>
+                }
+                else
+                {
+                    <p class="text-small text-text-muted">Lists they came off because they unsubscribed or their email address was removed. Unsubscribing stops all mailouts, so it takes them off every list.</p>
+                    <ul class="grid gap-2">
+                        @foreach (var list in archivedLists)
+                        {
+                            <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-small">
+                                <a href="clients?view=lists" class="font-strong underline-offset-4 hover:underline">@list.Name</a>
+                                <span class="text-text-muted">@list.Why, @list.When.ToLowerInvariant()</span>
+                            </li>
+                        }
+                    </ul>
+                    @if (client.Email is null && archivedLists.Any(l => l.Why == "No email address"))
+                    {
+                        <p class="text-small">Add an email address and they go back on the "No email address" lists.</p>
+                    }
+                }
+            }
+            else
+            {
             @if (client.Lists.Count == 0)
             {
                 <p class="text-text-muted">Not on any list.</p>
@@ -270,7 +307,11 @@
                     </li>
                 }
             </ul>
-            @if (CanEdit && OtherLists.Count > 0)
+            @if (CanEdit && (client.Email is null || client.Unsubscribed is not null))
+            {
+                <p class="text-small text-text-muted">@(client.Email is null ? "No email address, so they can't go on a list." : "Unsubscribed, so they can't go on a list until they ask to be put back on.")</p>
+            }
+            else if (CanEdit && OtherLists.Count > 0)
             {
                 <div class="flex flex-wrap items-center gap-2">
                     <label class="sr-only" for="put-on">Put them on a list</label>
@@ -284,6 +325,7 @@
                     <button type="button" class="btn-secondary min-h-[36px] px-4" disabled="@string.IsNullOrEmpty(_putOn)" @onclick="PutOnAsync">Add</button>
                 </div>
             }
+            }
         </section>
     }
 </div>
@@ -293,7 +335,7 @@
 
     private ClientDetail? _client;
     private List<ClientListView> _lists = [];
-    private bool _editing, _busy;
+    private bool _editing, _busy, _archived;
     private string? _name, _email, _secondEmail, _mobile, _how, _putOn, _error, _message;
 
     private bool CanEdit => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";

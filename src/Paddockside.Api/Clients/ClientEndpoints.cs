@@ -21,9 +21,16 @@ public static class ClientEndpoints
 {
     public const string CurrentOwner = "Current owner", PastOwner = "Past owner", Prospect = "Prospect";
 
+    /// <summary>
+    /// The filter for everyone email can't reach: no address (removed after a bounce, being chased) or one that bounces
+    /// (David, 21 Dec 2026). Their notes show on the row.
+    /// </summary>
+    public const string NoActiveEmail = "No active email";
+
     /// <param name="Horses">"Faultless Miss 12.5% · Northern Lark 5%", or for a past owner "Owned Ocean Ridge".</param>
+    /// <param name="Notes">Their notes, given only under "No active email", where staff keep what they're chasing (David, 21 Dec 2026).</param>
     public sealed record ClientRow(Guid Id, string Name, string? Email, string? Mobile, string Status, string? Horses, bool SignedIn, bool EmailBounced,
-        IReadOnlyList<string> Lists);
+        IReadOnlyList<string> Lists, string? Notes = null);
 
     public sealed record ClientHorse(Guid HorseId, string Name, string Share, string When);
 
@@ -32,7 +39,11 @@ public static class ClientEndpoints
     /// <param name="Invitation">Where their portal invitation is up to, in words; null for someone with nothing to be invited to.</param>
     public sealed record ClientDetail(Guid Id, string Name, string? Email, string? Mobile, string? HowWeKnowThem, string Status, string? Added, bool SignedIn,
         bool EmailBounced, string? Invitation, bool CanResend, IReadOnlyList<ClientHorse> CurrentHorses, IReadOnlyList<ClientHorse> PastHorses,
-        IReadOnlyList<ListRef> Lists, string? Unsubscribed = null, ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false);
+        IReadOnlyList<ListRef> Lists, string? Unsubscribed = null, ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false,
+        IReadOnlyList<ArchivedList>? Archived = null);
+
+    /// <summary>A list they came off because they unsubscribed or lost their email address: why and when (David, 21 Dec 2026).</summary>
+    public sealed record ArchivedList(Guid Id, string Name, string Why, string When);
 
     /// <summary>Everything else about them, from Relenta or typed in: never sent to, staff only.</summary>
     public sealed record ClientDetails(string? Title, string? Company, string? Address, string? Notes, string? OtherPhones, string? Website, string? Social,
@@ -44,13 +55,15 @@ public static class ClientEndpoints
 
     /// <param name="LastChange">The change Undo would put back: "Added 23 from Prospects, 5 minutes ago".</param>
     /// <param name="Unsubscribed">How many have unsubscribed while on it, over its whole life (David, 21 Dec 2026).</param>
-    public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null);
+    /// <param name="NoEmail">How many came off it because their email address was removed, over its whole life.</param>
+    public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null, int NoEmail = 0);
 
     /// <summary>Someone who unsubscribed while on a list: when, from which mailout if known, and where they are now.</summary>
     /// <param name="From">The mailout whose link they clicked; null before 21 Dec 2026 or when it wasn't a mailout.</param>
     /// <param name="OnList">Still on the list.</param>
     /// <param name="BackOn">Put back on mailouts since (they asked).</param>
-    public sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
+    /// <param name="Why">"Unsubscribed" or "No email address".</param>
+    public sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn, string Why = "Unsubscribed");
 
     public sealed record ListRequest(string Name);
 
@@ -90,9 +103,10 @@ public static class ClientEndpoints
         var world = await WorldAsync(db, cancellationToken);
         var onList = list is { } listId ? world.Lists.SingleOrDefault(l => l.Id == listId)?.Members.Select(m => m.PartyId).ToHashSet() ?? [] : null;
         var search = q?.Trim();
+        var noEmail = status == NoActiveEmail;
         return world.Clients
             .Select(p => (Party: p, Standing: world.Standing(p.Id)))
-            .Where(x => status is null || x.Standing.Status == status)
+            .Where(x => status is null || (noEmail ? x.Party.SendableEmails.Count == 0 : x.Standing.Status == status))
             .Where(x => onList is null || onList.Contains(x.Party.Id))
             .Where(x => string.IsNullOrEmpty(search) || x.Party.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)
                 || x.Party.Contacts.Any(c => c.Value.Contains(search, StringComparison.OrdinalIgnoreCase)))
@@ -101,7 +115,7 @@ public static class ClientEndpoints
                 x.Standing.Current.Count > 0 ? string.Join(" · ", x.Standing.Current.Select(h => $"{h.Name} {h.Share}"))
                 : x.Standing.Past.Count > 0 ? $"Owned {string.Join(", ", x.Standing.Past.Select(h => h.Name))}" : null,
                 x.Party.PersonId is not null, x.Party.EmailBounces,
-                world.ListsOf(x.Party.Id).Select(l => l.Name).Order().ToList()))
+                world.ListsOf(x.Party.Id).Select(l => l.Name).Order().ToList(), noEmail ? x.Party.Notes : null))
             .ToList();
     }
 
@@ -139,8 +153,22 @@ public static class ClientEndpoints
             world.ListsOf(id).OrderBy(l => l.Name).Select(l => new ListRef(l.Id, l.Name)).ToList(),
             party.UnsubscribedAt is { } gone ? $"Unsubscribed from mailouts {Words.Recently(gone, now).ToLowerInvariant()}" : null,
             new ClientDetails(party.Title, party.Company, party.Address, party.Notes, party.OtherPhones, party.Website, party.Social, party.SourceGroups),
-            party.SecondEmail?.Value, party.SecondEmail is { IsDeliverable: false }));
+            party.SecondEmail?.Value, party.SecondEmail is { IsDeliverable: false }, await ArchivedAsync(db, world, party.Id, now, cancellationToken)));
     }
+
+    /// <summary>Lists they came off and aren't back on, newest first: why and when.</summary>
+    private static async Task<List<ArchivedList>> ArchivedAsync(PaddocksideDbContext db, World world, Guid partyId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var current = world.ListsOf(partyId).Select(l => l.Id).ToHashSet();
+        var names = world.Lists.ToDictionary(l => l.Id, l => l.Name);
+        return (await db.ListUnsubscribes.AsNoTracking().Where(u => u.PartyId == partyId).ToListAsync(cancellationToken))
+            .Where(u => !current.Contains(u.ClientListId) && names.ContainsKey(u.ClientListId))
+            .OrderByDescending(u => u.At)
+            .Select(u => new ArchivedList(u.ClientListId, names[u.ClientListId], Why(u.Reason), Words.Recently(u.At, now)))
+            .ToList();
+    }
+
+    private static string Why(ListLeaveReason reason) => reason == ListLeaveReason.NoEmail ? "No email address" : "Unsubscribed";
 
     /// <param name="WasKnown">They were already known (a horse's contact, or someone staff replied to), and are now a client.</param>
     public sealed record Added(Guid Id, string Name, bool WasKnown);
@@ -213,7 +241,7 @@ public static class ClientEndpoints
     }
 
     /// <summary>Their name, email, mobile and how we know them. A mistyped email is replaced, not kept beside the right one.</summary>
-    private static async Task<IResult> Update(Guid id, ClientRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit,
+    private static async Task<IResult> Update(Guid id, ClientRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
         CancellationToken cancellationToken)
     {
         if (!CanEdit.Contains(user.FindFirstValue(SessionClaims.Role)))
@@ -226,13 +254,14 @@ public static class ClientEndpoints
         if (email is not null && await ByEmailAsync(db, email, id, cancellationToken) is { } other)
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{other.DisplayName} already has that email address.",
                 extensions: new Dictionary<string, object?> { ["clientId"] = other.Id });
-        if (email is null && Clean(request.Mobile) is null) return Problem("Keep an email address or a mobile number, so they can be reached.");
+        // Removing a bounced address with nothing to replace it yet is allowed (David, 21 Dec 2026): staff note it and chase.
         var second = Clean(request.SecondEmail)?.ToLowerInvariant();
         if (second is not null && await ByEmailAsync(db, second, id, cancellationToken) is { } holder)
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{holder.DisplayName} already has {second}.",
                 extensions: new Dictionary<string, object?> { ["clientId"] = holder.Id });
 
         var before = Describe(party);
+        var hadEmail = party.PrimaryEmail is not null;
         try
         {
             party.Rename(request.Name ?? "");
@@ -246,6 +275,11 @@ public static class ClientEndpoints
         {
             return Problem(ex.Message);
         }
+
+        // No email address, no current lists; an address added again puts them back (David, 21 Dec 2026).
+        var now = clock.GetUtcNow();
+        if (hadEmail && party.PrimaryEmail is null) await ListLeaving.TakeOffAsync(db, party.Id, ListLeaveReason.NoEmail, null, now, cancellationToken);
+        else if (!hadEmail && party.PrimaryEmail is not null) await ListLeaving.PutBackAsync(db, party, now, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(tenant.Id, "client.updated", $"Changed {before} to {Describe(party)}", "Party", party.Id, cancellationToken: cancellationToken);
@@ -306,16 +340,16 @@ public static class ClientEndpoints
     {
         var latest = await ListHistory.LatestAsync(db, cancellationToken);
         var now = clock.GetUtcNow();
-        var unsubscribed = (await db.ListUnsubscribes.AsNoTracking().GroupBy(u => u.ClientListId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
-            .ToDictionary(x => x.Key, x => x.Count);
+        var left = (await db.ListUnsubscribes.AsNoTracking().GroupBy(u => new { u.ClientListId, u.Reason }).Select(g => new { g.Key.ClientListId, g.Key.Reason, Count = g.Count() })
+            .ToListAsync(cancellationToken)).ToDictionary(x => (x.ClientListId, x.Reason), x => x.Count);
         return (await db.ClientLists.AsNoTracking().ToListAsync(cancellationToken))
             .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
             .Select(l => new ListView(l.Id, l.Name, l.Members.Count, latest.TryGetValue(l.Id, out var v) ? ClientListActions.Describe(v, now) : null,
-                unsubscribed.GetValueOrDefault(l.Id), Words.Day(l.CreatedAt, now)))
+                left.GetValueOrDefault((l.Id, ListLeaveReason.Unsubscribed)), Words.Day(l.CreatedAt, now), left.GetValueOrDefault((l.Id, ListLeaveReason.NoEmail))))
             .ToList();
     }
 
-    /// <summary>Everyone who unsubscribed while on this list, newest first, kept for the life of the list.</summary>
+    /// <summary>Everyone who came off this list because they unsubscribed or lost their email address, newest first, kept for the life of the list.</summary>
     private static async Task<IResult> Unsubscribed(Guid id, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await db.ClientLists.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, cancellationToken) is not { } list) return Results.NotFound();
@@ -328,7 +362,7 @@ public static class ClientEndpoints
         var now = clock.GetUtcNow();
         return Results.Ok(records.Where(r => parties.ContainsKey(r.PartyId)).Select(r => new UnsubscribedLine(r.PartyId, parties[r.PartyId].DisplayName,
                 Words.Recently(r.At, now), r.MailoutId, r.MailoutId is { } m ? subjects.GetValueOrDefault(m) : null, onList.Contains(r.PartyId),
-                parties[r.PartyId].UnsubscribedAt is null))
+                r.Reason == ListLeaveReason.NoEmail ? parties[r.PartyId].PrimaryEmail is not null : parties[r.PartyId].UnsubscribedAt is null, Why(r.Reason)))
             .ToList());
     }
 

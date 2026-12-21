@@ -300,7 +300,15 @@
                             {
                                 <span class="font-strong text-status-danger-fg"> · email bouncing</span>
                             }
+                            else if (client.Email is null && _status == NoActiveEmail)
+                            {
+                                <span class="font-strong text-status-warning-fg"> · no email address</span>
+                            }
                         </span>
+                        @if (client.Notes is { Length: > 0 } notes)
+                        {
+                            <span class="whitespace-pre-line text-small">@notes</span>
+                        }
                     </span>
                     <span class="grid min-w-0 gap-1 text-small sm:w-[18rem]">
                         <span><span class="badge @StatusClasses(client.Status)">@client.Status</span></span>
@@ -334,7 +342,11 @@
 </div>
 
 @code {
-    private static readonly (string? Value, string Label)[] Statuses = [(null, "Everyone"), ("Current owner", "Current owners"), ("Past owner", "Past owners"), ("Prospect", "Prospects")];
+    /// <summary>Everyone email can't reach, with their notes: who staff are chasing for a new address (David, 21 Dec 2026).</summary>
+    private const string NoActiveEmail = "No active email";
+
+    private static readonly (string? Value, string Label)[] Statuses =
+        [(null, "Everyone"), ("Current owner", "Current owners"), ("Past owner", "Past owners"), ("Prospect", "Prospects"), (NoActiveEmail, NoActiveEmail)];
 
     private List<ClientRow>? _clients;
     private int _total;

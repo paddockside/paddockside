@@ -208,14 +208,14 @@ public static class PostmarkWebhooks
                 recipient.Record(MailoutRecipientStatus.Bounced, at, "Marked as spam; unsubscribed from mailouts.");
                 party.Unsubscribe(at);
                 recipient.Unsubscribed(at);
-                await Mailouts.MailoutEndpoints.RecordOnListsAsync(db, party.Id, recipient.MailoutId, at, cancellationToken);
+                await Mailouts.MailoutEndpoints.TakeOffListsAsync(db, party.Id, recipient.MailoutId, at, cancellationToken);
                 break;
             case "SubscriptionChange":
                 if (root.TryGetProperty("SuppressSending", out var suppress) && suppress.ValueKind == JsonValueKind.True)
                 {
                     party.Unsubscribe(at);
                     recipient.Unsubscribed(at);
-                    await Mailouts.MailoutEndpoints.RecordOnListsAsync(db, party.Id, recipient.MailoutId, at, cancellationToken);
+                    await Mailouts.MailoutEndpoints.TakeOffListsAsync(db, party.Id, recipient.MailoutId, at, cancellationToken);
                 }
 
                 break;

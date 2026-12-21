@@ -56,20 +56,27 @@ public sealed class ClientList
         return list;
     }
 
-    /// <summary>Adds these clients; anyone already on the list stays as they were. Returns how many were added.</summary>
+    /// <summary>
+    /// Adds these clients; anyone already on the list stays as they were. Anyone unsubscribed from mailouts, or with no
+    /// email address, is left off: a list holds only people the business can write to (David, 21 Dec 2026). Returns how
+    /// many were added.
+    /// </summary>
     public int Add(IEnumerable<Party> parties, DateTimeOffset at)
     {
         var added = 0;
         foreach (var party in parties)
         {
             if (party.TenantId != TenantId) throw new DomainException("A list holds the business's own clients.");
-            if (_members.Any(m => m.PartyId == party.Id)) continue;
+            if (!CanBeOn(party) || _members.Any(m => m.PartyId == party.Id)) continue;
             _members.Add(new ClientListMember(party.Id, at));
             added++;
         }
 
         return added;
     }
+
+    /// <summary>Someone the business can write to: subscribed, with an email address (David, 21 Dec 2026).</summary>
+    public static bool CanBeOn(Party party) => party.UnsubscribedAt is null && party.PrimaryEmail is not null;
 
     /// <summary>Takes these clients off the list. Returns how many were on it.</summary>
     public int Remove(IEnumerable<Guid> partyIds)

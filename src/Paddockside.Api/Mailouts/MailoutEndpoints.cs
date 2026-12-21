@@ -356,9 +356,10 @@ public static class MailoutEndpoints
         var now = clock.GetUtcNow();
         var already = party.UnsubscribedAt is not null;
         party.Unsubscribe(now);
-        // Kept where staff look (David, 21 Dec 2026): on the mailout whose link they clicked, and on every list they're on.
+        // Kept where staff look (David, 21 Dec 2026): on the mailout whose link they clicked, and on every list they were
+        // on, which they come off.
         recipient.Unsubscribed(now);
-        await RecordOnListsAsync(db, party.Id, recipient.MailoutId, now, cancellationToken);
+        await TakeOffListsAsync(db, party.Id, recipient.MailoutId, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (!already)
             await audit.RecordAsync(tenant.Id, "client.unsubscribed", $"{party.DisplayName} unsubscribed from mailouts", "Party", party.Id, cancellationToken: cancellationToken);
@@ -377,22 +378,9 @@ public static class MailoutEndpoints
         return new Found(db, await db.Tenants.SingleAsync(cancellationToken), await db.Parties.SingleAsync(p => p.Id == recipient.PartyId, cancellationToken), recipient);
     }
 
-    /// <summary>
-    /// Puts the unsubscribe on every list they're on now, kept for the life of the list (David, 21 Dec 2026). Someone who
-    /// unsubscribes again, after being put back on, has the latest time kept.
-    /// </summary>
-    internal static async Task RecordOnListsAsync(PaddocksideDbContext db, Guid partyId, Guid? mailoutId, DateTimeOffset at, CancellationToken cancellationToken)
-    {
-        var lists = await db.ClientLists.Where(l => l.Members.Any(m => m.PartyId == partyId)).ToListAsync(cancellationToken);
-        if (lists.Count == 0) return;
-        var listIds = lists.Select(l => l.Id).ToList();
-        var kept = await db.ListUnsubscribes.Where(u => u.PartyId == partyId && listIds.Contains(u.ClientListId)).ToDictionaryAsync(u => u.ClientListId, cancellationToken);
-        foreach (var list in lists)
-        {
-            if (kept.TryGetValue(list.Id, out var record)) record.Again(mailoutId, at);
-            else db.ListUnsubscribes.Add(new ListUnsubscribe(list, partyId, mailoutId, at));
-        }
-    }
+    /// <summary>An unsubscribe takes them off every list they're on, kept on each list (see <see cref="Clients.ListLeaving"/>).</summary>
+    internal static Task TakeOffListsAsync(PaddocksideDbContext db, Guid partyId, Guid? mailoutId, DateTimeOffset at, CancellationToken cancellationToken) =>
+        Clients.ListLeaving.TakeOffAsync(db, partyId, ListLeaveReason.Unsubscribed, mailoutId, at, cancellationToken);
 
     private static string OwnerNote(Tenant tenant) =>
         $"<p class=\"note\">If you own part of a horse with {E(tenant.Name)}, you'll still hear about it: this only stops mailouts.</p>";

@@ -198,7 +198,8 @@ public sealed record AddedOwner(Guid Id, string Name, bool Invited);
 
 public sealed record ShareRecipient(Guid ClientId, decimal Percent);
 
-public sealed record ClientRow(Guid Id, string Name, string? Email, string? Mobile, string Status, string? Horses, bool SignedIn, bool EmailBounced, List<string> Lists);
+public sealed record ClientRow(Guid Id, string Name, string? Email, string? Mobile, string Status, string? Horses, bool SignedIn, bool EmailBounced, List<string> Lists,
+    string? Notes = null);
 
 /// <param name="Total">How many match in all; <paramref name="Rows"/> is one page of them.</param>
 public sealed record ClientPage(List<ClientRow> Rows, int Total);
@@ -209,7 +210,10 @@ public sealed record ListRef(Guid Id, string Name);
 
 public sealed record ClientDetail(Guid Id, string Name, string? Email, string? Mobile, string? HowWeKnowThem, string Status, string? Added, bool SignedIn,
     bool EmailBounced, string? Invitation, bool CanResend, List<ClientHorse> CurrentHorses, List<ClientHorse> PastHorses, List<ListRef> Lists, string? Unsubscribed = null,
-    ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false);
+    ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false, List<ArchivedList>? Archived = null);
+
+/// <summary>A list they came off because they unsubscribed or lost their email address.</summary>
+public sealed record ArchivedList(Guid Id, string Name, string Why, string When);
 
 /// <summary>Everything else about a client: never sent to, staff only.</summary>
 public sealed record ClientDetails(string? Title, string? Company, string? Address, string? Notes, string? OtherPhones, string? Website, string? Social, string? SourceGroups = null);
@@ -273,9 +277,9 @@ public sealed record EmailPreviewSent(int Sent, List<string> Problems);
 public sealed record MailoutCreated(Guid Id, int Sending);
 
 /// <param name="LastChange">What Undo would put back: "Added 23 from Prospects, today, 3:15 pm".</param>
-public sealed record ClientListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null);
+public sealed record ClientListView(Guid Id, string Name, int Count, string? LastChange = null, int Unsubscribed = 0, string? Created = null, int NoEmail = 0);
 
-public sealed record ListUnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
+public sealed record ListUnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn, string Why = "Unsubscribed");
 
 public sealed record ListMergePreview(int Adds, int Already);
 

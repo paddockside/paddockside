@@ -28,7 +28,7 @@ public sealed partial class OwnerSignInTests
 
     private sealed record ListSummaryLine(Guid Id, string Name, int Count, string? LastChange, int Unsubscribed);
 
-    private sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn);
+    private sealed record UnsubscribedLine(Guid PartyId, string Name, string When, Guid? MailoutId, string? From, bool OnList, bool BackOn, string Why = "Unsubscribed");
 
     private sealed record MailoutPage(string Subject, string Audience, string Summary, List<RecipientLine> Recipients, List<ConversationLine> Conversations);
 
@@ -42,15 +42,17 @@ public sealed partial class OwnerSignInTests
             (await (await staff.PostApiAsync("/api/clients", new { name, email, mobile, howWeKnowThem = "Asked about shares" })).Content.ReadFromJsonAsync<ClientCreated>())!.Id;
         var rob = await Client("Rob Prospect", $"rob-{Guid.NewGuid():N}@prospects.test");
         var una = await Client("Una Gone", $"una-{Guid.NewGuid():N}@prospects.test");
-        var mo = await Client("Mo Mobile", null, "0412 000 111");
-        await using (var context = db.ContextFor(seed.TenantId))
-        {
-            (await context.Parties.SingleAsync(p => p.Id == una)).Unsubscribe(DateTimeOffset.UtcNow.AddDays(-3));
-            await context.SaveChangesAsync();
-        }
-
+        var mo = await Client("Mo Mobile", $"mo-{Guid.NewGuid():N}@prospects.test", "0412 000 111");
         var list = (await (await staff.PostApiAsync("/api/client-lists", new { name = "2026 prospective" })).Content.ReadFromJsonAsync<ListCreated>())!.Id;
         await staff.PostApiAsync($"/api/client-lists/{list}/add", new { clientIds = new[] { seed.AnnId, rob, una, mo } });
+        await using (var context = db.ContextFor(seed.TenantId))
+        {
+            // Unsubscribed, or their email gone, some other way while on the list (as older data has it): the send still
+            // leaves them out, and says why.
+            (await context.Parties.SingleAsync(p => p.Id == una)).Unsubscribe(DateTimeOffset.UtcNow.AddDays(-3));
+            (await context.Parties.SingleAsync(p => p.Id == mo)).ChangeEmail(null);
+            await context.SaveChangesAsync();
+        }
         var audience = new { listIds = new[] { list }, statuses = new[] { "Past owner" }, clientIds = Array.Empty<Guid>() };
 
         // Before sending: five chosen, three will get it; the unsubscribed and the one with no email are left out, and why.
@@ -113,16 +115,23 @@ public sealed partial class OwnerSignInTests
             .Content.ReadFromJsonAsync<MailoutPreview>())!;
         Assert.Equal((1, 0), (preview.Chosen, preview.Sending));
 
-        // It shows on this mailout's results, and on the list he was on, for the life of the list (David, 21 Dec 2026).
+        // It shows on this mailout's results, and on the list he was on, for the life of the list; he comes off the list,
+        // so his client page no longer shows it (David, 21 Dec 2026).
         page = (await staff.GetFromJsonAsync<MailoutPage>($"/api/mailouts/{created.Id}"))!;
         Assert.NotNull(page.Recipients.Single(r => r.PartyId == rob).Unsubscribed);
         Assert.Null(page.Recipients.Single(r => r.PartyId == seed.AnnId).Unsubscribed);
         var gone = Assert.Single(await staff.GetFromJsonAsync<List<UnsubscribedLine>>($"/api/client-lists/{list}/unsubscribed") ?? []);
-        Assert.Equal((rob, "Season news", true, false), (gone.PartyId, gone.From, gone.OnList, gone.BackOn));
-        await staff.PostApiAsync($"/api/client-lists/{list}/remove", new { clientIds = new[] { rob } });
+        Assert.Equal((rob, "Season news", false, false), (gone.PartyId, gone.From, gone.OnList, gone.BackOn));
+        Assert.Equal(0, (await staff.GetFromJsonAsync<JsonElement>($"/api/clients/{rob}")).GetProperty("lists").GetArrayLength());
+        var summary = (await staff.GetFromJsonAsync<List<ListSummaryLine>>("/api/client-lists"))!.Single(l => l.Id == list);
+        Assert.Equal((3, 1), (summary.Count, summary.Unsubscribed));
+
+        // Adding him while he's unsubscribed does nothing; once he asks to be put back on, staff can add him again.
+        Assert.Equal(0, (await (await staff.PostApiAsync($"/api/client-lists/{list}/add", new { clientIds = new[] { rob } })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32());
         await staff.PostApiAsync($"/api/clients/{rob}/resubscribe", new { });
+        await staff.PostApiAsync($"/api/client-lists/{list}/add", new { clientIds = new[] { rob } });
         gone = Assert.Single(await staff.GetFromJsonAsync<List<UnsubscribedLine>>($"/api/client-lists/{list}/unsubscribed") ?? []);
-        Assert.Equal((false, true), (gone.OnList, gone.BackOn)); // kept after he leaves the list and is put back on
+        Assert.Equal((true, true), (gone.OnList, gone.BackOn)); // the record stays after he's back
         Assert.Equal(1, (await staff.GetFromJsonAsync<List<ListSummaryLine>>("/api/client-lists"))!.Single(l => l.Id == list).Unsubscribed);
 
         // A link that isn't one of ours changes nothing and says so.
