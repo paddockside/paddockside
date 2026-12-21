@@ -373,7 +373,7 @@ public static class SocialEndpoints
             last?.Subject ?? $"Invitation: {e.Title}",
             last?.Body ?? $"We'd love you to join us for {e.Title}.\n\nPlease use the buttons below to let us know if you can come, and how many places you'd like.",
             signature,
-            parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, p.PrimaryEmail!.Value)).ToList(),
+            parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, EmailList.Join(p.SendableEmails))).ToList(),
             parties.Where(p => Excluded(p) is not null).Select(p => new LeftOut(p.DisplayName, Excluded(p)!)).ToList(),
             e.Status != SocialStatus.Open ? "This event isn't open. Open it again to send invitations."
             : !email.CanBroadcast ? "Invitations can't be sent yet: Postmark's broadcast stream needs setting up first." : null,
@@ -450,7 +450,7 @@ public static class SocialEndpoints
             : null;
         var signature = last?.Signature ?? (mine is { Text.Length: > 0 } ? mine.Text : $"Kind regards,\n{(mine?.Name is { } name ? $"{name}\n" : "")}{tenant.Name}");
         return Results.Ok(new InvitationDraft($"{e.Title}: ", "", signature,
-            parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, p.PrimaryEmail!.Value)).ToList(),
+            parties.Where(p => Excluded(p) is null).Select(p => new Guest(p.Id, p.DisplayName, EmailList.Join(p.SendableEmails))).ToList(),
             parties.Where(p => Excluded(p) is not null).Select(p => new LeftOut(p.DisplayName, Excluded(p)!)).ToList(),
             !email.CanBroadcast ? "Messages can't be sent yet: Postmark's broadcast stream needs setting up first." : null));
     }

@@ -125,8 +125,8 @@ public sealed class MailoutRecipient
 
         // Who can't be sent it is decided now, and kept, so the mailout's page says why.
         Note = party.UnsubscribedAt is { } gone ? $"Unsubscribed {gone:d MMM yyyy}"
-            : party.PrimaryEmail is not { } email ? "No email address"
-            : !email.IsDeliverable ? "Their email bounces"
+            : party.PrimaryEmail is null ? "No email address"
+            : party.EmailBounces ? "Their email bounces"
             : null;
         Status = Note is null ? MailoutRecipientStatus.Queued : MailoutRecipientStatus.Skipped;
     }
@@ -161,6 +161,9 @@ public sealed class MailoutRecipient
 
     /// <summary>Not sent after all (they unsubscribed or their address failed before it went).</summary>
     public void Skip(string reason, DateTimeOffset at) => (Status, Note, StatusAt) = (MailoutRecipientStatus.Skipped, reason, at);
+
+    /// <summary>Something staff should know that doesn't change where it's up to: one of two addresses bounced.</summary>
+    public void Remark(string note) => Note = note;
 
     /// <summary>What the provider reported. Only ever moves forward: an open after a delivery, never back.</summary>
     public void Record(MailoutRecipientStatus status, DateTimeOffset at, string? note = null)
@@ -304,6 +307,9 @@ public sealed class MailoutAnswer
         Note = error.Length > 500 ? error[..500] : error;
         if (permanent || Attempts >= MaxAttempts) (Status, StatusAt) = (MailoutRecipientStatus.Skipped, at);
     }
+
+    /// <summary>Something staff should know that doesn't change where it's up to: one of two addresses bounced.</summary>
+    public void Remark(string note) => Note = note;
 
     /// <summary>What the provider reported; only ever forward, as for the mailout itself.</summary>
     public void Record(MailoutRecipientStatus status, DateTimeOffset at, string? note = null)

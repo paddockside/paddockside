@@ -62,6 +62,10 @@ internal sealed class PartyConfiguration : IEntityTypeConfiguration<Party>
         b.Property(x => x.DisplayName).HasMaxLength(200);
         b.Property(x => x.Kind).AsString();
         b.Ignore(x => x.PrimaryEmail);
+        b.Ignore(x => x.SecondEmail);
+        b.Ignore(x => x.SendableEmails);
+        b.Ignore(x => x.EmailBounces);
+        b.Ignore(x => x.EmailAddresses);
         b.Ignore(x => x.FirstName);
         b.Ignore(x => x.PrimaryMobile);
         b.Property(x => x.PersonId);
@@ -226,7 +230,7 @@ internal sealed class MailoutRecipientConfiguration : IEntityTypeConfiguration<M
         b.HasIndex(x => x.Token).IsUnique(); // a reply or an unsubscribe finds its recipient by this alone
         b.Property(x => x.Status).AsString();
         b.Property(x => x.StatusAt);
-        b.Property(x => x.Address).HasMaxLength(320);
+        b.Property(x => x.Address).HasMaxLength(ConfigurationExtensions.SentToLength); // "main, second"
         b.Property(x => x.ProviderMessageId).HasMaxLength(100);
         b.Property(x => x.Note).HasMaxLength(500);
         b.HasIndex("TenantId", nameof(MailoutRecipient.Status));
@@ -520,7 +524,7 @@ internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         b.Property(x => x.Channel).AsString();
         b.Property(x => x.Status).AsString();
         b.Property(x => x.StatusAt);
-        b.Property(x => x.Address).HasMaxLength(320);
+        b.Property(x => x.Address).HasMaxLength(ConfigurationExtensions.SentToLength); // "main, second"
         b.Property(x => x.ProviderMessageId).HasMaxLength(100);
         b.Property(x => x.SentAt);
         b.Property(x => x.Attempts);
@@ -763,7 +767,7 @@ internal sealed class OwnerInvitationConfiguration : IEntityTypeConfiguration<Ow
         b.Property(x => x.Status).AsString();
         b.Property(x => x.CreatedAt);
         b.Property(x => x.SentAt);
-        b.Property(x => x.Address).HasMaxLength(320);
+        b.Property(x => x.Address).HasMaxLength(ConfigurationExtensions.SentToLength); // "main, second"
         b.Property(x => x.Note).HasMaxLength(300);
         b.HasIndex(x => x.PartyId).IsUnique(); // one invitation per party, ever
         b.HasIndex("TenantId", nameof(OwnerInvitation.Status));
@@ -840,6 +844,9 @@ internal sealed class SupportSessionConfiguration : IEntityTypeConfiguration<Sup
 
 internal static class ConfigurationExtensions
 {
+    /// <summary>The addresses one email went to: a client's main and second address, "a, b" (each up to 320).</summary>
+    public const int SentToLength = 650;
+
     /// <summary>Key, tenant column, tenant index and tenant foreign key — the shape every aggregate shares.</summary>
     public static void MapTenantOwned<T>(this EntityTypeBuilder<T> b)
         where T : class

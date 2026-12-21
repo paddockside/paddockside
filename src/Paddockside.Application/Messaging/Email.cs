@@ -1,6 +1,6 @@
 namespace Paddockside.Application.Messaging;
 
-/// <summary>One email to one recipient, fully rendered.</summary>
+/// <summary>One email to one recipient (at one address, or their main and backup addresses together), fully rendered.</summary>
 /// <param name="Metadata">Echoed back by the provider's webhooks, so events find their delivery directly.</param>
 public sealed record OutboundEmail(
     string FromAddress,
@@ -16,7 +16,12 @@ public sealed record OutboundEmail(
     bool Broadcast = false,
     IReadOnlyDictionary<string, string>? Headers = null,
     IReadOnlyList<EmailAttachment>? Attachments = null,
-    string? ReplyToName = null);
+    string? ReplyToName = null,
+    IReadOnlyList<string>? AlsoTo = null)
+{
+    /// <summary>Every address it goes to: the main one, then any backup (a client's second address).</summary>
+    public IReadOnlyList<string> AllTo => [ToAddress, .. AlsoTo ?? []];
+}
 
 /// <summary>A file sent with an email (a mailout's share offer PDF).</summary>
 public sealed record EmailAttachment(string Name, string ContentType, byte[] Content);

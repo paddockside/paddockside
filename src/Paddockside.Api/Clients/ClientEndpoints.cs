@@ -32,14 +32,15 @@ public static class ClientEndpoints
     /// <param name="Invitation">Where their portal invitation is up to, in words; null for someone with nothing to be invited to.</param>
     public sealed record ClientDetail(Guid Id, string Name, string? Email, string? Mobile, string? HowWeKnowThem, string Status, string? Added, bool SignedIn,
         bool EmailBounced, string? Invitation, bool CanResend, IReadOnlyList<ClientHorse> CurrentHorses, IReadOnlyList<ClientHorse> PastHorses,
-        IReadOnlyList<ListRef> Lists, string? Unsubscribed = null, ClientDetails? Details = null);
+        IReadOnlyList<ListRef> Lists, string? Unsubscribed = null, ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false);
 
     /// <summary>Everything else about them, from Relenta or typed in: never sent to, staff only.</summary>
     public sealed record ClientDetails(string? Title, string? Company, string? Address, string? Notes, string? OtherPhones, string? Website, string? Social,
         string? SourceGroups);
 
     /// <param name="Details">Null leaves their other details as they are; given, it replaces them (blank clears one).</param>
-    public sealed record ClientRequest(string Name, string? Email, string? Mobile, string? HowWeKnowThem, IReadOnlyList<Guid>? ListIds = null, ClientDetails? Details = null);
+    public sealed record ClientRequest(string Name, string? Email, string? Mobile, string? HowWeKnowThem, IReadOnlyList<Guid>? ListIds = null, ClientDetails? Details = null,
+        string? SecondEmail = null);
 
     /// <param name="LastChange">The change Undo would put back: "Added 23 from Prospects, 5 minutes ago".</param>
     public sealed record ListView(Guid Id, string Name, int Count, string? LastChange = null);
@@ -91,7 +92,7 @@ public static class ClientEndpoints
             .Select(x => new ClientRow(x.Party.Id, x.Party.DisplayName, x.Party.PrimaryEmail?.Value, x.Party.PrimaryMobile?.Value, x.Standing.Status,
                 x.Standing.Current.Count > 0 ? string.Join(" · ", x.Standing.Current.Select(h => $"{h.Name} {h.Share}"))
                 : x.Standing.Past.Count > 0 ? $"Owned {string.Join(", ", x.Standing.Past.Select(h => h.Name))}" : null,
-                x.Party.PersonId is not null, x.Party.PrimaryEmail is { IsDeliverable: false },
+                x.Party.PersonId is not null, x.Party.EmailBounces,
                 world.ListsOf(x.Party.Id).Select(l => l.Name).Order().ToList()))
             .ToList();
     }
@@ -129,7 +130,8 @@ public static class ClientEndpoints
             standing.Past.Select(h => new ClientHorse(h.HorseId, h.Name, h.Share, $"until {Words.Day(h.At, now)}")).ToList(),
             world.ListsOf(id).OrderBy(l => l.Name).Select(l => new ListRef(l.Id, l.Name)).ToList(),
             party.UnsubscribedAt is { } gone ? $"Unsubscribed from mailouts {Words.Recently(gone, now).ToLowerInvariant()}" : null,
-            new ClientDetails(party.Title, party.Company, party.Address, party.Notes, party.OtherPhones, party.Website, party.Social, party.SourceGroups)));
+            new ClientDetails(party.Title, party.Company, party.Address, party.Notes, party.OtherPhones, party.Website, party.Social, party.SourceGroups),
+            party.SecondEmail?.Value, party.SecondEmail is { IsDeliverable: false }));
     }
 
     /// <param name="WasKnown">They were already known (a horse's contact, or someone staff replied to), and are now a client.</param>
@@ -155,6 +157,10 @@ public static class ClientEndpoints
         }
 
         if (email is null && Clean(request.Mobile) is null) return Problem("Give an email address or a mobile number, so they can be reached.");
+        var second = Clean(request.SecondEmail)?.ToLowerInvariant();
+        if (second is not null && await ByEmailAsync(db, second, null, cancellationToken) is { } holder)
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{holder.DisplayName} already has {second}.",
+                extensions: new Dictionary<string, object?> { ["clientId"] = holder.Id });
 
         var tenantId = (await db.Tenants.SingleAsync(cancellationToken)).Id;
         var now = clock.GetUtcNow();
@@ -164,6 +170,7 @@ public static class ClientEndpoints
             if (string.IsNullOrWhiteSpace(request.Name)) return Problem("Give their name.");
             party = Party.Client(tenantId, request.Name, request.HowWeKnowThem, now);
             if (email is not null) party.AddEmail(email);
+            party.SetSecondEmail(second);
             if (Clean(request.Mobile) is { } mobile) party.AddMobile(mobile);
         }
         catch (DomainException ex)
@@ -213,12 +220,17 @@ public static class ClientEndpoints
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{other.DisplayName} already has that email address.",
                 extensions: new Dictionary<string, object?> { ["clientId"] = other.Id });
         if (email is null && Clean(request.Mobile) is null) return Problem("Keep an email address or a mobile number, so they can be reached.");
+        var second = Clean(request.SecondEmail)?.ToLowerInvariant();
+        if (second is not null && await ByEmailAsync(db, second, id, cancellationToken) is { } holder)
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{holder.DisplayName} already has {second}.",
+                extensions: new Dictionary<string, object?> { ["clientId"] = holder.Id });
 
-        var before = $"{party.DisplayName} <{party.PrimaryEmail?.Value}> {party.PrimaryMobile?.Value}";
+        var before = Describe(party);
         try
         {
             party.Rename(request.Name ?? "");
             party.ChangeEmail(email);
+            party.SetSecondEmail(second);
             party.ChangeMobile(Clean(request.Mobile));
             party.SetHowWeKnowThem(request.HowWeKnowThem);
             if (request.Details is { } d) party.SetDetails(d.Title, d.Company, d.Address, d.Notes, d.OtherPhones, d.Website, d.Social);
@@ -229,10 +241,13 @@ public static class ClientEndpoints
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await audit.RecordAsync(tenant.Id, "client.updated", $"Changed {before} to {party.DisplayName} <{party.PrimaryEmail?.Value}> {party.PrimaryMobile?.Value}",
-            "Party", party.Id, cancellationToken: cancellationToken);
+        await audit.RecordAsync(tenant.Id, "client.updated", $"Changed {before} to {Describe(party)}", "Party", party.Id, cancellationToken: cancellationToken);
         return Results.NoContent();
     }
+
+    /// <summary>"Ann Lee &lt;ann@home, ann@work&gt; +61412…", for the audit trail.</summary>
+    private static string Describe(Party party) =>
+        $"{party.DisplayName} <{EmailList.Join(party.EmailAddresses)}> {party.PrimaryMobile?.Value}";
 
     /// <summary>Their owners' portal invitation again, to their current address: it went to a mistyped one, or was lost.</summary>
     private static async Task<IResult> Resend(Guid id, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)

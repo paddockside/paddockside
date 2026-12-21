@@ -209,7 +209,7 @@ public sealed record ListRef(Guid Id, string Name);
 
 public sealed record ClientDetail(Guid Id, string Name, string? Email, string? Mobile, string? HowWeKnowThem, string Status, string? Added, bool SignedIn,
     bool EmailBounced, string? Invitation, bool CanResend, List<ClientHorse> CurrentHorses, List<ClientHorse> PastHorses, List<ListRef> Lists, string? Unsubscribed = null,
-    ClientDetails? Details = null);
+    ClientDetails? Details = null, string? SecondEmail = null, bool SecondEmailBounced = false);
 
 /// <summary>Everything else about a client: never sent to, staff only.</summary>
 public sealed record ClientDetails(string? Title, string? Company, string? Address, string? Notes, string? OtherPhones, string? Website, string? Social, string? SourceGroups = null);
@@ -676,11 +676,12 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<List<SearchActivity>>> ClientLatestAsync(Guid id) => GetAsync<List<SearchActivity>>($"api/clients/{id}/latest");
 
-    public Task<ApiResult<ClientCreated>> AddClientAsync(string name, string? email, string? mobile, string? howWeKnowThem, IEnumerable<Guid> listIds) =>
-        PostAsync<ClientCreated>("api/clients", new { name, email, mobile, howWeKnowThem, listIds });
+    public Task<ApiResult<ClientCreated>> AddClientAsync(string name, string? email, string? mobile, string? howWeKnowThem, IEnumerable<Guid> listIds, string? secondEmail = null) =>
+        PostAsync<ClientCreated>("api/clients", new { name, email, mobile, howWeKnowThem, listIds, secondEmail });
 
-    public Task<ApiResult<object>> UpdateClientAsync(Guid id, string name, string? email, string? mobile, string? howWeKnowThem, ClientDetails? details = null) =>
-        PutAsync<object>($"api/clients/{id}", new { name, email, mobile, howWeKnowThem, details });
+    public Task<ApiResult<object>> UpdateClientAsync(Guid id, string name, string? email, string? mobile, string? howWeKnowThem, ClientDetails? details = null,
+        string? secondEmail = null) =>
+        PutAsync<object>($"api/clients/{id}", new { name, email, mobile, howWeKnowThem, details, secondEmail });
 
     /// <summary>What a Relenta export holds and how its groups sort, before anything is saved.</summary>
     public Task<ApiResult<ImportPreview>> PreviewRelentaAsync(byte[] file, string fileName) =>

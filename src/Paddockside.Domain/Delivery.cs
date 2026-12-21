@@ -105,6 +105,9 @@ public sealed class Delivery
         Record(DeliveryStatus.Suppressed, at);
     }
 
+    /// <summary>Something staff should know that doesn't change where it's up to: one of two addresses bounced.</summary>
+    public void Remark(string note) => Note = note;
+
     /// <summary>The provider reported a permanent bounce after sending.</summary>
     public void RecordBounce(string description, DateTimeOffset at)
     {

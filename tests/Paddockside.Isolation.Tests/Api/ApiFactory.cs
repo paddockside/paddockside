@@ -176,7 +176,7 @@ public sealed class FakeEmailSender : IEmailSender
     {
         if (RefusedSenders.Contains(email.FromAddress))
             return Task.FromResult(new EmailSendResult(false, null, false, "Postmark 422, code 400: sender refused", SenderRefused: true));
-        if (Inactive.Contains(email.ToAddress))
+        if (email.AllTo.All(Inactive.Contains)) // Postmark refuses only when every recipient is inactive
             return Task.FromResult(EmailSendResult.Failed("Postmark 422, code 406: inactive recipient", permanent: true));
         var id = Guid.NewGuid().ToString();
         _sent.Enqueue((email, id));

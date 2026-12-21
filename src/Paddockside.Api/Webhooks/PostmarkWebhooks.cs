@@ -151,13 +151,16 @@ public static class PostmarkWebhooks
                                || (root.TryGetProperty("TypeCode", out var code) && code.TryGetInt32(out var c) && c == 1)
                                || (root.TryGetProperty("Inactive", out var inactive) && inactive.ValueKind == JsonValueKind.True);
                     if (!hard) break; // soft and transient bounces are retried by Postmark (§2.4)
-                    delivery.RecordBounce($"Bounced: {Text(root, "Description") ?? Text(root, "Name") ?? "the address does not accept mail"}", at);
-                    await MarkUndeliverable(db, delivery, at, cancellationToken);
+                    var why = $"Bounced: {Text(root, "Description") ?? Text(root, "Name") ?? "the address does not accept mail"}";
+                    if (await StrikeAsync(db, root, delivery.PartyId, delivery.Address, at, cancellationToken) is { } still)
+                        delivery.Remark(still);
+                    else
+                        delivery.RecordBounce(why, at);
                     break;
 
                 case "SpamComplaint":
                     delivery.Suppress("Marked as spam by the recipient; no more email to this address.", at);
-                    await MarkUndeliverable(db, delivery, at, cancellationToken);
+                    await StrikeAsync(db, root, delivery.PartyId, delivery.Address, at, cancellationToken);
                     break;
             }
 
@@ -196,8 +199,10 @@ public static class PostmarkWebhooks
                            || (root.TryGetProperty("TypeCode", out var code) && code.TryGetInt32(out var c) && c == 1)
                            || (root.TryGetProperty("Inactive", out var inactive) && inactive.ValueKind == JsonValueKind.True);
                 if (!hard) break;
-                recipient.Record(MailoutRecipientStatus.Bounced, at, $"Bounced: {Text(root, "Description") ?? "the address does not accept mail"}");
-                if (recipient.Address is { } address) party.MarkUndeliverable(address, at);
+                if (await StrikeAsync(db, root, party.Id, recipient.Address, at, cancellationToken) is { } still)
+                    recipient.Remark(still);
+                else
+                    recipient.Record(MailoutRecipientStatus.Bounced, at, $"Bounced: {Text(root, "Description") ?? "the address does not accept mail"}");
                 break;
             case "SpamComplaint":
                 recipient.Record(MailoutRecipientStatus.Bounced, at, "Marked as spam; unsubscribed from mailouts.");
@@ -233,12 +238,14 @@ public static class PostmarkWebhooks
                 answer.Record(MailoutRecipientStatus.Opened, at);
                 break;
             case "Bounce" when IsHard(root):
-                answer.Record(MailoutRecipientStatus.Bounced, at, $"Bounced: {Text(root, "Description") ?? "the address does not accept mail"}");
-                (await db.Parties.SingleAsync(p => p.Id == answer.PartyId, cancellationToken)).MarkUndeliverable(answer.ToAddress, at);
+                if (await StrikeAsync(db, root, answer.PartyId, answer.ToAddress, at, cancellationToken) is { } still)
+                    answer.Remark(still);
+                else
+                    answer.Record(MailoutRecipientStatus.Bounced, at, $"Bounced: {Text(root, "Description") ?? "the address does not accept mail"}");
                 break;
             case "SpamComplaint":
                 answer.Record(MailoutRecipientStatus.Bounced, at, "Marked as spam.");
-                (await db.Parties.SingleAsync(p => p.Id == answer.PartyId, cancellationToken)).MarkUndeliverable(answer.ToAddress, at);
+                await StrikeAsync(db, root, answer.PartyId, answer.ToAddress, at, cancellationToken);
                 break;
         }
 
@@ -249,11 +256,23 @@ public static class PostmarkWebhooks
         || (root.TryGetProperty("TypeCode", out var code) && code.TryGetInt32(out var c) && c == 1)
         || (root.TryGetProperty("Inactive", out var inactive) && inactive.ValueKind == JsonValueKind.True);
 
-    private static async Task MarkUndeliverable(PaddocksideDbContext db, Delivery delivery, DateTimeOffset at, CancellationToken cancellationToken)
+    /// <summary>
+    /// A hard bounce or complaint stops email to the address Postmark names (or, if it names none, every address the email
+    /// went to). An email to someone's main and second address together can bounce at one and still reach them at the
+    /// other: then this returns a note saying so, and the send isn't marked bounced. Null when it reached none of them.
+    /// </summary>
+    private static async Task<string?> StrikeAsync(PaddocksideDbContext db, JsonElement root, Guid partyId, string? sentTo, DateTimeOffset at,
+        CancellationToken cancellationToken)
     {
-        if (delivery.Address is null) return;
-        var party = await db.Parties.SingleOrDefaultAsync(p => p.Id == delivery.PartyId, cancellationToken);
-        party?.MarkUndeliverable(delivery.Address, at);
+        var went = EmailList.Split(sentTo);
+        var named = Text(root, "Email") is { Length: > 0 } one ? one.Trim() : null;
+        var struck = named is not null ? [named] : went;
+        var party = await db.Parties.SingleOrDefaultAsync(p => p.Id == partyId, cancellationToken);
+        if (party is null) return null;
+        foreach (var address in struck) party.MarkUndeliverable(address, at);
+
+        var still = went.Where(a => party.SendableEmails.Contains(a, StringComparer.OrdinalIgnoreCase)).ToList();
+        return still.Count == 0 ? null : $"{string.Join(", ", struck)} bounced; still reaching {string.Join(", ", still)}";
     }
 
     private static bool HasCredentials(HttpRequest request, string username, string password)

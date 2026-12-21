@@ -60,7 +60,7 @@ public sealed class PostmarkEmailSender(HttpClient http, IOptions<PostmarkOption
         {
             Content = JsonContent.Create(new PostmarkEmail(
                 Mailbox(email.FromName, email.FromAddress),
-                Mailbox(email.ToName, email.ToAddress),
+                string.Join(", ", email.AllTo.Select(a => Mailbox(email.ToName, a))),
                 // A reply address that can never exist (the demo's .test domain) is left off: filters treat it as forgery.
                 EmailAddresses.CanReceive(email.ReplyTo) ? Mailbox(email.ReplyToName ?? "", email.ReplyTo) : null,
                 email.Subject,

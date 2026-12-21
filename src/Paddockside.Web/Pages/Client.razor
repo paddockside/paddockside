@@ -102,8 +102,17 @@
                             <input id="edit-name" class="input" maxlength="200" @bind="_name" />
                         </div>
                         <div class="field">
-                            <label class="field-label" for="edit-email">Email</label>
+                            <label class="field-label" for="edit-email">Main email</label>
                             <input id="edit-email" class="input" type="email" @bind="_email" />
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="edit-second-email">Second email (optional)</label>
+                            <input id="edit-second-email" class="input" type="email" @bind="_secondEmail" aria-describedby="edit-second-email-hint" />
+                            <span id="edit-second-email-hint" class="field-hint">A backup: everything sent to their main email goes here too.</span>
+                            @if (!string.IsNullOrWhiteSpace(_secondEmail))
+                            {
+                                <button type="button" class="btn-secondary justify-self-start min-h-[44px]" @onclick="SwapEmails">Make this the main email</button>
+                            }
                         </div>
                         <div class="field">
                             <label class="field-label" for="edit-mobile">Mobile</label>
@@ -142,7 +151,7 @@
                             <textarea id="edit-notes" class="input min-h-[6rem] py-3" maxlength="4000" @bind="_details.Notes"></textarea>
                         </div>
                     </div>
-                    <p class="field-hint">A corrected email replaces the old one. If they sign in to the owners' portal, their own sign-in address isn't changed here.</p>
+                    <p class="field-hint">A corrected email replaces the old one. Clear the second email to stop sending there. If they sign in to the owners' portal, their own sign-in address isn't changed here.</p>
                     <div class="flex flex-wrap gap-3">
                         <button type="submit" class="btn-primary" disabled="@_busy">Save</button>
                         <button type="button" class="btn-secondary" @onclick="() => _editing = false">Cancel</button>
@@ -160,6 +169,21 @@
                             <span class="block text-small font-strong text-status-danger-fg">Bouncing: nothing is being sent to it. Correct it to start again.</span>
                         }
                     </dd>
+                    @if (client.SecondEmail is { } second)
+                    {
+                        <dt class="text-text-muted">Second email</dt>
+                        <dd class="break-all">
+                            @second
+                            @if (client.SecondEmailBounced)
+                            {
+                                <span class="block text-small font-strong text-status-danger-fg">Bouncing: nothing is being sent to it. Correct it to start again.</span>
+                            }
+                            else
+                            {
+                                <span class="block text-small text-text-muted">Gets everything their main email does.</span>
+                            }
+                        </dd>
+                    }
                     <dt class="text-text-muted">Mobile</dt>
                     <dd>@(client.Mobile ?? "None")</dd>
                     <dt class="text-text-muted">How you know them</dt>
@@ -270,7 +294,7 @@
     private ClientDetail? _client;
     private List<ClientListView> _lists = [];
     private bool _editing, _busy;
-    private string? _name, _email, _mobile, _how, _putOn, _error, _message;
+    private string? _name, _email, _secondEmail, _mobile, _how, _putOn, _error, _message;
 
     private bool CanEdit => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
 
@@ -320,10 +344,13 @@
 
     private void StartEditing()
     {
-        (_editing, _name, _email, _mobile, _how, _message, _error) = (true, _client!.Name, _client.Email, _client.Mobile, _client.HowWeKnowThem, null, null);
+        (_editing, _name, _email, _secondEmail, _mobile, _how, _message, _error) = (true, _client!.Name, _client.Email, _client.SecondEmail, _client.Mobile, _client.HowWeKnowThem, null, null);
         var d = _client.Details;
         _details = new DetailsDraft { Title = d?.Title, Company = d?.Company, Address = d?.Address, Notes = d?.Notes, OtherPhones = d?.OtherPhones, Website = d?.Website, Social = d?.Social };
     }
+
+    /// <summary>The second address becomes the main one, and the main one the backup. Saved with the rest.</summary>
+    private void SwapEmails() => (_email, _secondEmail) = (_secondEmail, _email);
 
     private async Task SaveAsync()
     {
@@ -331,7 +358,7 @@
         try
         {
             var result = await Api.UpdateClientAsync(Id, _name ?? "", _email, _mobile, _how,
-                new ClientDetails(_details.Title ?? "", _details.Company ?? "", _details.Address ?? "", _details.Notes ?? "", _details.OtherPhones ?? "", _details.Website ?? "", _details.Social ?? ""));
+                new ClientDetails(_details.Title ?? "", _details.Company ?? "", _details.Address ?? "", _details.Notes ?? "", _details.OtherPhones ?? "", _details.Website ?? "", _details.Social ?? ""), _secondEmail);
             if (!result.Succeeded) { _error = result.Error; return; }
             (_editing, _message) = (false, "Saved.");
             await LoadAsync();

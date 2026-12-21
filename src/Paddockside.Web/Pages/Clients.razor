@@ -41,6 +41,11 @@
                     <input id="client-email" class="input" type="email" @bind="_email" />
                 </div>
                 <div class="field">
+                    <label class="field-label" for="client-second-email">Second email (optional)</label>
+                    <input id="client-second-email" class="input" type="email" @bind="_secondEmail" />
+                    <span class="field-hint">A backup: everything sent to their main email goes here too.</span>
+                </div>
+                <div class="field">
                     <label class="field-label" for="client-mobile">Mobile</label>
                     <input id="client-mobile" class="input" type="tel" @bind="_mobile" placeholder="04xx xxx xxx" />
                 </div>
@@ -330,7 +335,7 @@
     [SupplyParameterFromQuery(Name = "add")] public bool? AddFromQuery { get; set; }
     private string? _rename;
     private bool _adding;
-    private string? _name, _email, _mobile, _how, _addError;
+    private string? _name, _email, _secondEmail, _mobile, _how, _addError;
     private Guid? _existing;
     private readonly HashSet<Guid> _newLists = [];
     private bool _busy;
@@ -395,7 +400,7 @@
         (_addError, _existing, _busy) = (null, null, true);
         try
         {
-            var result = await Api.AddClientAsync(_name ?? "", _email, _mobile, _how, _newLists);
+            var result = await Api.AddClientAsync(_name ?? "", _email, _mobile, _how, _newLists, _secondEmail);
             if (!result.Succeeded)
             {
                 _addError = result.Error;
@@ -406,7 +411,7 @@
             }
 
             _message = result.Value!.WasKnown ? $"{result.Value.Name} was already known by that email, and is now a client." : $"{_name} added.";
-            (_adding, _name, _email, _mobile, _how) = (false, null, null, null, null);
+            (_adding, _name, _email, _secondEmail, _mobile, _how) = (false, null, null, null, null, null);
             _newLists.Clear();
             await LoadAsync();
         }

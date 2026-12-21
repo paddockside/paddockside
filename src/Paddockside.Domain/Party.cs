@@ -235,6 +235,39 @@ public sealed class Party
     public PartyContact? PrimaryEmail =>
         _contacts.Where(c => c.Kind == ContactKind.Email).OrderByDescending(c => c.IsPrimary).FirstOrDefault();
 
+    /// <summary>
+    /// A backup address for the same person, for clients whose main address sometimes doesn't receive (David, 21 Dec
+    /// 2026). Everything sent to them goes to both.
+    /// </summary>
+    public PartyContact? SecondEmail =>
+        _contacts.FirstOrDefault(c => c.Kind == ContactKind.Email && !ReferenceEquals(c, PrimaryEmail));
+
+    /// <summary>Their addresses as staff see them: the main one, then the second.</summary>
+    public IReadOnlyList<string> EmailAddresses =>
+        new[] { PrimaryEmail, SecondEmail }.OfType<PartyContact>().Select(c => c.Value).ToList();
+
+    /// <summary>Where email to them goes: the main address then the second, leaving out any that bounced or complained.</summary>
+    public IReadOnlyList<string> SendableEmails =>
+        new[] { PrimaryEmail, SecondEmail }.Where(c => c is { IsDeliverable: true }).Select(c => c!.Value).ToList();
+
+    /// <summary>They have an email address, but none that still works.</summary>
+    public bool EmailBounces => PrimaryEmail is not null && SendableEmails.Count == 0;
+
+    /// <summary>
+    /// Their second address is now this; blank, or the same as the main one, leaves them with only the main one. It needs
+    /// a main address to go beside.
+    /// </summary>
+    public void SetSecondEmail(string? address)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
+        if (trimmed is not null && PrimaryEmail is null) throw new DomainException("Add their main email address first.");
+        if (trimmed is not null && SecondEmail?.Matches(trimmed) == true) return;
+
+        _contacts.RemoveAll(c => c.Kind == ContactKind.Email && !ReferenceEquals(c, PrimaryEmail));
+        if (trimmed is null || PrimaryEmail!.Matches(trimmed)) return;
+        AddEmail(trimmed, primary: false);
+    }
+
     /// <summary>For greetings: "Margaret" from "Margaret Hale".</summary>
     public string FirstName => Kind == PartyKind.Person ? DisplayName.Split(' ', 2)[0] : DisplayName;
 
@@ -302,4 +335,16 @@ public sealed class PartyContact
 
     /// <summary>Email addresses compare without regard to case; plus-addressing is kept (identity-access.md §3).</summary>
     public bool Matches(string value) => string.Equals(Value, value.Trim(), StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The addresses one email went to, as kept on its tracking row: "main, backup" (a client's second address goes in the
+/// same email as their main one).
+/// </summary>
+public static class EmailList
+{
+    public static string Join(IEnumerable<string> addresses) => string.Join(", ", addresses);
+
+    public static IReadOnlyList<string> Split(string? addresses) =>
+        string.IsNullOrWhiteSpace(addresses) ? [] : addresses.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

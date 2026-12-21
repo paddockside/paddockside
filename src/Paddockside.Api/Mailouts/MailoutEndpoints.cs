@@ -391,7 +391,7 @@ public static class MailoutEndpoints
 
     /// <summary>Why someone chosen won't be sent it, or null if they will (MailoutRecipient decides the same way).</summary>
     internal static string? Excluded(Party p) =>
-        p.UnsubscribedAt is not null ? "Unsubscribed" : p.PrimaryEmail is not { } email ? "No email address" : !email.IsDeliverable ? "Email bounces" : null;
+        p.UnsubscribedAt is not null ? "Unsubscribed" : p.PrimaryEmail is null ? "No email address" : p.EmailBounces ? "Email bounces" : null;
 
     /// <summary>"2026 prospective · Past owners · 3 people picked".</summary>
     private static async Task<string> DescribeAsync(PaddocksideDbContext db, AudienceRequest request, CancellationToken cancellationToken)

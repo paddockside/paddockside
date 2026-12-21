@@ -80,7 +80,7 @@ public static class OutboundQueue
                 : NotificationCategories.ChannelsFor(category, mine, hasEmail, hasMobile, smsAvailable);
             bool Works(DeliveryChannel c) => c switch
             {
-                DeliveryChannel.Email => party.PrimaryEmail is { IsDeliverable: true },
+                DeliveryChannel.Email => party.SendableEmails.Count > 0,
                 DeliveryChannel.Sms => hasMobile && smsAvailable,
                 _ => true, // portal only: nothing is sent, and it's on their page
             };
@@ -89,9 +89,9 @@ public static class OutboundQueue
             {
                 DeliveryChannel.Sms when !smsAvailable => "Texts can't be sent yet",
                 DeliveryChannel.Sms => "No mobile number",
-                DeliveryChannel.Email when party.PrimaryEmail is { IsDeliverable: false } => "Their email address bounces",
+                DeliveryChannel.Email when party.EmailBounces => "Their email address bounces",
                 DeliveryChannel.Email => "No email address",
-                _ when party.PrimaryEmail is { IsDeliverable: false } => "Their email address bounces",
+                _ when party.EmailBounces => "Their email address bounces",
                 _ when !hasEmail && !hasMobile => "No email address or mobile",
                 _ => "No email address (texts can't be sent yet)",
             });
@@ -211,7 +211,8 @@ public sealed class EmailDispatcher(
             var now = clock.GetUtcNow();
             var party = parties[recipient.PartyId];
             if (party.UnsubscribedAt is not null) { recipient.Skip("Unsubscribed before it was sent", now); continue; }
-            if (party.PrimaryEmail is not { IsDeliverable: true } contact) { recipient.Skip("No working email address", now); continue; }
+            if (party.SendableEmails is not { Count: > 0 } addresses) { recipient.Skip("No working email address", now); continue; }
+            var (to, also) = (addresses[0], addresses.Skip(1).ToList()); // main, then their second address in the same email
             if (attachments[recipient.MailoutId] is not { } files) { recipient.Skip("Not sent: one of its attachments couldn't be found", now); continue; }
 
             var unsubscribe = Unsubscribe.Link(options.Value.PortalBaseUrl!, tenant.Slug, recipient.Token);
@@ -225,10 +226,10 @@ public sealed class EmailDispatcher(
                 }
                 : null;
             var rendered = renderer.RenderMailout(tenant, mailout, party, unsubscribe, rsvp);
-            var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), contact.Value, party.DisplayName, replyTo,
+            var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), to, party.DisplayName, replyTo,
                 rendered.Subject, rendered.Html, rendered.Text,
                 new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["mailoutRecipientId"] = recipient.Id.ToString() },
-                TrackOpens: true, Broadcast: true,
+                TrackOpens: true, Broadcast: true, AlsoTo: also,
                 Headers: new Dictionary<string, string>
                 {
                     ["List-Unsubscribe"] = $"<{unsubscribe}>",
@@ -236,8 +237,8 @@ public sealed class EmailDispatcher(
                 },
                 Attachments: files), cancellationToken);
 
-            if (result.Accepted) { recipient.MarkSent(contact.Value, result.ProviderMessageId!, now); accepted++; }
-            else if (result.PermanentFailure) { recipient.Skip($"Not sent: {result.Error}", now); party.MarkUndeliverable(contact.Value, now); }
+            if (result.Accepted) { recipient.MarkSent(EmailList.Join(addresses), result.ProviderMessageId!, now); accepted++; }
+            else if (result.PermanentFailure) { recipient.Skip($"Not sent: {result.Error}", now); foreach (var a in addresses) party.MarkUndeliverable(a, now); }
         }
 
         // Someone an invitation never went to isn't invited: they go back to waiting for one, where staff can see it.
@@ -284,13 +285,17 @@ public sealed class EmailDispatcher(
             var original = originals[answer.ReplyId];
             var rendered = renderer.RenderMailoutAnswer(tenant, mailouts[answer.MailoutId], original.Subject, answer, party);
             var thread = MessageIdOf(original.Headers) is { } id ? new Dictionary<string, string> { ["In-Reply-To"] = id, ["References"] = id } : null;
+            // To the address they wrote from; if that's one of theirs, their other working address too, as everything else is.
+            // Written from somewhere else (a colleague's mailbox), it goes back there only.
+            var theirs = party.EmailAddresses.Contains(answer.ToAddress, StringComparer.OrdinalIgnoreCase);
+            var also = theirs ? party.SendableEmails.Where(a => !string.Equals(a, answer.ToAddress, StringComparison.OrdinalIgnoreCase)).ToList() : [];
             var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), answer.ToAddress, party.DisplayName,
                 $"m-{recipients[answer.RecipientId].Token}@{tenant.Slug}.{options.Value.InboundDomain}", rendered.Subject, rendered.Html, rendered.Text,
-                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["mailoutAnswerId"] = answer.Id.ToString() }, Headers: thread), cancellationToken);
+                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["mailoutAnswerId"] = answer.Id.ToString() }, Headers: thread, AlsoTo: also), cancellationToken);
 
             if (result.Accepted) { answer.MarkSent(result.ProviderMessageId!, now); accepted++; continue; }
             answer.RecordFailedAttempt(result.Error ?? "Not accepted", result.PermanentFailure, now);
-            if (result.PermanentFailure) party.MarkUndeliverable(answer.ToAddress, now);
+            if (result.PermanentFailure) foreach (var a in also.Prepend(answer.ToAddress)) party.MarkUndeliverable(a, now);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -398,17 +403,19 @@ public sealed class EmailDispatcher(
                 continue;
             }
 
-            if (party.PrimaryEmail is not { } contact)
+            if (party.PrimaryEmail is null)
             {
                 delivery.Suppress("Not sent: no email address on record.", now);
                 continue;
             }
 
-            if (!contact.IsDeliverable)
+            if (party.SendableEmails is not { Count: > 0 } addresses)
             {
-                delivery.Suppress("Not sent: this address bounced or complained before.", now, contact.Value);
+                delivery.Suppress("Not sent: this address bounced or complained before.", now, party.PrimaryEmail.Value);
                 continue;
             }
+
+            var (to, also) = (addresses[0], addresses.Skip(1).ToList()); // main, then their second address in the same email
 
             if (delivery.RoutingAddressId is not { } routingId || !routing.TryGetValue(routingId, out var address))
             {
@@ -427,7 +434,7 @@ public sealed class EmailDispatcher(
             }
             else
             {
-                var openLink = await links.IssueDeepLinkAsync(tenant.Id, party.Id, contact.Value, message.Id, message.EventId, cancellationToken);
+                var openLink = await links.IssueDeepLinkAsync(tenant.Id, party.Id, to, message.Id, message.EventId, cancellationToken);
                 var portal = options.Value.PortalBaseUrl is { Length: > 0 } root ? root.TrimEnd('/') : null;
                 rendered = renderer.Render(tenant, horse, onEvent, message, party, openLink, portal is null ? null : $"{portal}/my/me#notifications",
                     media.GetValueOrDefault(message.Id),
@@ -436,23 +443,24 @@ public sealed class EmailDispatcher(
             var result = await mailer.SendAsync(tenant, new OutboundEmail(
                 options.Value.FromAddress,
                 Senders.For(tenant.Name),
-                contact.Value,
+                to,
                 party.DisplayName,
                 address.EmailAddress(tenant, options.Value.InboundDomain),
                 rendered.Subject,
                 rendered.Html,
                 rendered.Text,
-                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["deliveryId"] = delivery.Id.ToString() }), cancellationToken);
+                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["deliveryId"] = delivery.Id.ToString() },
+                AlsoTo: also), cancellationToken);
 
             if (result.Accepted)
             {
-                delivery.MarkSent(contact.Value, result.ProviderMessageId!, now);
+                delivery.MarkSent(EmailList.Join(addresses), result.ProviderMessageId!, now);
                 accepted++;
             }
             else
             {
-                delivery.RecordFailedAttempt(result.Error ?? "Not accepted", result.PermanentFailure, now, contact.Value);
-                if (result.PermanentFailure) party.MarkUndeliverable(contact.Value, now);
+                delivery.RecordFailedAttempt(result.Error ?? "Not accepted", result.PermanentFailure, now, EmailList.Join(addresses));
+                if (result.PermanentFailure) foreach (var a in addresses) party.MarkUndeliverable(a, now);
             }
         }
 
@@ -534,26 +542,28 @@ public sealed class EmailDispatcher(
             var party = parties[invitation.PartyId];
             var horse = horses[invitation.HorseId];
             if (party.PersonId is not null) { invitation.Skip("Not sent: they already sign in.", now); continue; }
-            if (party.PrimaryEmail is not { } contact) { invitation.Skip("Not sent: no email address on record.", now); continue; }
-            if (!contact.IsDeliverable) { invitation.Skip("Not sent: this address bounced or complained before.", now); continue; }
-            if (await links.IssueInvitationAsync(tenant.Id, party.Id, contact.Value, cancellationToken) is not { } link) continue;
+            if (party.PrimaryEmail is null) { invitation.Skip("Not sent: no email address on record.", now); continue; }
+            if (party.SendableEmails is not { Count: > 0 } addresses) { invitation.Skip("Not sent: this address bounced or complained before.", now); continue; }
+            var (to, also) = (addresses[0], addresses.Skip(1).ToList());
+            if (await links.IssueInvitationAsync(tenant.Id, party.Id, to, cancellationToken) is not { } link) continue;
 
             var replyTo = Inbound.HorseInboxes.Current(horse, inboxes)?.EmailAddress(tenant, options.Value.InboundDomain) ?? options.Value.FromAddress;
             var rendered = renderer.RenderInvitation(tenant, horse, party, link);
             // No open-tracking pixel on anything carrying a sign-in link: a hidden tracker there reads as phishing.
-            var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), contact.Value, party.DisplayName, replyTo,
+            var result = await mailer.SendAsync(tenant, new OutboundEmail(options.Value.FromAddress, Senders.For(tenant.Name), to, party.DisplayName, replyTo,
                 rendered.Subject, rendered.Html, rendered.Text,
-                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["invitationId"] = invitation.Id.ToString() }, TrackOpens: false), cancellationToken);
+                new Dictionary<string, string> { ["tenantId"] = tenant.Id.ToString(), ["invitationId"] = invitation.Id.ToString() }, TrackOpens: false,
+                AlsoTo: also), cancellationToken);
 
             if (result.Accepted)
             {
-                invitation.MarkSent(contact.Value, now);
+                invitation.MarkSent(EmailList.Join(addresses), now);
                 accepted++;
             }
             else if (result.PermanentFailure)
             {
                 invitation.Skip($"Not sent: {result.Error}", now);
-                party.MarkUndeliverable(contact.Value, now);
+                foreach (var a in addresses) party.MarkUndeliverable(a, now);
             }
         }
 

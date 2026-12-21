@@ -430,7 +430,7 @@ public static class OwnerEndpoints
     {
         var party = await db.Parties.AsNoTracking().SingleAsync(p => p.Id == PartyId(user), cancellationToken);
         var choices = await db.NotificationPreferences.AsNoTracking().Where(p => p.PartyId == party.Id).ToListAsync(cancellationToken);
-        var (email, mobile) = (party.PrimaryEmail?.Value, party.PrimaryMobile?.Value);
+        var (email, mobile) = (party.PrimaryEmail is null ? null : EmailList.Join(party.EmailAddresses), party.PrimaryMobile?.Value);
 
         return Results.Ok(new NotificationsPage(
             NotificationCategories.All.Select(c =>
