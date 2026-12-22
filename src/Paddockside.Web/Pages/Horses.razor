@@ -9,7 +9,8 @@
 @*
     The horses (David, 19 Nov 2026: "make it a little more useful"): each with its status, where it is and what's
     next, its next event and where that's up to, and how long since the status changed (amber after four weeks).
-    Filter by status; change one right here. Horses no longer managed are kept to one side. Or see them as a calendar:
+    Filter by status. Each card says where it goes: the horse, a client waiting, the next event (HorseRow); a status is
+    changed on the horse's own page (David, 22 Dec 2026). Horses no longer managed are kept to one side. Or see them as a calendar:
     every event on its date and horses due back, with the same filters; the choice of view is remembered.
 *@
 <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -56,11 +57,6 @@
             }
         </div>
 
-        @if (_saved is not null)
-        {
-            <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_saved</p>
-        }
-
         @if (_view == "Calendar")
         {
             <MonthCalendar Month="_month" Items="CalendarShown" Loading="_calendar is null" Today="_today" Key="CalendarKey" OnMonthChanged="MonthAsync" />
@@ -71,49 +67,10 @@
         }
         else
         {
-            <ul class="card grid !p-0" aria-label="Horses">
+            <ul class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-label="Horses">
                 @foreach (var horse in Shown)
                 {
-                    <li class="grid grid-cols-[minmax(0,1fr)] gap-1 border-b border-border-subtle px-4 py-3 last:border-b-0 @(horse.Waiting is { Fresh: true } ? "border-l-4 border-l-status-warning-fg bg-status-warning-bg" : null)">
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <a href="horses/@horse.Id" class="font-strong underline-offset-4 hover:underline">@horse.Name</a>
-                            @if (horse.Managed)
-                            {
-                                <StatusBadge Status="horse.Status" />
-                            }
-                            else
-                            {
-                                <span class="badge bg-surface-sunken text-text-muted">No longer managed</span>
-                            }
-                            <span class="w-full text-small sm:ml-auto sm:w-auto @(horse.Stale ? "font-strong text-status-warning-fg" : "text-text-muted")">
-                                @(horse.Status is { } s ? $"updated {Since(s.Set)}" : horse.Managed ? "no status yet" : null)
-                            </span>
-                        </div>
-                        <WaitingLine Waiting="horse.Waiting" Href="@(horse.Waiting?.EventId is { } on ? $"events/{on}" : $"horses/{horse.Id}")" />
-                        @if (horse.Status is { } status && (status.Location is not null || status.Next is not null))
-                        {
-                            <p class="text-small text-text-muted">@string.Join(" · ", new[] { status.Location is null ? null : $"At {status.Location}", status.Next }.Where(x => x is not null))</p>
-                        }
-                        @if (horse.Status?.ExpectedBack is { } back)
-                        {
-                            <p class="text-small text-text-muted">Expected back: @back</p>
-                        }
-                        @if (horse.NextEvent is { } next)
-                        {
-                            <a href="events/@horse.NextEventId" class="justify-self-start text-small underline-offset-4 hover:underline">@next</a>
-                        }
-                        @if (_editing == horse.Id && _options is not null)
-                        {
-                            <StatusEditor HorseId="horse.Id" HorseName="@horse.Name" Current="horse.Status" Options="_options"
-                                          OnSaved="message => SavedAsync(horse, message)" OnCancel="() => _editing = null" />
-                        }
-                        else if (CanSet && horse.Managed)
-                        {
-                            <button type="button" class="justify-self-start text-small font-strong underline underline-offset-4" @onclick="() => StartEditing(horse)">
-                                Update status<span class="sr-only"> for @horse.Name</span>
-                            </button>
-                        }
-                    </li>
+                    <HorseRow @key="horse.Id" Horse="horse" />
                 }
             </ul>
         }
@@ -124,15 +81,8 @@
 @code {
     private List<HorseSummary>? _horses;
     private List<HorseStatusOption>? _options;
-    private string? _error, _saved;
+    private string? _error;
     private string _filter = "All";
-    private Guid? _editing;
-
-    /// <summary>Coordinators and up set statuses (StatusEndpoints).</summary>
-    private bool CanSet => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
-
-    /// <summary>"today, 9:40 am" reads on after "updated"; a day name keeps its capital.</summary>
-    private static string Since(string set) => set.StartsWith("Today") || set.StartsWith("Yesterday") ? char.ToLowerInvariant(set[0]) + set[1..] : set;
 
     private List<HorseSummary> Managed => _horses?.Where(h => h.Managed).ToList() ?? [];
 
@@ -207,18 +157,6 @@
 
     /// <summary>The statuses in the order a horse's life goes.</summary>
     private int Order(string code) => _options?.FindIndex(o => o.Code == code) ?? 0;
-
-    private async Task StartEditing(HorseSummary horse)
-    {
-        _options ??= (await Api.HorseStatusOptionsAsync()).Value ?? [];
-        (_editing, _saved) = (horse.Id, null);
-    }
-
-    private async Task SavedAsync(HorseSummary horse, string message)
-    {
-        (_editing, _saved) = (null, $"{horse.Name}: {message}");
-        _horses = (await Api.HorsesAsync()).Value ?? _horses;
-    }
 
     protected override async Task OnInitializedAsync()
     {

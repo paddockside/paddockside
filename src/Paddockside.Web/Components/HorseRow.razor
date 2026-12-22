@@ -1,0 +1,91 @@
+@*
+    A horse on the Horses page (David, 22 Dec 2026: "a little misleading where you click to see the horse or the event").
+    The whole top of the card opens the horse; a client waiting and the next event are boxes of their own underneath, and
+    each says where it goes. Its status is changed on the horse's own page.
+*@
+<li class="card grid grid-cols-[minmax(0,1fr)] content-start gap-2 !p-2">
+    <div class="relative flex items-center gap-3 rounded-control px-3 py-2 hover:bg-surface-sunken">
+        <div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <a href="horses/@Horse.Id" class="min-w-0 break-words text-title font-heading leading-tight after:absolute after:inset-0 after:rounded-control after:content-['']">@Horse.Name</a>
+                @if (Horse.Managed)
+                {
+                    <StatusBadge Status="Horse.Status" />
+                }
+                else
+                {
+                    <span class="badge bg-surface-sunken text-text-muted">No longer managed</span>
+                }
+            </div>
+            @if (About.Length > 0)
+            {
+                <p class="text-small text-text-muted">@About</p>
+            }
+            @if (Horse is { Managed: true, Status: { } status })
+            {
+                <p class="text-small @(Horse.Stale ? "font-strong text-status-warning-fg" : "text-text-muted")">Updated @Since(status.Set)</p>
+            }
+        </div>
+        <span aria-hidden="true" class="flex shrink-0 items-center gap-1 text-small font-strong">Open horse @Chevron</span>
+    </div>
+
+    @if (Horse.Waiting is { } waiting)
+    {
+        var (count, latest) = Split(waiting.Line);
+        <a href="@(waiting.EventId is { } on ? $"events/{on}" : $"horses/{Horse.Id}")"
+           class="@Box @(waiting.Fresh ? "border-status-warning-fg bg-status-warning-fg text-surface-raised" : "border-border-subtle text-text-muted hover:bg-surface-sunken")">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[20px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span class="grid min-w-0 flex-1">
+                <span class="break-words @(waiting.Fresh ? "font-strong" : null)">@count</span>
+                @if (latest is not null)
+                {
+                    <span class="break-words text-small">@latest</span>
+                }
+            </span>
+            <span class="flex shrink-0 items-center gap-1 text-small font-strong">Reply @Chevron</span>
+        </a>
+    }
+
+    @if (Horse.NextEvent is { } next && Horse.NextEventId is { } eventId)
+    {
+        var (title, when) = Split(next);
+        <a href="events/@eventId" class="@Box border-border-strong hover:bg-surface-sunken">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[20px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4" />
+            </svg>
+            <span class="grid min-w-0 flex-1">
+                <span class="break-words">@title</span>
+                @if (when is not null)
+                {
+                    <span class="break-words text-small text-text-muted">@when</span>
+                }
+            </span>
+            <span class="flex shrink-0 items-center gap-1 text-small font-strong">Open event @Chevron</span>
+        </a>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public HorseSummary Horse { get; set; } = null!;
+
+    private const string Box = "mx-1 mb-1 flex min-h-[44px] items-center gap-3 rounded-control border px-3 py-2";
+
+    private static readonly RenderFragment Chevron =
+        @<svg aria-hidden="true" viewBox="0 0 24 24" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>;
+
+    /// <summary>"At Riverbank Farm · Back in work soon · Expected back late January".</summary>
+    private string About => string.Join(" · ", new[]
+    {
+        Horse.Status?.Location is { } at ? $"At {at}" : null,
+        Horse.Status?.Next,
+        Horse.Status?.ExpectedBack is { } back ? $"Expected back: {back}" : null,
+    }.Where(x => !string.IsNullOrEmpty(x)));
+
+    /// <summary>"Randwick, Race 6 · Saturday 21 November · next: Accepted": the first part leads, the rest goes under it.</summary>
+    private static (string Lead, string? Detail) Split(string line) => line.Split(" · ", 2) is [var first, var rest] ? (first, rest) : (line, null);
+
+    /// <summary>"today, 9:40 am" reads on after "Updated"; a day name keeps its capital.</summary>
+    private static string Since(string set) => set.StartsWith("Today") || set.StartsWith("Yesterday") ? char.ToLowerInvariant(set[0]) + set[1..] : set;
+}
