@@ -71,8 +71,10 @@ public static class UpdateEndpoints
         UpdateEvent ToOption(DomainEvent e)
         {
             var type = EventTypes.Find(e.EventType);
-            return new UpdateEvent(e.Id, e.Title, e.KeyDate is { } key ? Words.Day(key, now) : type.Name, type.Steps.Select(s => s.Label).ToList(),
-                type.Steps.Where(s => s.Prompt is not null).ToDictionary(s => s.Label, s => EventEndpoints.ToRequest(s.Prompt!)));
+            // Only a race start's steps are chosen when writing (David, 22 Dec 2026), here as on the event page.
+            var steps = type == EventTypes.RaceStart ? type.Steps : [];
+            return new UpdateEvent(e.Id, e.Title, e.KeyDate is { } key ? Words.Day(key, now) : type.Name, steps.Select(s => s.Label).ToList(),
+                steps.Where(s => s.Prompt is not null).ToDictionary(s => s.Label, s => EventEndpoints.ToRequest(s.Prompt!)));
         }
     }
 

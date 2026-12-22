@@ -1,0 +1,114 @@
+@*
+    A question asked on an event and its running tally, in the panel on the right of the event page, laid out like
+    Owners tickets (David, 22 Dec 2026): the question, the totals, then each owner's answer. Staff can set or correct
+    an answer here, e.g. one taken over the phone. The owners tickets question has its own panel. Staff only.
+*@
+<section id="@AnchorFor(ItemId)" class="grid scroll-mt-4 grid-cols-[minmax(0,1fr)] gap-3" aria-label="Answers to: @Model.Question">
+    <div class="grid gap-1">
+        <h2 class="text-small font-strong uppercase tracking-wide text-text-muted">Question</h2>
+        <p class="break-words font-strong">@Model.Question</p>
+    </div>
+
+    @if (Model.Kind == "Choice")
+    {
+        @* Choices can be long and many, so a line each rather than tiles. *@
+        <ul class="grid grid-cols-[minmax(0,1fr)] gap-1" aria-label="Totals">
+            @foreach (var c in Model.Counts)
+            {
+                <li class="flex items-baseline justify-between gap-3 rounded-control px-3 py-2 @(c.Count > 0 ? "bg-scope-owners-bg text-scope-owners-fg" : "bg-surface-default text-text-muted")">
+                    <span class="min-w-0 break-words text-small">@c.Answer</span>
+                    <span class="font-heading text-title leading-tight tabular-nums">@c.Count</span>
+                </li>
+            }
+        </ul>
+        <p class="text-small text-text-muted">@(Model.Owners.Count == 0 ? "Asked of no one yet" : Waiting == 0 ? "Everyone has answered" : $"{Waiting} not answered yet")</p>
+    }
+    else
+    {
+        <div class="grid grid-cols-3 gap-2">
+            @foreach (var (value, label, classes) in Tiles)
+            {
+                <div class="rounded-control px-2 py-2 @classes">
+                    <p class="font-heading text-title leading-tight tabular-nums">@value</p>
+                    <p class="text-small">@label</p>
+                </div>
+            }
+        </div>
+    }
+
+    <ul class="grid grid-cols-[minmax(0,1fr)]">
+        @foreach (var owner in Shown)
+        {
+            var id = $"answer-{ItemId:N}-{owner.PartyId:N}";
+            <li @key="owner.PartyId" class="flex items-center gap-2 border-b border-border-subtle py-2 text-small">
+                <span aria-hidden="true" class="size-2 shrink-0 rounded-pill @(owner.Answer is null ? "border border-border-strong" : "bg-action-primary-bg")"></span>
+                <span class="min-w-0 flex-1 truncate" title="@owner.Name">@owner.Name</span>
+                @if (_setting)
+                {
+                    <label for="@id" class="sr-only">Answer for @owner.Name</label>
+                    <select id="@id" class="input min-h-[36px] w-[136px] px-2 text-small" disabled="@Busy"
+                            value="@(owner.Answer ?? "")" @onchange="e => OnSet.InvokeAsync((owner.PartyId, e.Value?.ToString() ?? string.Empty))">
+                        <option value="" disabled>Choose…</option>
+                        @foreach (var answer in Model.Answers)
+                        {
+                            <option value="@answer">@answer</option>
+                        }
+                    </select>
+                }
+                else if (owner.Answer is null)
+                {
+                    <span class="text-text-muted">no reply yet</span>
+                }
+                else
+                {
+                    <span class="max-w-[55%] break-words text-right font-strong" title="@($"{owner.How}, {owner.At}")">@owner.Answer<span class="sr-only">, @owner.How, @owner.At</span></span>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (Model.Owners.Count > 0)
+    {
+        <p class="flex flex-wrap justify-between gap-2 text-small">
+            @if (Model.Owners.Count > Few && !_setting)
+            {
+                <button type="button" class="underline underline-offset-4" aria-expanded="@(_all ? "true" : "false")" @onclick="() => _all = !_all">
+                    @(_all ? "Show fewer" : $"All {Model.Owners.Count} owners")
+                </button>
+            }
+            <button type="button" class="ml-auto underline underline-offset-4" @onclick="() => _setting = !_setting">@(_setting ? "Done" : "Set an owner's answer")</button>
+        </p>
+    }
+</section>
+
+@code {
+    /// <summary>How many owners show before "All 12 owners", as the tickets panel.</summary>
+    private const int Few = 6;
+
+    private bool _all, _setting;
+
+    [Parameter, EditorRequired] public Services.PromptView Model { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Guid ItemId { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Staff chose an answer for an owner: (party, answer).</summary>
+    [Parameter] public EventCallback<(Guid PartyId, string Value)> OnSet { get; set; }
+
+    /// <summary>Where the message's "See the answers" goes.</summary>
+    public static string AnchorFor(Guid itemId) => $"tally-{itemId:N}";
+
+    private int Waiting => Model.Owners.Count(o => o.Answer is null);
+
+    private IEnumerable<Services.PromptOwnerView> Shown => _all || _setting ? Model.Owners : Model.Owners.Take(Few);
+
+    private const string Good = "bg-scope-owners-bg text-scope-owners-fg", Plain = "bg-surface-default", Waits = "bg-status-warning-bg text-status-warning-fg";
+
+    /// <summary>A number: the total, who has answered, who hasn't. Yes or no: each, and who hasn't.</summary>
+    private IEnumerable<(int Value, string Label, string Classes)> Tiles => Model.Kind == "Count"
+        ? [(Model.Owners.Sum(o => int.TryParse(o.Answer, out var n) ? n : 0), "in total", Good), (Model.Owners.Count - Waiting, "answered", Plain), WaitingTile]
+        : [.. Model.Counts.Select((c, i) => (c.Count, c.Answer, i == 0 ? Good : Plain)), WaitingTile];
+
+    private (int, string, string) WaitingTile => (Waiting, "no reply", Waiting > 0 ? Waits : Plain);
+}

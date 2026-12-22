@@ -57,3 +57,10 @@ words and in the danger colour.
 
 D12 (one audience class per message; trainers never see owner replies), identity-access.md §5.1 (owners
 cannot see other owners' private replies), messaging-channels.md §8 (recipient table on every outbound item).
+
+## A question's tally
+
+A message that asked a question shows only the question. Its totals and each owner's answer are in the event page's
+right-hand panel (`TallyPanel.razor`, laid out like Owners tickets; David, 22 Dec 2026), one panel per question, newest
+first, where staff can also set an owner's answer. The owners tickets question keeps its strip in the message
+(`PromptTally.razor`) beside the Owners tickets panel.

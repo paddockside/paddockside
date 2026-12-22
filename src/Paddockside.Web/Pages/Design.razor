@@ -148,7 +148,12 @@
     </Section>
 
     <Section Title="ComposeBox" Doc="compose-box.md">
-        <ComposeBox Steps="AutumnRidge.ComposeSteps" NamedPartyChoices="AutumnRidge.Owners" OnSend="ShowDraft" />
+        <Variant Label="A race start: compact, with its steps">
+            <ComposeBox Steps="AutumnRidge.ComposeSteps" NamedPartyChoices="AutumnRidge.Owners" OnSend="ShowDraft" />
+        </Variant>
+        <Variant Label="Any other event: a big box, no step">
+            <ComposeBox Roomy NamedPartyChoices="AutumnRidge.Owners" OnSend="ShowDraft" />
+        </Variant>
         @if (_lastDraft is not null)
         {
             <div class="card grid gap-2" role="status">
@@ -161,6 +166,15 @@
                 <p class="whitespace-pre-line text-text-muted">@_lastDraft.Body</p>
             </div>
         }
+    </Section>
+
+    <Section Title="TallyPanel" Doc="message-thread.md">
+        <div class="grid items-start gap-6 lg:grid-cols-3">
+            @foreach (var (label, prompt) in SampleTallies)
+            {
+                <Variant Label="@label"><div class="w-[276px] max-w-full"><TallyPanel Model="prompt" ItemId="Guid.NewGuid()" /></div></Variant>
+            }
+        </div>
     </Section>
 
     <Section Title="Scope and kind marks" Doc="scope-and-kind-marks.md">
@@ -201,6 +215,20 @@
         _theme = theme;
         await JS.InvokeVoidAsync("paddockside.setTheme", theme);
     }
+
+    private static readonly List<(string Label, PromptView Prompt)> SampleTallies =
+    [
+        ("Event page: yes or no", new("YesNo", "Are you coming to the stable visit on Saturday?", ["Yes", "No"], "", [new("Yes", 3), new("No", 1)],
+            Answered(("Ann Owner", "Yes"), ("Gus Grady", "Yes"), ("Margaret Doyle", "No"), ("Nicole & Craig Mackay", "Yes"), ("Bob Lang", null), ("Sam Whitfield-Montgomery Racing Syndicate", null), ("Tom Okafor", null)))),
+        ("Event page: a number", new("Count", "How many for lunch?", ["0", "1", "2", "3", "4"], "", [],
+            Answered(("Ann Owner", "2"), ("Gus Grady", "4"), ("Margaret Doyle", null)))),
+        ("Event page: a choice", new("Choice", "Would you take another share?", ["Yes, 10%", "Yes, 5%", "Tell me more before I decide anything"], "",
+            [new("Yes, 10%", 1), new("Yes, 5%", 0), new("Tell me more before I decide anything", 1)],
+            Answered(("Ann Owner", "Yes, 10%"), ("Gus Grady", "Tell me more before I decide anything"), ("Margaret Doyle", null)))),
+    ];
+
+    private static List<PromptOwnerView> Answered(params (string Name, string? Answer)[] owners) =>
+        owners.Select(o => new PromptOwnerView(Guid.NewGuid(), o.Name, o.Answer, o.Answer is null ? null : "from the email", o.Answer is null ? null : "today, 9:12 am")).ToList();
 
     private static readonly List<FactTemplate> SampleFactTemplates =
     [

@@ -36,7 +36,11 @@ delivered, opened or bounced. The message thread's delivery line shows that prog
 
 ## Variants
 
-None by design. Staff only; owners reply from the reply box, which is a separate component.
+- **Race start** (default): compact, pinned to the bottom of the event page, with the step list.
+- **Roomy** (every other event type; David, 22 Dec 2026): a big message box above the updates, buttons under it, and no
+  step list.
+
+Staff only; owners reply from the reply box, which is a separate component.
 
 ## States
 

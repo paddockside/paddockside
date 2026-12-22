@@ -105,6 +105,21 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostApiAsync(send, Update(Guid.NewGuid(), unwanted))).StatusCode);
     }
 
+    /// <summary>Only a race start's steps are chosen when writing; any other event just takes the message (David, 22 Dec 2026).</summary>
+    [Fact]
+    public async Task Only_a_race_start_offers_steps_when_writing_an_update()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var day = DateTime.Today.AddDays(20).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var type in new[] { "RaceStart", "BarrierTrial", "Veterinary", "General" })
+            Assert.Equal(HttpStatusCode.Created, (await staff.PostApiAsync($"/api/horses/{seed.HorseId}/events", new { type, title = $"New {type}", keyDate = day, open = true })).StatusCode);
+
+        var options = (await staff.GetFromJsonAsync<UpdateChoices>($"/api/horses/{seed.HorseId}/updates/options"))!;
+        Assert.Contains("Owners tickets", options.Events.Single(e => e.Title == "New RaceStart").Steps);
+        Assert.All(new[] { "BarrierTrial", "Veterinary", "General" }, type => Assert.Empty(options.Events.Single(e => e.Title == $"New {type}").Steps));
+    }
+
     [Fact]
     public async Task An_update_about_nothing_in_particular_goes_on_the_standing_event_which_stays_out_of_the_way()
     {

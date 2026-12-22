@@ -30,14 +30,17 @@
             </select>
         }
 
-        <label class="sr-only" for="@_id-step">Step</label>
-        <select id="@_id-step" class="@ChipSelect" @bind="_step" @bind:after="StepChanged">
-            <option value="">No step</option>
-            @foreach (var step in Steps)
-            {
-                <option value="@step">Step: @step</option>
-            }
-        </select>
+        @if (!Roomy)
+        {
+            <label class="sr-only" for="@_id-step">Step</label>
+            <select id="@_id-step" class="@ChipSelect" @bind="_step" @bind:after="StepChanged">
+                <option value="">No step</option>
+                @foreach (var step in Steps)
+                {
+                    <option value="@step">Step: @step</option>
+                }
+            </select>
+        }
 
         @if (_audience != Audience.InternalNote)
         {
@@ -91,7 +94,7 @@
             </div>
             <div class="field">
                 <label class="field-label" for="@_id-question">Question</label>
-                <input id="@_id-question" class="input" @bind="_question" placeholder="How many owners tickets would you like?" />
+                <input id="@_id-question" class="input" @bind="_question" placeholder="@(Roomy ? "Are you coming on Saturday?" : "How many owners tickets would you like?")" />
             </div>
             @if (_promptKind == "Count")
             {
@@ -123,16 +126,16 @@
         </ul>
     }
 
-    <div class="flex flex-wrap items-end gap-3">
-        <RichTextBox @ref="_bodyBox" Id="@($"{_id}-body")" Class="min-w-0 flex-1 basis-[16rem]" MinHeight="64px" Placeholder="@Placeholder"
+    <div class="flex flex-wrap items-end gap-3 @(Roomy ? "justify-end" : null)">
+        <RichTextBox @ref="_bodyBox" Id="@($"{_id}-body")" Class="@(Roomy ? "min-w-0 basis-full" : "min-w-0 flex-1 basis-[16rem]")" MinHeight="@(Roomy ? "clamp(240px, 42vh, 480px)" : "64px")" Placeholder="@Placeholder"
                      Label="@(_files.Count > 0 ? "Caption" : _audience == Audience.InternalNote ? "Note" : "Message")"
                      Text="@_body" TextChanged="@(v => _body = v ?? "")" @bind-Html="_bodyHtml" />
         @if (_audience != Audience.Trainer)
         {
             @* The mockup's image button: photos, video or a voice note, with the message as the caption. *@
             <InputFile id="@($"{_id}-files")" class="sr-only" multiple accept="image/*,video/*,audio/*,.heic,.m4a,.mov" OnChange="FilesChosen" />
-            <label for="@_id-files" class="btn-secondary cursor-pointer px-4" title="Add photos, video or a voice note">
-                <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15l-5-5L5 21"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle></svg>
+            <label for="@_id-files" class="btn-secondary cursor-pointer whitespace-nowrap px-4" title="Add photos, video or a voice note">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[20px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15l-5-5L5 21"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle></svg>
                 <span class="sr-only sm:not-sr-only">Photos or video</span>
             </label>
         }
@@ -185,6 +188,12 @@
 
     /// <summary>The horse's name, for the message box's prompt ("Write an update to the owners of …").</summary>
     [Parameter] public string? HorseName { get; set; }
+
+    /// <summary>
+    /// Every event but a race start (David, 22 Dec 2026): a big box to write in, the buttons under it, and no step to
+    /// choose. A race start's steps are its race-day checklist, so it keeps them.
+    /// </summary>
+    [Parameter] public bool Roomy { get; set; }
 
     [Parameter] public bool Busy { get; set; }
 
@@ -311,5 +320,6 @@
         (_body, _bodyHtml) = ("", null);
         _named.Clear();
         (_asking, _question, _options) = (false, "", "");
+        if (Roomy) _step = ""; // set only by StartFrom, and not shown: it belongs to that one message
     }
 }

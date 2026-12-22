@@ -10,9 +10,10 @@
     The event page (search-reporting.md §3, event stream; event-page-mockup-notes.md "Timeline model"), laid out as
     the staff mockup: the horse's events are in the green rail (MainLayout), so this page is one event deep. A header
     with the event and its step strip; every item newest first on one spine, a marker for each kind (facts,
-    messages with their replies and delivery line, staff-only notes); the compose bar at the bottom; and a panel on
-    the right with what the event needs: race-day facts, owners tickets, the horse's address, and what is still to
-    do. Staff view.
+    messages with their replies and delivery line, staff-only notes); the compose bar at the bottom for a race start,
+    or a big box above the updates for any other event (David, 22 Dec 2026); and a panel on the right with what the
+    event needs: race-day facts, owners tickets, the tally of any other question, the horse's address, and what is
+    still to do. Staff view.
 *@
 @if (_error is not null && _page is null)
 {
@@ -110,6 +111,11 @@ else
                 }
             </header>
 
+            @if (!IsRace)
+            {
+                @WriteBox
+            }
+
             <div class="grid flex-1 content-start gap-4 px-4 py-6 sm:px-8">
                 @if (_page.Closed is { } closed)
                 {
@@ -191,10 +197,18 @@ else
                                             {
                                                 <MediaGallery Media="media" Describe="@(string.IsNullOrWhiteSpace(item.Body) ? _page.HorseName : item.Body)" />
                                             }
-                                            @if (item.Prompt is { } prompt)
+                                            @if (item.Prompt is { } prompt && IsTicketsQuestion(item))
                                             {
-                                                <PromptTally Model="prompt" ItemId="item.Id" Busy="_busy" TicketsHref="@(_page.Tickets is not null && prompt.Kind == "Count" ? $"events/{Id}/tickets" : null)"
+                                                <PromptTally Model="prompt" ItemId="item.Id" Busy="_busy" TicketsHref="@($"events/{Id}/tickets")"
                                                              OnSet="answer => SetAnswer(item, answer.PartyId, answer.Value)" />
+                                            }
+                                            else if (item.Prompt is { } question)
+                                            {
+                                                @* Its tally is in the panel on the right (TallyPanel). *@
+                                                <p class="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-control bg-surface-default px-4 py-3">
+                                                    <span class="font-strong">Asked “@question.Question”</span>
+                                                    <a href="events/@Id#@TallyPanel.AnchorFor(item.Id)" class="text-small underline underline-offset-4 xl:hidden">See the answers</a>
+                                                </p>
                                             }
                                         </MessageThread>
                                         @if (item.Channel is not null && item.Media is { Count: > 0 })
@@ -238,22 +252,10 @@ else
                 </section>
             </div>
 
-            @* On a phone, an open event's updates have a page of their own; the box opens here only to send on a trainer's words. *@
-            <section id="write" class="@(PhoneSend && !_writing ? "hidden lg:grid" : "grid") z-10 gap-3 border-t lg:sticky lg:bottom-0 border-border-subtle bg-surface-raised px-4 pb-[20px] pt-4 sm:px-8" aria-label="Write an update">
-                @if (_saved is not null)
-                {
-                    <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_saved</p>
-                }
-                @if (_error is not null)
-                {
-                    <Error Message="@_error" />
-                }
-                <ComposeBox @ref="_compose" Steps="_page.StepOptions" StepPrompts="_page.StepPrompts" NamedPartyChoices="Owners" HorseName="@_page.HorseName" Busy="_busy" OnSend="Send" />
-                @if (_confirming is { } who)
-                {
-                    <ConfirmSend Recipients="who" HorseName="@_page.HorseName" Photos="_confirmPhotos" OnAnswer="yes => _answer?.TrySetResult(yes)" />
-                }
-            </section>
+            @if (IsRace)
+            {
+                @WriteBox
+            }
         </div>
 
         <aside class="grid grid-cols-[minmax(0,1fr)] content-start gap-[26px] border-t border-border-subtle bg-surface-raised px-4 py-6 sm:px-8 xl:sticky xl:top-0 xl:h-screen xl:overflow-y-auto xl:border-l xl:border-t-0 xl:px-[22px]" aria-label="About this event">
@@ -385,6 +387,11 @@ else
                 </section>
             }
 
+            @foreach (var asked in _page.Items.Where(i => i.Prompt is not null && !IsTicketsQuestion(i)))
+            {
+                <TallyPanel @key="asked.Id" Model="asked.Prompt!" ItemId="asked.Id" Busy="_busy" OnSet="answer => SetAnswer(asked, answer.PartyId, answer.Value)" />
+            }
+
             @if (_horse?.InboxAddress is { } inbox)
             {
                 <section class="grid gap-1">
@@ -508,6 +515,35 @@ else
         _suggested = (await Api.SuggestedForEventAsync(Id)) is { Succeeded: true } suggested ? suggested.Value! : [];
         _tickets = _page.Tickets is null ? null : (await Api.TicketsAsync(Id)) is { Succeeded: true } tickets ? tickets.Value : null;
     }
+
+    /// <summary>A race start: only it has race-day details, owners tickets and steps staff choose from.</summary>
+    private bool IsRace => _page?.RaceDay is not null;
+
+    /// <summary>The step whose question fills the Owners tickets panel (EventTypes.RaceStart); every other question gets a panel of its own.</summary>
+    private const string TicketsStep = "Owners tickets";
+
+    private bool IsTicketsQuestion(ItemView item) => IsRace && item.Step == TicketsStep && item.Prompt is { Kind: "Count" };
+
+    /// <summary>
+    /// Where staff write: pinned to the bottom on a race start; a big box above the updates on anything else, where pinning
+    /// it would cover them. On a phone, an open event's updates have a page of their own; the box opens here only to send
+    /// on a trainer's words.
+    /// </summary>
+    private RenderFragment WriteBox => @<section id="write" class="@(PhoneSend && !_writing ? "hidden lg:grid" : "grid") gap-3 border-border-subtle bg-surface-raised px-4 pb-[20px] pt-4 sm:px-8 @(IsRace ? "z-10 border-t lg:sticky lg:bottom-0" : "border-b")" aria-label="Write an update">
+        @if (_saved is not null)
+        {
+            <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_saved</p>
+        }
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        <ComposeBox @ref="_compose" Roomy="!IsRace" Steps="_page!.StepOptions" StepPrompts="_page.StepPrompts" NamedPartyChoices="Owners" HorseName="@_page.HorseName" Busy="_busy" OnSend="Send" />
+        @if (_confirming is { } who)
+        {
+            <ConfirmSend Recipients="who" HorseName="@_page.HorseName" Photos="_confirmPhotos" OnAnswer="yes => _answer?.TrySetResult(yes)" />
+        }
+    </section>;
 
     /// <summary>One moment on the spine: when, on the left (above, on a phone), its marker, and the card.</summary>
     private RenderFragment Moment(string at, string marker, RenderFragment card) => __builder =>
