@@ -2,20 +2,25 @@
 @inject PaddocksideApi Api
 @inject SessionState Session
 @inject NavigationManager Navigation
+@inject CreateRequests Create
 
 <PageTitle>Home · Paddockside</PageTitle>
 
 @*
-    Home, the old Today (search-reporting.md §3), first in the bar at the foot (David, 3 Dec 2026, the mobile redesign):
-    what's waiting for you first, then race days, what trainers sent, and this week's social events; what needs a look
-    after that. The screen a racing manager opens at 7 am.
+    Home, the old Today (search-reporting.md §3; the mobile redesign, 3 Dec 2026; reworked 29 Dec 2026 so someone new can see
+    what's happening and where to go): the day in a sentence, shortcuts, what's waiting for you, who races next, what
+    happened lately, and one short list of what needs a look.
 *@
-<div class="grid gap-6">
+<div class="grid grid-cols-[minmax(0,1fr)] gap-6">
     <header class="grid gap-1">
-        <h1>Home</h1>
         @if (_page is not null)
         {
             <p class="text-text-muted">@_page.Date</p>
+        }
+        <h1>@Greeting</h1>
+        @if (_page is not null && _home is not null)
+        {
+            <p class="max-w-[62ch]">@Summary(_home, _page)</p>
         }
     </header>
 
@@ -29,57 +34,58 @@
     }
     else
     {
-        <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+        @if (_guide)
+        {
+            <section class="card grid gap-3" aria-labelledby="guide-heading">
+                <h2 id="guide-heading" class="@Heading">How Paddockside fits together</h2>
+                <ul class="grid gap-3 sm:grid-cols-3 sm:gap-6">
+                    <li><a href="horses" class="font-strong underline underline-offset-4">Horses</a><p class="text-text-muted">Each horse has its owners and its events: a race, a trial, a scan. Updates go to that horse's owners.</p></li>
+                    <li><a href="clients" class="font-strong underline underline-offset-4">Clients</a><p class="text-text-muted">Everyone you write to, and the lists they're on.</p></li>
+                    <li><span class="font-strong">Replies</span><p class="text-text-muted">When a client answers something you sent, by email or in the app, it appears here on Home.</p></li>
+                </ul>
+                <button type="button" class="btn-secondary justify-self-start" @onclick="HideGuideAsync">Got it, hide this</button>
+            </section>
+        }
+
+        @if (CanCreate)
+        {
+            <section class="grid gap-3" aria-labelledby="start-heading">
+                <h2 id="start-heading" class="@Heading">@(_guide ? "What would you like to do?" : "Start something")</h2>
+                <ul class="grid gap-2 sm:grid-cols-3 @(_guide ? "grid-cols-1" : "grid-cols-2")">
+                    @Shortcut("Send an update", "To one horse's owners", SendIcon, null, () => Create.Ask(CreateStart.Update))
+                    @Shortcut("Add a horse event", "Race, trial, scan or sale", HorseIcon, null, () => Create.Ask(CreateStart.HorseEvent))
+                    @Shortcut("Email a list", "Newsletter or one-off", MailIcon, "mailouts/new")
+                    @Shortcut("Plan a social event", "Lunch, golf, stable visit", GlassIcon, "social?new=true")
+                    @Shortcut("Add a client", "One person or company", PersonIcon, "clients?add=true")
+                    @Shortcut("See the calendar", "Everything with a date", CalendarIcon, "calendar")
+                </ul>
+            </section>
+        }
+
+        <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div class="grid grid-cols-[minmax(0,1fr)] gap-8">
                 @if (_home is { } home)
                 {
-                    <section class="grid gap-2" aria-labelledby="waiting-heading">
-                        <h2 id="waiting-heading" class="@SideHeading">Waiting for you@(home.Mine.Count > 0 ? $" · {home.Mine.Count}" : null)</h2>
-                        @if (home.Mine.Count == 0)
+                    <section class="grid gap-3" aria-labelledby="waiting-heading">
+                        <h2 id="waiting-heading" class="@Heading">Waiting for you</h2>
+                        <WaitingMessages Waiting="home.Mine" Older="home.Older" CanSetAside="home.CanSetAside" OnChanged="LoadHomeAsync"
+                                         Empty="You're up to date. When a client replies to something you sent, it appears here." />
+                        @if (home.Others > 0 || home.OthersOlder > 0)
                         {
-                            <p class="text-text-muted">No client is waiting on a reply to anything you sent.</p>
-                        }
-                        <ul class="grid gap-2">
-                            @foreach (var w in home.Mine)
-                            {
-                                <li>@Waiting(w)</li>
-                            }
-                        </ul>
-                        @if (home.Others > 0)
-                        {
-                            <a href="waiting" class="justify-self-start text-small font-strong text-action-primary-bg underline underline-offset-4">
-                                @(home.Others == 1 ? "1 more message is" : $"{home.Others} more messages are") waiting for the team
+                            <a href="waiting" class="btn-link justify-self-start">
+                                @(home.Others > 0 ? (home.Others == 1 ? "1 more is waiting for the team" : $"{home.Others} more are waiting for the team")
+                                    : home.OthersOlder == 1 ? "1 older message is waiting for the team" : $"{home.OthersOlder} older messages are waiting for the team")
                             </a>
                         }
                     </section>
                 }
 
-                @Runners("Racing today", _page.Today, "No runners or trials today.")
-                @Runners("Tomorrow", _page.Tomorrow, "Nothing tomorrow.")
-
-                @if (_home is { FromContacts.Count: > 0 } withContacts)
-                {
-                    <section class="grid gap-2" aria-labelledby="contacts-heading">
-                        <h2 id="contacts-heading" class="@SideHeading">From trainers and others</h2>
-                        <ul class="grid gap-2">
-                            @foreach (var c in withContacts.FromContacts)
-                            {
-                                <li>
-                                    <a href="@c.Path" class="grid gap-1 rounded-card border border-border-subtle bg-surface-raised px-4 py-3 hover:border-border-strong">
-                                        <span class="font-strong">@c.Title</span>
-                                        <span>@c.Summary</span>
-                                        <span class="text-small text-text-muted">@c.When</span>
-                                    </a>
-                                </li>
-                            }
-                        </ul>
-                    </section>
-                }
+                @RacingSection(_page)
 
                 @if (_home is { ThisWeek.Count: > 0 } withSocial)
                 {
-                    <section class="grid gap-2" aria-labelledby="social-week-heading">
-                        <h2 id="social-week-heading" class="@SideHeading">Social this week</h2>
+                    <section class="grid gap-3" aria-labelledby="social-week-heading">
+                        <h2 id="social-week-heading" class="@Heading">Social this week</h2>
                         <ul class="grid gap-2">
                             @foreach (var s in withSocial.ThisWeek)
                             {
@@ -95,35 +101,43 @@
                     </section>
                 }
 
-                @Runners("Coming up this week", _page.ComingUp ?? [], "Nothing else in the next seven days.")
-
-                @if (_page.Undelivered.Count > 0)
+                @if (_home is { } forLately)
                 {
-                    <section class="grid gap-3" aria-labelledby="undelivered-heading">
-                        <h2 id="undelivered-heading" class="@SideHeading">Important news that hasn't reached everyone</h2>
-                        <ul class="grid gap-2">
-                            @foreach (var m in _page.Undelivered)
-                            {
-                                <li>
-                                    <a href="@(m.EventId is { } e ? $"events/{e}" : $"horses/{m.HorseId}")"
-                                       class="grid gap-1 rounded-card border border-border-subtle bg-surface-raised px-4 py-3 hover:border-border-strong">
-                                        <span class="font-strong">@m.Title</span>
-                                        <span class="text-small text-text-muted">@m.Horse@(m.Event is null ? null : $" · {m.Event}") · sent @m.Sent</span>
-                                        <span class="text-small font-strong text-status-warning-fg">@m.Detail</span>
-                                    </a>
-                                </li>
-                            }
-                        </ul>
+                    <section class="grid gap-3" aria-labelledby="lately-heading">
+                        <h2 id="lately-heading" class="@Heading">Lately</h2>
+                        @if (forLately.Lately.Count == 0)
+                        {
+                            <p class="text-text-muted">Nothing sent or received in the last week.</p>
+                        }
+                        else
+                        {
+                            <ul class="grid rounded-card border border-border-subtle bg-surface-raised px-4">
+                                @foreach (var l in forLately.Lately)
+                                {
+                                    <li class="border-t border-border-subtle first:border-t-0">
+                                        <a href="@l.Path" class="grid gap-1 py-3 hover:underline">
+                                            <span class="font-strong">@l.Title</span>
+                                            <span class="[overflow-wrap:anywhere]">@l.Detail</span>
+                                            @if (l.Note is not null)
+                                            {
+                                                <span class="text-small text-text-muted">@l.Note</span>
+                                            }
+                                        </a>
+                                    </li>
+                                }
+                            </ul>
+                        }
                     </section>
                 }
             </div>
 
-            <aside class="grid grid-cols-[minmax(0,1fr)] gap-4" aria-label="Needs a look">
+            <aside class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="look-heading">
+                <h2 id="look-heading" class="@Heading">Needs a look</h2>
                 @if (_page.OverAllocated is { Count: > 0 } over)
                 {
                     @* A mistake, not a to-do: shares that add up to more than the whole horse. *@
                     <section class="grid gap-2 rounded-card border border-status-danger-fg bg-status-danger-bg px-4 py-4 text-status-danger-fg" aria-labelledby="over-heading">
-                        <h2 id="over-heading" class="@SideHeading !text-status-danger-fg">Shares to correct</h2>
+                        <h3 id="over-heading" class="font-strong">Shares to correct</h3>
                         <ul class="grid gap-1">
                             @foreach (var h in over)
                             {
@@ -133,79 +147,63 @@
                     </section>
                 }
 
-                <a href="inbound" class="grid gap-1 rounded-card border border-border-subtle bg-surface-raised px-4 py-4 hover:border-border-strong">
-                    <span class="@SideHeading">Pending</span>
-                    @if (_page.Queue.Waiting == 0)
-                    {
-                        <span>Nothing waiting to be placed.</span>
-                    }
-                    else
-                    {
-                        <span class="text-heading font-heading leading-tight">@_page.Queue.Waiting</span>
-                        <span>@(_page.Queue.Waiting == 1 ? "message waiting" : "messages waiting") to be placed</span>
-                        <span class="text-small text-status-warning-fg">Oldest: @_page.Queue.Oldest</span>
-                    }
-                </a>
-
-                @if (_page.ToAnswer is { Count: > 0 } toAnswer)
+                @if (NothingToLookAt(_page))
                 {
-                    <section class="grid gap-2 rounded-card border border-border-subtle bg-surface-raised px-4 py-4" aria-labelledby="answer-heading">
-                        <h2 id="answer-heading" class="@SideHeading">Replies to answer</h2>
-                        <p class="text-small text-text-muted">To mailouts and invitations. Here until they're answered, or marked as needing no answer.</p>
-                        <ul class="grid">
-                            @foreach (var a in toAnswer)
-                            {
-                                <li class="border-t border-border-subtle py-2 first:border-t-0">
-                                    <a href="@(a.Social ? $"social/{a.Id}" : $"mailouts/{a.Id}")" class="grid hover:underline">
-                                        <span class="font-strong">@a.Title</span>
-                                        <span class="text-small text-status-warning-fg">@a.Detail</span>
-                                    </a>
-                                </li>
-                            }
-                        </ul>
-                    </section>
+                    <p class="text-text-muted">Nothing right now.</p>
                 }
-
-                @if (_page.ClosedReplies is { Count: > 0 } closedReplies)
+                else
                 {
-                    @Quiet("Replies on closed events", closedReplies, "Kept with the message they answer; the event stays closed. Shown for two weeks.")
-                }
-
-                @if (_page.Drafts.Count > 0)
-                {
-                    @Quiet("Drafts to open", _page.Drafts, "Owners can't see a draft and nothing can be sent from it.")
-                }
-
-                @if (_page.Dormant.Count > 0)
-                {
-                    @Quiet("Gone quiet", _page.Dormant, "Open, with nothing new for two weeks. Post an update, or close the event.")
-                }
-
-                <section class="grid gap-2 rounded-card border border-border-subtle bg-surface-raised px-4 py-4" aria-labelledby="health-heading">
-                    <h2 id="health-heading" class="@SideHeading">Email and texts</h2>
-                    <ul class="grid gap-2">
-                        @foreach (var h in _page.Health)
+                    <div class="rounded-card border border-border-subtle bg-surface-raised px-4 [&>*]:border-t [&>*]:border-border-subtle [&>*:first-child]:border-t-0">
+                        @if (_page.Undelivered.Count > 0)
                         {
-                            <li class="flex gap-2">
-                                <span aria-hidden="true" class="mt-[6px] size-[10px] shrink-0 rounded-pill @(h.State switch { "ok" => "bg-action-primary-bg", "warn" => "bg-status-warning-fg", _ => "border-2 border-border-strong" })"></span>
-                                <span class="grid">
-                                    <span class="font-strong">@h.Label<span class="sr-only">: @(h.State switch { "ok" => "working", "warn" => "needs a look", _ => "not set up" })</span></span>
-                                    <span class="text-small @(h.State == "warn" ? "text-status-warning-fg" : "text-text-muted")">@h.Detail</span>
-                                </span>
-                            </li>
+                            @Look(Count(_page.Undelivered.Count, "important message hasn't", "important messages haven't") + " reached everyone", "Sent in the last three days.",
+                                _page.Undelivered.Select(m => new LookItem(m.EventId is { } e ? $"events/{e}" : $"horses/{m.HorseId}", m.Title, $"{m.Horse}, sent {Lower(m.Sent)}. {m.Detail}")), open: true)
                         }
-                    </ul>
-                </section>
+                        @if (_page.Queue.Waiting > 0)
+                        {
+                            <a href="inbound" class="grid py-3 hover:underline">
+                                <span class="font-strong">@Count(_page.Queue.Waiting, "email", "emails") to place</span>
+                                <span class="text-small text-text-muted">We couldn't tell which horse or client @(_page.Queue.Waiting == 1 ? "it's" : "they're") about. Oldest: @_page.Queue.Oldest</span>
+                            </a>
+                        }
+                        @if (_page.ClosedReplies is { Count: > 0 } closed)
+                        {
+                            @Look(Count(closed.Count, "closed event has", "closed events have") + " new messages", "The event stays closed. Shown for two weeks.", closed.Select(Quiet))
+                        }
+                        @if (_page.Drafts.Count > 0)
+                        {
+                            @Look(Count(_page.Drafts.Count, "draft event", "draft events"), "Owners can't see a draft, and nothing can be sent from it.", _page.Drafts.Select(Quiet))
+                        }
+                        @if (_page.Dormant.Count > 0)
+                        {
+                            @Look(Count(_page.Dormant.Count, "event has", "events have") + " gone quiet", "Nothing new for two weeks. Post an update, or close the event.", _page.Dormant.Select(Quiet))
+                        }
+                    </div>
+                }
+
+                @HealthLines(_page.Health)
             </aside>
         </div>
     }
 </div>
 
 @code {
-    private const string SideHeading = "text-small font-strong uppercase tracking-wide text-text-muted";
+    private const string Heading = "!text-body font-heading";
+
+    private const string SendIcon = "<path d=\"M21 3L3 10l7 3 3 7z\"></path><path d=\"M10 13l4-4\"></path>";
+    private const string HorseIcon = "<path d=\"M6 4v7a6 6 0 0 0 12 0V4\"></path><path d=\"M4 4h4\"></path><path d=\"M16 4h4\"></path>";
+    private const string MailIcon = "<path d=\"M4 6h16v12H4z\"></path><path d=\"M4 8l8 5 8-5\"></path>";
+    private const string GlassIcon = "<path d=\"M7 3h10l-1 7a4 4 0 0 1-8 0z\"></path><path d=\"M12 14v6\"></path><path d=\"M8 21h8\"></path>";
+    private const string PersonIcon = "<circle cx=\"9\" cy=\"8\" r=\"3\"></circle><path d=\"M3 20a6 6 0 0 1 12 0\"></path><path d=\"M19 8v6\"></path><path d=\"M16 11h6\"></path>";
+    private const string CalendarIcon = "<path d=\"M4 6h16v14H4z\"></path><path d=\"M4 10h16\"></path><path d=\"M8 3v4\"></path><path d=\"M16 3v4\"></path>";
 
     private TodayPage? _page;
+    private HomeTop? _home;
+    private bool _guide;
     private string? _error;
+
+    /// <summary>Read-only staff, and an operator on a support session, start nothing.</summary>
+    private bool CanCreate => Session.Current is { Role: not "Viewer", SupportUntil: null };
 
     protected override async Task OnInitializedAsync()
     {
@@ -217,82 +215,172 @@
 
         var home = Api.HomeAsync();
         var result = await Api.TodayAsync();
+        _home = (await home).Value;
+        _guide = _home?.ShowGuide == true;
         if (result.Succeeded) _page = result.Value;
         else _error = result.Error;
-        _home = (await home).Value;
     }
 
-    private HomeTop? _home;
-
-    /// <summary>A message waiting for a reply: amber while it's under 72 hours old, quieter after.</summary>
-    public static RenderFragment Waiting(HomeWaiting w) => __builder =>
+    private async Task LoadHomeAsync()
     {
-        <a href="@w.Path" class="grid gap-1 px-4 py-3 @(w.Fresh ? "rounded-none border-l-4 border-l-status-warning-fg bg-status-warning-bg" : "rounded-card border border-border-subtle bg-surface-raised") hover:underline">
-            <span class="font-strong">@w.Title</span>
-            <span>@w.Summary</span>
-            <span class="text-small @(w.Fresh ? "text-status-warning-fg" : "text-text-muted")">@w.When@(w.Mine ? " · a reply to you" : null)</span>
-        </a>
+        var result = await Api.HomeAsync();
+        if (result.Succeeded) _home = result.Value;
+    }
+
+    private async Task HideGuideAsync()
+    {
+        _guide = false;
+        await Api.HideHomeGuideAsync();
+    }
+
+    private string Greeting
+    {
+        get
+        {
+            var hour = DateTime.Now.Hour;
+            var hello = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+            return _home?.FirstName is { } name ? $"{hello}, {name}" : hello;
+        }
+    }
+
+    /// <summary>The day in a sentence or two: who is waiting to hear, and who races next.</summary>
+    private static string Summary(HomeTop home, TodayPage page)
+    {
+        var waiting = home.Mine.Count switch
+        {
+            0 when home.Others > 0 => "Nobody is waiting to hear from you.",
+            0 => "No new messages are waiting for a reply.",
+            1 => "One message is waiting for your reply.",
+            var n => $"{n} messages are waiting for your reply.",
+        };
+        var racing = page switch
+        {
+            { Today: [var one] } => $"{one.Horse} {Verb(one)} today{(one.Time is { } t ? $" at {t}" : "")}.",
+            { Today.Count: > 1 and var n } => $"{n} horses race or trial today.",
+            { Tomorrow: [var one] } => $"{one.Horse} {Verb(one)} tomorrow{(one.Time is { } t ? $" at {t}" : "")}.",
+            { Tomorrow.Count: > 1 and var n } => $"{n} horses race or trial tomorrow.",
+            { ComingUp: [var first, ..] } => $"{first.Horse} {Verb(first)} on {first.Day?.Split(' ')[0]}.",
+            _ => "Nothing races in the next week.",
+        };
+        return $"{waiting} {racing}";
+    }
+
+    private static string Verb(TodayRunner r) => r.Type == "Barrier trial" ? "trials" : "races";
+
+    private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
+
+    /// <summary>"Today, 7:00 am" reads on after a comma; a day name keeps its capital.</summary>
+    private static string Lower(string when) => when.StartsWith("Today") || when.StartsWith("Yesterday") ? char.ToLowerInvariant(when[0]) + when[1..] : when;
+
+    private static bool NothingToLookAt(TodayPage p) =>
+        p.Undelivered.Count == 0 && p.Queue.Waiting == 0 && p.ClosedReplies is not { Count: > 0 } && p.Drafts.Count == 0 && p.Dormant.Count == 0;
+
+    private sealed record LookItem(string Path, string Title, string Detail);
+
+    private static LookItem Quiet(TodayQuiet e) => new($"events/{e.Id}", $"{e.Horse}: {e.Title}", $"{e.Type}. {e.Detail}");
+
+    private RenderFragment Shortcut(string title, string hint, string icon, string? href, Action? act = null) => __builder =>
+    {
+        const string look = "flex h-full min-h-[56px] w-full items-center gap-3 rounded-card border border-border-subtle bg-surface-raised px-3 py-2 text-left hover:border-border-strong";
+        RenderFragment inside = @<text>
+            <svg class="shrink-0 text-action-primary-bg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)icon)</svg>
+            <span class="grid min-w-0 leading-tight">
+                <span class="font-strong">@title</span>
+                <span class="text-small text-text-muted @(_guide ? null : "hidden sm:block")">@hint</span>
+            </span>
+        </text>;
+        <li>
+            @if (href is not null)
+            {
+                <a href="@href" class="@look">@inside</a>
+            }
+            else
+            {
+                <button type="button" class="@look" aria-haspopup="dialog" @onclick="() => act?.Invoke()">@inside</button>
+            }
+        </li>
     };
 
-    /// <summary>A day's runners: the horse, the race and its time, where it is up to, and any step not received.</summary>
-    private RenderFragment Runners(string heading, List<TodayRunner> runners, string empty) => __builder =>
+    /// <summary>One thing to look at, opening to the events it's about.</summary>
+    private RenderFragment Look(string title, string hint, IEnumerable<LookItem> items, bool open = false) => __builder =>
     {
-        var id = $"runners-{heading.Replace(' ', '-').ToLowerInvariant()}";
-        <section class="grid gap-3" aria-labelledby="@id">
-            <h2 id="@id" class="@SideHeading">@heading</h2>
-            @if (runners.Count == 0)
-            {
-                <p class="text-text-muted">@empty</p>
-            }
-            @foreach (var r in runners)
-            {
-                <a href="events/@r.EventId" class="grid gap-3 rounded-card border border-border-subtle bg-surface-raised px-4 py-4 hover:border-border-strong sm:px-[20px]">
-                    <span class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                        <span class="text-title font-heading">@r.Horse</span>
-                        @if (r.Day is not null || r.Time is not null)
-                        {
-                            <span class="font-strong tabular-nums">@(r.Day is null ? r.Time : r.Time is null ? r.Day : $"{r.Day}, {r.Time}")</span>
-                        }
-                    </span>
-                    <span class="text-text-muted">@r.Type · @r.Title</span>
-                    @if (r.Steps.Count > 0)
-                    {
-                        <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
-                            @foreach (var step in r.Steps)
-                            {
-                                <span class="inline-flex items-center gap-1 @(step.State switch { "Done" => "text-text-primary", "Current" => "font-strong text-action-primary-bg", "Missing" => "text-status-warning-fg", _ => "text-text-muted" })">
-                                    <span aria-hidden="true" class="size-[10px] shrink-0 rounded-pill @(step.State switch { "Done" => "bg-action-primary-bg", "Current" => "border-[3px] border-action-primary-bg", "Missing" => "border-2 border-status-warning-fg bg-status-warning-bg", _ => "border-2 border-border-strong" })"></span>
-                                    @step.Label<span class="sr-only">, @(step.State switch { "Done" => "done", "Current" => "now", "Missing" => "not received", _ => "to come" })</span>
-                                </span>
-                            }
-                        </span>
-                    }
-                    @if (r.Attention.Count > 0)
-                    {
-                        <span class="text-small font-strong text-status-warning-fg">@string.Join(" · ", r.Attention)</span>
-                    }
-                </a>
-            }
-        </section>
-    };
-
-    /// <summary>Drafts and quiet events: a short list, each opening its event.</summary>
-    private RenderFragment Quiet(string heading, List<TodayQuiet> events, string hint) => __builder =>
-    {
-        <section class="grid gap-2 rounded-card border border-border-subtle bg-surface-raised px-4 py-4" aria-label="@heading">
-            <h2 class="@SideHeading">@heading</h2>
+        <details class="group" open="@open">
+            <summary class="flex min-h-control cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden">
+                <span class="font-strong @(open ? "text-status-warning-fg" : null)">@title</span>
+                <svg class="shrink-0 transition-transform duration-fast group-open:rotate-180" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+            </summary>
             <p class="text-small text-text-muted">@hint</p>
-            <ul class="grid">
-                @foreach (var e in events)
+            <ul class="grid pb-2">
+                @foreach (var i in items)
                 {
-                    <li class="border-t border-border-subtle py-2 first:border-t-0">
-                        <a href="events/@e.Id" class="grid hover:underline">
-                            <span class="font-strong">@e.Horse · @e.Title</span>
-                            <span class="text-small text-text-muted">@e.Type · @e.Detail</span>
-                        </a>
-                    </li>
+                    <li><a href="@i.Path" class="grid py-2 hover:underline"><span class="font-strong">@i.Title</span><span class="text-small text-text-muted">@i.Detail</span></a></li>
                 }
             </ul>
+        </details>
+    };
+
+    /// <summary>One line when email works; anything that doesn't says why.</summary>
+    private static RenderFragment HealthLines(List<TodayHealth> health) => __builder =>
+    {
+        var wrong = health.Where(h => h.State != "ok").ToList();
+        @if (health.Where(h => h.Label.StartsWith("Email", StringComparison.Ordinal)).All(h => h.State == "ok"))
+        {
+            <p class="flex items-center gap-2 text-small text-text-muted">
+                <svg class="shrink-0 text-action-primary-bg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+                Email is working normally
+            </p>
+        }
+        @foreach (var h in wrong)
+        {
+            <p class="text-small @(h.State == "warn" ? "text-status-warning-fg" : "text-text-muted")"><span class="font-strong">@h.Label:</span> @h.Detail</p>
+        }
+    };
+
+    /// <summary>Runners and trials today, tomorrow and in the week after, under one heading; empty days take one line.</summary>
+    private RenderFragment RacingSection(TodayPage p) => __builder =>
+    {
+        var later = p.ComingUp ?? [];
+        <section class="grid gap-3" aria-labelledby="racing-heading">
+            <h2 id="racing-heading" class="@Heading">Racing this week</h2>
+            @if (p.Today.Count + p.Tomorrow.Count + later.Count == 0)
+            {
+                <p class="text-text-muted">No runners or trials in the next seven days.</p>
+            }
+            else if (p.Today.Count + p.Tomorrow.Count == 0)
+            {
+                <p class="text-text-muted">Nothing today or tomorrow.</p>
+            }
+            @foreach (var r in p.Today) { @RunnerCard(r, "Today") }
+            @foreach (var r in p.Tomorrow) { @RunnerCard(r, "Tomorrow") }
+            @foreach (var r in later) { @RunnerCard(r, r.Day) }
         </section>
+    };
+
+    /// <summary>The horse, the race and its time, where it is up to, and any step not received.</summary>
+    private static RenderFragment RunnerCard(TodayRunner r, string? day) => __builder =>
+    {
+        <a href="events/@r.EventId" class="grid gap-3 rounded-card border border-border-subtle bg-surface-raised px-4 py-4 hover:border-border-strong sm:px-[20px]">
+            <span class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span class="text-title font-heading">@r.Horse</span>
+                <span class="font-strong tabular-nums">@(r.Time is null ? day : $"{day}, {r.Time}")</span>
+            </span>
+            <span class="text-text-muted">@r.Type: @r.Title</span>
+            @if (r.Steps.Count > 0)
+            {
+                <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+                    @foreach (var step in r.Steps)
+                    {
+                        <span class="inline-flex items-center gap-1 @(step.State switch { "Done" => "text-text-primary", "Current" => "font-strong text-action-primary-bg", "Missing" => "text-status-warning-fg", _ => "text-text-muted" })">
+                            <span aria-hidden="true" class="size-[10px] shrink-0 rounded-pill @(step.State switch { "Done" => "bg-action-primary-bg", "Current" => "border-[3px] border-action-primary-bg", "Missing" => "border-2 border-status-warning-fg bg-status-warning-bg", _ => "border-2 border-border-strong" })"></span>
+                            @step.Label<span class="sr-only">, @(step.State switch { "Done" => "done", "Current" => "now", "Missing" => "not received", _ => "to come" })</span>
+                        </span>
+                    }
+                </span>
+            }
+            @if (r.Attention.Count > 0)
+            {
+                <span class="text-small font-strong text-status-warning-fg">@string.Join(". ", r.Attention)</span>
+            }
+        </a>
     };
 }

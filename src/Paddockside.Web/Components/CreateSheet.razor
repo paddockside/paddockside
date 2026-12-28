@@ -83,6 +83,11 @@
 
     [Parameter] public bool Open { get; set; }
 
+    /// <summary>Opened from a shortcut: straight to choosing the horse.</summary>
+    [Parameter] public CreateStart? Start { get; set; }
+
+    private bool _wasOpen;
+
     [Parameter] public EventCallback OnClose { get; set; }
 
     private List<HorseSummary> Shown => (_horses ?? [])
@@ -107,7 +112,9 @@
     protected override void OnParametersSet()
     {
         if (!Open) (_picking, _filter) = (null, "");
-        else _focus = true;
+        else if (!_wasOpen && Start is { } start) StartPicking(start == CreateStart.Update ? Pick.Update : Pick.Event);
+        else if (!_wasOpen) _focus = true;
+        _wasOpen = Open;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -16,7 +16,14 @@ public sealed record SessionInfo(string Email, string TenantName, string Role, b
 /// <param name="Stale">Unchanged for four weeks: worth checking.</param>
 /// <param name="NextEvent">"Randwick, Race 6 · Saturday 21 November · next: Accepted".</param>
 /// <summary>A client message waiting for a reply, on Home: <see cref="Mine"/> when it answers something this person sent.</summary>
-public sealed record HomeWaiting(string Title, string Summary, string When, string Path, bool Fresh, bool Mine);
+/// <param name="Key">Which message, to set it aside or put it back.</param>
+/// <param name="SetAside">Who said it needs no reply; null while it waits.</param>
+public sealed record HomeWaiting(string Title, string Summary, string When, string Path, bool Fresh, bool Mine, string Key, string? SetAside = null);
+
+public sealed record WaitingPage(List<HomeWaiting> Waiting, List<HomeWaiting> Older, bool CanSetAside);
+
+/// <summary>Something sent or received in the last week.</summary>
+public sealed record HomeLately(string Title, string Detail, string? Note, string Path);
 
 /// <param name="In">They wrote to us; otherwise we sent it.</param>
 public sealed record SearchActivity(bool In, string Title, string Detail, string When, string Path, bool Waiting = false);
@@ -29,7 +36,8 @@ public sealed record SearchResults(string Query, List<SearchClient> Clients, Lis
 
 public sealed record HomeSocial(Guid Id, string Title, string When, string Count);
 
-public sealed record HomeTop(List<HomeWaiting> Mine, int Others, List<HomeWaiting> FromContacts, List<HomeSocial> ThisWeek);
+public sealed record HomeTop(List<HomeWaiting> Mine, int Others, List<HomeWaiting> Older, int OthersOlder, List<HomeLately> Lately, List<HomeSocial> ThisWeek,
+    string? FirstName, bool ShowGuide, bool CanSetAside);
 
 public sealed record HorseSummary(Guid Id, string Name, bool Managed, DateTimeOffset? ManagedSince, int CurrentOwners,
     HorseStatusView? Status = null, bool Stale = false, Guid? NextEventId = null, string? NextEvent = null, WaitingSummary? Waiting = null);
@@ -843,7 +851,14 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<SearchResults>> SearchAsync(string q) => GetAsync<SearchResults>($"api/search?q={Uri.EscapeDataString(q)}");
 
-    public Task<ApiResult<List<HomeWaiting>>> AllWaitingAsync() => GetAsync<List<HomeWaiting>>("api/home/waiting");
+    public Task<ApiResult<WaitingPage>> AllWaitingAsync() => GetAsync<WaitingPage>("api/home/waiting");
+
+    /// <summary>A message needs no reply: it stops waiting, for everyone.</summary>
+    public Task<ApiResult<object>> SetMessageAsideAsync(string key) => PostAsync<object>("api/home/waiting/set-aside", new { key });
+
+    public Task<ApiResult<object>> PutMessageBackAsync(string key) => PostAsync<object>("api/home/waiting/put-back", new { key });
+
+    public Task<ApiResult<object>> HideHomeGuideAsync() => PostAsync<object>("api/home/guide/hide", new { });
 
     /// <summary>An admin closes an event now; a reason is needed if it isn't finished. Nothing is sent.</summary>
     public Task<ApiResult<object>> CloseEventAsync(Guid id, string? reason) => PostAsync<object>($"api/events/{id}/close", new { reason });

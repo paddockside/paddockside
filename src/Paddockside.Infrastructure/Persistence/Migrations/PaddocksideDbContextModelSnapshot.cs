@@ -1868,6 +1868,10 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("NoReplyNeededAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("NoReplyNeededBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("datetimeoffset");
 

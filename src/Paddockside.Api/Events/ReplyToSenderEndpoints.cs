@@ -45,7 +45,8 @@ public static class ReplyToSenderEndpoints
         var marked = await db.StreamItems.Where(i => (i.Id == id || i.InReplyToId == id) && i.Kind == StreamItemKind.Message
                                                      && i.Direction == StreamItemDirection.Inbound && i.NoReplyNeededAt == null).ToListAsync(cancellationToken);
         if (marked.Count == 0) return Results.NoContent();
-        foreach (var m in marked) m.NoReplyNeeded(now);
+        var by = await Account.StaffNames.AuthorAsync(user, db, cancellationToken);
+        foreach (var m in marked) m.NoReplyNeeded(now, by);
         await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(item.TenantId, "message.no-reply-needed",
             $"Said no reply is needed to {string.Join(", ", marked.Select(m => m.AuthorName ?? "a client").Distinct())}", "StreamItem", id, cancellationToken: cancellationToken);

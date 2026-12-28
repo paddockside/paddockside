@@ -503,6 +503,7 @@ internal sealed class StreamItemConfiguration : IEntityTypeConfiguration<StreamI
         b.Property(x => x.BodyHtml);
         b.Property(x => x.StepCode).HasMaxLength(100);
         b.Property(x => x.NoReplyNeededAt);
+        b.Property(x => x.NoReplyNeededBy).HasMaxLength(320);
         b.Property(x => x.SentByPersonId);
         b.Property(x => x.NamedPartyIds)
             .HasConversion(

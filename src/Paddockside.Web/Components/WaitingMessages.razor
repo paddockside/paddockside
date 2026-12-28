@@ -1,0 +1,128 @@
+@inject PaddocksideApi Api
+
+@*
+    Client messages waiting for a reply, on Home and on Waiting (David, 29 Dec 2026): each can be answered, or set aside
+    for everyone as needing no reply, with Undo straight after. Below, closed until asked for: the ones a week old or more,
+    and what was set aside, each of which can be put back. Nothing here deletes or sends anything.
+*@
+<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+    <div role="status" class="@(_last is null ? "-mb-2" : null)">
+        @if (_last is { } last)
+        {
+            <div class="flex flex-wrap items-center justify-between gap-x-4 rounded-control bg-status-success-bg px-4 text-status-success-fg">
+                <span class="py-2">Set aside: @last.Title</span>
+                <button type="button" class="btn-link !text-status-success-fg" disabled="@(_busy is not null)" @onclick="() => PutBackAsync(last)">Undo</button>
+            </div>
+        }
+    </div>
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+
+    @if (Waiting.Count == 0)
+    {
+        <p class="text-text-muted">@Empty</p>
+    }
+    else
+    {
+        <ul class="grid gap-2">
+            @foreach (var w in Waiting)
+            {
+                <li @key="w.Key" class="grid gap-3 px-4 py-3 @(w.Fresh ? "border-l-4 border-l-status-warning-fg bg-status-warning-bg" : "rounded-card border border-border-subtle bg-surface-raised")">
+                    @Words(w)
+                    @if (CanSetAside)
+                    {
+                        <span class="flex flex-wrap gap-2">
+                            <a href="@w.Path" class="btn-primary !min-h-[44px] !px-4" aria-label="Reply: @w.Title">Reply</a>
+                            <button type="button" class="btn-secondary !min-h-[44px] !px-4" aria-label="No reply needed: @w.Title" disabled="@(_busy == w.Key)" @onclick="() => SetAsideAsync(w)">No reply needed</button>
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (Older.Count > 0)
+    {
+        <details class="group rounded-card border border-border-subtle bg-surface-raised">
+            <summary class="flex min-h-control cursor-pointer list-none items-center justify-between gap-3 px-4 font-strong [&::-webkit-details-marker]:hidden">
+                <span>Older and set aside (@Older.Count)</span>
+                <svg class="transition-transform duration-fast group-open:rotate-180" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+            </summary>
+            <p class="px-4 pb-3 text-small text-text-muted">Messages move here after a week without a reply. Ones set aside are listed for a month, and always stay where they were sent.</p>
+            <ul class="grid">
+                @foreach (var w in Older)
+                {
+                    <li @key="w.Key" class="grid gap-1 border-t border-border-subtle px-4 py-3">
+                        @Words(w)
+                        @if (CanSetAside)
+                        {
+                            <span class="flex flex-wrap gap-x-6">
+                                @if (w.SetAside is null)
+                                {
+                                    <a href="@w.Path" class="btn-link" aria-label="Reply: @w.Title">Reply</a>
+                                    <button type="button" class="btn-link" aria-label="No reply needed: @w.Title" disabled="@(_busy == w.Key)" @onclick="() => SetAsideAsync(w)">No reply needed</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn-link" aria-label="Put back: @w.Title" disabled="@(_busy == w.Key)" @onclick="() => PutBackAsync(w)">Put back</button>
+                                }
+                            </span>
+                        }
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+</div>
+
+@code {
+    private string? _busy, _error;
+    private HomeWaiting? _last;
+
+    [Parameter, EditorRequired] public List<HomeWaiting> Waiting { get; set; } = [];
+
+    [Parameter, EditorRequired] public List<HomeWaiting> Older { get; set; } = [];
+
+    [Parameter] public bool CanSetAside { get; set; }
+
+    /// <summary>What to say when nothing is waiting.</summary>
+    [Parameter] public string Empty { get; set; } = "";
+
+    /// <summary>On the team's list, mark this person's own.</summary>
+    [Parameter] public bool MarkMine { get; set; }
+
+    /// <summary>Something was set aside or put back: the page reads its lists again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private RenderFragment Words(HomeWaiting w) => __builder =>
+    {
+        <a href="@w.Path" class="grid min-w-0 gap-1 hover:underline">
+            <span class="font-strong">@w.Title</span>
+            <span class="[overflow-wrap:anywhere]">@w.Summary</span>
+            <span class="text-small @(w.Fresh ? "text-status-warning-fg" : "text-text-muted")">@w.When@(MarkMine && w.Mine ? ". A reply to you" : null)@(w.SetAside is { } by ? $". No reply needed, set by {by}" : null)</span>
+        </a>
+    };
+
+    private async Task SetAsideAsync(HomeWaiting w)
+    {
+        if (await SendAsync(w, () => Api.SetMessageAsideAsync(w.Key))) _last = w;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task PutBackAsync(HomeWaiting w)
+    {
+        if (await SendAsync(w, () => Api.PutMessageBackAsync(w.Key))) _last = null;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task<bool> SendAsync(HomeWaiting w, Func<Task<ApiResult<object>>> send)
+    {
+        (_busy, _error) = (w.Key, null);
+        var result = await send();
+        _busy = null;
+        if (!result.Succeeded) _error = result.Error;
+        return result.Succeeded;
+    }
+}

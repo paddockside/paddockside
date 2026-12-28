@@ -32,8 +32,9 @@ public static class DigestBuilder
     /// <param name="Path">Where it's dealt with, on the staff app ("events/…").</param>
     /// <param name="Key">For a message from someone: how its one-line summary is kept (MessageSummary).</param>
     /// <param name="Text">For a message from someone: its words, to be summarised.</param>
+    /// <param name="SentId">For something sent: the message or mailout, to count who opened it.</param>
     public sealed record Item(Kind Kind, DateTimeOffset At, string Title, string Detail, string Path, Guid? For, string? Key = null, string? From = null,
-        string? About = null, string? Text = null);
+        string? About = null, string? Text = null, Guid? SentId = null);
 
     /// <param name="Waiting">How many client messages are waiting for a reply in all, however old.</param>
     /// <param name="Sorting">How many emails are waiting to be placed in all.</param>
@@ -140,7 +141,7 @@ public static class DigestBuilder
             };
             items.Add(new Item(Kind.Sent, i.RecordedAt, $"{On(i.HorseId, i.EventId)}: {i.Title ?? Excerpt(i.Body, 60)}",
                 $"Sent {who}{(i.AuthorName is { Length: > 0 } a ? $" by {a}" : "")}, {Words.Recently(i.RecordedAt, now).ToLowerInvariant()}",
-                Path(i.HorseId, i.EventId), null));
+                Path(i.HorseId, i.EventId), null, SentId: i.Id));
         }
 
         foreach (var e in opened)
@@ -160,8 +161,8 @@ public static class DigestBuilder
             var people = count == 1 ? "1 person" : $"{count} people";
             items.Add(m.SocialEventId is { } s
                 ? new Item(Kind.Sent, m.CreatedAt, m.IsToGuests ? $"Message to the guests of {socials.GetValueOrDefault(s) ?? m.Subject}" : $"Invitations to {socials.GetValueOrDefault(s) ?? m.Subject}",
-                    $"To {people}{By(m.SentBy)}", $"social/{s}", null)
-                : new Item(Kind.Sent, m.CreatedAt, $"Email to clients: {m.Subject}", $"To {people}{By(m.SentBy)}", $"mailouts/{m.Id}", null));
+                    $"To {people}{By(m.SentBy)}", $"social/{s}", null, SentId: m.Id)
+                : new Item(Kind.Sent, m.CreatedAt, $"Email to clients: {m.Subject}", $"To {people}{By(m.SentBy)}", $"mailouts/{m.Id}", null, SentId: m.Id));
         }
 
         foreach (var e in incomingOnly ? [] : await db.SocialEvents.AsNoTracking().Where(e => e.CreatedAt >= from && e.CreatedAt < to).ToListAsync(cancellationToken))

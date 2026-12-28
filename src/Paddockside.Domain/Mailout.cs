@@ -234,6 +234,12 @@ public sealed class MailoutReply
         if (HandledAt is not null) return;
         (HandledAt, SetAsideBy) = (at, by);
     }
+
+    /// <summary>Set aside by mistake: it waits for an answer again. One that was answered stays answered.</summary>
+    public void WaitAgain()
+    {
+        if (SetAsideBy is not null) (HandledAt, SetAsideBy) = (null, null);
+    }
 }
 
 /// <summary>

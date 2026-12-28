@@ -198,6 +198,18 @@ public sealed partial class OwnerSignInTests
         conversation = Assert.Single((await staff.GetFromJsonAsync<WithConversations>($"/api/social/{id}"))!.Conversations);
         Assert.False(conversation.Waiting);
         Assert.StartsWith("No answer needed", conversation.Messages[^1].Note);
+
+        // From Home (29 Dec 2026): listed under Older, put back, answered; then it can't be put back again.
+        var aside = Assert.Single((await staff.GetFromJsonAsync<HomeWaitingView>("/api/home/waiting"))!.Older);
+        Assert.StartsWith("Ann Owner replied about Cup Lunch", aside.Title);
+        Assert.True(aside.Mine);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync("/api/home/waiting/put-back", new { key = aside.Key })).StatusCode);
+        Assert.Equal(aside.Key, Assert.Single((await staff.GetFromJsonAsync<HomeWaitingView>("/api/home/waiting"))!.Waiting, w => w.Mine).Key);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync("/api/home/waiting/set-aside", new { key = aside.Key })).StatusCode);
+        Assert.DoesNotContain((await staff.GetFromJsonAsync<HomeWaitingView>("/api/home/waiting"))!.Waiting, w => w.Mine);
+        Assert.Equal(HttpStatusCode.NoContent, (await staff.PostApiAsync("/api/home/waiting/put-back", new { key = aside.Key })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostApiAsync(answer, new { body = "See you there." })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await staff.PostApiAsync("/api/home/waiting/put-back", new { key = aside.Key })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await staff.PostApiAsync($"/api/mailouts/conversations/{Guid.NewGuid()}/answer", new { body = "Hi" })).StatusCode);
 
         // An address that refuses it for good says so, and isn't tried again.

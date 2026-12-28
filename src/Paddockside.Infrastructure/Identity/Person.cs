@@ -28,6 +28,9 @@ public sealed class Person : IdentityUser<Guid>
     /// tracker, never on every request (Health and status, 7 Dec 2026). Null until they have used it since then.
     /// </summary>
     public DateTimeOffset? LastActiveAt { get; set; }
+
+    /// <summary>When they hid the short guide on Home (David, 29 Dec 2026); it shows until then.</summary>
+    public DateTimeOffset? HomeGuideHiddenAt { get; set; }
 }
 
 public enum MembershipStatus

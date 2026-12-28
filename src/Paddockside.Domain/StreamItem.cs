@@ -183,11 +183,18 @@ public sealed class StreamItem
     /// </summary>
     public DateTimeOffset? NoReplyNeededAt { get; private set; }
 
-    public void NoReplyNeeded(DateTimeOffset at)
+    /// <summary>Who said so, as shown at the time (from 29 Dec 2026; earlier ones have none).</summary>
+    public string? NoReplyNeededBy { get; private set; }
+
+    public void NoReplyNeeded(DateTimeOffset at, string? by = null)
     {
         if (Kind != StreamItemKind.Message || Direction != StreamItemDirection.Inbound) throw new DomainException("Only a message that came in can be set aside.");
-        NoReplyNeededAt ??= at;
+        if (NoReplyNeededAt is not null) return;
+        (NoReplyNeededAt, NoReplyNeededBy) = (at, by);
     }
+
+    /// <summary>Set aside by mistake: it waits for a reply again (David, 29 Dec 2026).</summary>
+    public void WaitAgain() => (NoReplyNeededAt, NoReplyNeededBy) = (null, null);
 
     /// <summary>How it arrived or went: email, text message, portal.</summary>
     public string? Channel { get; private set; }

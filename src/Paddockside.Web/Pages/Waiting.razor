@@ -5,7 +5,7 @@
 
 <PageTitle>Waiting for a reply · Paddockside</PageTitle>
 
-@* Every client message waiting for a reply, newest first: yours marked (David, 3 Dec 2026). Each opens where it's answered. *@
+@* Every client message waiting for a reply, newest first: yours marked (David, 3 Dec 2026); set aside or put back here too (29 Dec 2026). *@
 <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
     <a href="today" class="btn-link justify-self-start">Home</a>
     <h1>Waiting for a reply</h1>
@@ -13,28 +13,23 @@
     {
         <Error Message="@_error" />
     }
-    else if (_waiting is null)
+    else if (_page is null)
     {
         <p class="text-text-muted" role="status">Loading…</p>
     }
-    else if (_waiting.Count == 0)
-    {
-        <div class="card"><p>Every client has an answer. Nothing is waiting.</p></div>
-    }
     else
     {
-        <p class="text-text-muted">@(_waiting.Count == 1 ? "1 message" : $"{_waiting.Count} messages"). Each stays here until someone answers it on its event, or marks it as needing no reply.</p>
-        <ul class="grid gap-2">
-            @foreach (var w in _waiting)
-            {
-                <li>@Today.Waiting(w)</li>
-            }
-        </ul>
+        @if (_page.Waiting.Count > 0)
+        {
+            <p class="text-text-muted">@(_page.Waiting.Count == 1 ? "1 message" : $"{_page.Waiting.Count} messages") for the whole team. Setting one aside clears it for everyone.</p>
+        }
+        <WaitingMessages Waiting="_page.Waiting" Older="_page.Older" CanSetAside="_page.CanSetAside" MarkMine="true"
+                         Empty="No new messages are waiting for a reply." OnChanged="LoadAsync" />
     }
 </div>
 
 @code {
-    private List<HomeWaiting>? _waiting;
+    private WaitingPage? _page;
     private string? _error;
 
     protected override async Task OnInitializedAsync()
@@ -45,8 +40,13 @@
             return;
         }
 
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         var result = await Api.AllWaitingAsync();
-        if (result.Succeeded) _waiting = result.Value;
-        else _error = result.Error;
+        if (result.Succeeded) _page = result.Value;
+        else if (_page is null) _error = result.Error;
     }
 }

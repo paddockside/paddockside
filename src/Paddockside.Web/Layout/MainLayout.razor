@@ -4,6 +4,7 @@
 @inject PaddocksideApi Api
 @inject NavigationManager Navigation
 @inject StaffRail Rail
+@inject CreateRequests CreateAsks
 @inject TermsState Terms
 
 @*
@@ -39,7 +40,7 @@
                 }
                 @if (CanCreate)
                 {
-                    <button type="button" class="my-2 flex min-h-control items-center gap-3 rounded-control bg-surface-raised px-3 font-strong text-action-primary-bg" aria-haspopup="dialog" @onclick="() => _creating = true">
+                    <button type="button" class="my-2 flex min-h-control items-center gap-3 rounded-control bg-surface-raised px-3 font-strong text-action-primary-bg" aria-haspopup="dialog" @onclick="() => OpenCreate(null)">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)StaffNav.CreateIcon)</svg>
                         Create
                     </button>
@@ -167,13 +168,22 @@
 
 @if (Session.Current is not null)
 {
-    <BottomTabs CanCreate="CanCreate" OnCreate="() => _creating = true" />
-    <CreateSheet Open="_creating" OnClose="() => _creating = false" />
+    <BottomTabs CanCreate="CanCreate" OnCreate="() => OpenCreate(null)" />
+    <CreateSheet Open="_creating" Start="_createStart" OnClose="() => _creating = false" />
 }
 
 @code {
     private IReadOnlyList<TenantOption> _otherTenants = [];
     private bool _creating;
+    private CreateStart? _createStart;
+
+    private void OpenCreate(CreateStart? start) => (_createStart, _creating) = (start, true);
+
+    private void CreateAsked(CreateStart start)
+    {
+        OpenCreate(start);
+        Redraw();
+    }
 
     /// <summary>Read-only staff, and an operator on a support session, start nothing.</summary>
     private bool CanCreate => Session.Current is { Role: not "Viewer", SupportUntil: null };
@@ -228,6 +238,7 @@
     {
         Session.Changed += Refresh;
         Rail.Changed += Redraw;
+        CreateAsks.Asked += CreateAsked;
         Navigation.LocationChanged += Moved;
         await CheckTermsAsync();
         await LoadPendingAsync();
@@ -323,6 +334,7 @@
     {
         Session.Changed -= Refresh;
         Rail.Changed -= Redraw;
+        CreateAsks.Asked -= CreateAsked;
         Navigation.LocationChanged -= Moved;
     }
 }
