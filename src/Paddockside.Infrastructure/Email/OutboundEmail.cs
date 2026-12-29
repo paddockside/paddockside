@@ -69,7 +69,7 @@ public static class OutboundQueue
             var none = new HashSet<DeliveryChannel>();
             if (!audience.Contains(party.Id))
                 return new(party, none, message.Scope == StreamItemScope.NamedParties ? "Not one of the owners you chose" : "Wasn't an owner on the message's date");
-            var (hasEmail, hasMobile) = (party.PrimaryEmail is not null, party.PrimaryMobile is not null);
+            var (hasEmail, hasMobile) = (party.PrimaryEmail is not null, party.CanText);
             var mine = choices[party.Id].ToList();
             if (!category.Important && NotificationCategories.Chosen(category, mine).Count == 0)
                 return new(party, none, $"Has switched off \"{category.Label}\"");
@@ -88,9 +88,11 @@ public static class OutboundQueue
             return new(party, how, channel switch
             {
                 DeliveryChannel.Sms when !smsAvailable => "Texts can't be sent yet",
+                DeliveryChannel.Sms when party.TextsStopped => "They texted STOP",
                 DeliveryChannel.Sms => "No mobile number",
                 DeliveryChannel.Email when party.EmailBounces => "Their email address bounces",
                 DeliveryChannel.Email => "No email address",
+                _ when party.TextsStopped => "They texted STOP, and have no working email address",
                 _ when party.EmailBounces => "Their email address bounces",
                 _ when !hasEmail && !hasMobile => "No email address or mobile",
                 _ => "No email address (texts can't be sent yet)",
@@ -98,6 +100,24 @@ public static class OutboundQueue
         }
 
         return parties.Select(Plan).ToList();
+    }
+
+    /// <summary>
+    /// They texted STOP, so <paramref name="text"/> can't reach them: if the message is important it goes by email instead,
+    /// unless it already has or they have no working address. Returns the email queued, if any.
+    /// </summary>
+    public static async Task<Delivery?> EmailInsteadAsync(PaddocksideDbContext db, Delivery text, StreamItem message, Event? @event, Party party, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!NotificationCategories.For(message, @event).Important || party.SendableEmails.Count == 0) return null;
+        if (await db.Deliveries.AnyAsync(d => d.StreamItemId == message.Id && d.PartyId == party.Id && d.Channel == DeliveryChannel.Email, cancellationToken)) return null;
+
+        var delivery = text.ByEmailInstead(message, now);
+        var address = RoutingAddress.ForRecipient(message, party.Id, await NewUniqueTokenAsync(db, new HashSet<string>(), cancellationToken), now);
+        delivery.AssignRoutingAddress(address);
+        db.RoutingAddresses.Add(address);
+        db.Deliveries.Add(delivery);
+        return delivery;
     }
 
     /// <summary>

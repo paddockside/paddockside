@@ -164,7 +164,8 @@ Owners sign in at `/my` with no password: an emailed link, or a code by text (`d
   text asks for them. Both webhooks are refused unless Twilio signed them with `Twilio--AuthToken`.
   - A reply goes under the last text sent to that number in the past week.
   - A text with nothing recent to answer goes to the Pending queue.
-  - STOP turns optional texts off, and START turns them back on.
+  - STOP ends every text to that number (Twilio blocks them too); important news goes by email instead. START
+    brings texts back.
   - A text from an unknown number is dropped until each business has its own number.
 
 Sign-in tokens are kept only as hashes, in `identity.SignInTokens`. Owner sessions last 90 days on a device the

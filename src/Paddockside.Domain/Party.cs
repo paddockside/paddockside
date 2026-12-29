@@ -214,6 +214,22 @@ public sealed class Party
     public PartyContact? PrimaryMobile =>
         _contacts.Where(c => c.Kind == ContactKind.Mobile).OrderByDescending(c => c.IsPrimary).FirstOrDefault();
 
+    /// <summary>They texted STOP from this mobile: no text of any kind reaches it until they text START (Twilio blocks them too).</summary>
+    public bool TextsStopped => PrimaryMobile is { IsDeliverable: false };
+
+    /// <summary>There is a mobile, and texts to it haven't been stopped.</summary>
+    public bool CanText => PrimaryMobile is { IsDeliverable: true };
+
+    public void StopTexts(string number, DateTimeOffset at)
+    {
+        foreach (var contact in _contacts.Where(c => c.Kind == ContactKind.Mobile && c.Matches(number))) contact.UndeliverableSince ??= at;
+    }
+
+    public void StartTexts(string number)
+    {
+        foreach (var contact in _contacts.Where(c => c.Kind == ContactKind.Mobile && c.Matches(number))) contact.UndeliverableSince = null;
+    }
+
     /// <summary>Adds a mobile number, stored in E.164 form so an SMS sign-in matches however it was typed.</summary>
     public PartyContact AddMobile(string number, bool primary = true)
     {
@@ -328,7 +344,7 @@ public sealed class PartyContact
 
     public bool IsPrimary { get; internal set; }
 
-    /// <summary>Set when the address hard-bounced or complained; nothing is sent to it while set.</summary>
+    /// <summary>Set when the address hard-bounced or complained, or the mobile texted STOP; nothing is sent to it while set.</summary>
     public DateTimeOffset? UndeliverableSince { get; internal set; }
 
     public bool IsDeliverable => UndeliverableSince is null;

@@ -52,21 +52,123 @@ public sealed partial class OwnerSignInTests
         Assert.Equal(Mobile(seed), (await phone.GetFromJsonAsync<Session>("/api/my/session"))!.Mobile);
     }
 
+    private Task<HttpResponseMessage> TextInAsync(Seed seed, string body) =>
+        TwilioAsync(TwilioWebhooks.IncomingPath, new() { ["From"] = Mobile(seed), ["To"] = "+61400000000", ["Body"] = body, ["MessageSid"] = $"SM{Guid.NewGuid():N}" });
+
+    private static async Task<Sent> PostResultAsync(HttpClient staff, Seed seed, string channel = "Preferred") =>
+        (await (await staff.PostApiAsync($"/api/events/{seed.EventId}/items",
+            new { audience = "Owners", scope = "Owners", step = "Result", channel, namedParties = (Guid[]?)null, body = "Won by two." })).Content.ReadFromJsonAsync<Sent>())!;
+
+    private async Task<List<Delivery>> AnnsAsync(Seed seed, Guid itemId)
+    {
+        await using var context = db.ContextFor(seed.TenantId);
+        return await context.Deliveries.Where(d => d.StreamItemId == itemId && d.PartyId == seed.AnnId).ToListAsync();
+    }
+
     [Fact]
-    public async Task Stop_turns_optional_texts_off_and_start_turns_them_back_on()
+    public async Task Stop_ends_every_text_and_start_brings_them_back()
     {
         var seed = await SeedAsync();
-        var stop = await TwilioAsync(TwilioWebhooks.IncomingPath, new() { ["From"] = Mobile(seed), ["To"] = "+61400000000", ["Body"] = "stop", ["MessageSid"] = $"SM{Guid.NewGuid():N}" });
-        Assert.Contains("Reply START to undo.", await stop.Content.ReadAsStringAsync());
+        var stop = await (await TextInAsync(seed, "stop")).Content.ReadAsStringAsync();
+        Assert.Contains("get any more texts", stop);
+        Assert.DoesNotContain("still come", stop);
 
         using var ann = await SignInAsync(seed.AnnEmail);
-        var choices = (await ann.GetFromJsonAsync<Choices>("/api/my/notifications"))!.Categories;
-        Assert.All(choices.Where(c => !c.Important), c => Assert.Equal("off", c.Text));
-        Assert.Equal("on", choices.Single(c => c.Code == "results").Text); // important ones still come
+        var page = (await ann.GetFromJsonAsync<Choices>("/api/my/notifications"))!;
+        Assert.All(page.Categories, c => Assert.Equal("unavailable", c.Text));
+        Assert.True(page.TextsStopped);
 
-        await TwilioAsync(TwilioWebhooks.IncomingPath, new() { ["From"] = Mobile(seed), ["To"] = "+61400000000", ["Body"] = "START", ["MessageSid"] = $"SM{Guid.NewGuid():N}" });
-        await using var context = db.ContextFor(seed.TenantId);
-        Assert.False(await context.NotificationPreferences.AnyAsync(p => p.PartyId == seed.AnnId && p.Channel == DeliveryChannel.Sms));
+        Assert.Contains("back on", await (await TextInAsync(seed, "START")).Content.ReadAsStringAsync());
+        page = (await ann.GetFromJsonAsync<Choices>("/api/my/notifications"))!;
+        Assert.False(page.TextsStopped);
+        Assert.Equal("on", page.Categories.Single(c => c.Code == "results").Text);
+    }
+
+    [Fact]
+    public async Task After_stop_a_result_comes_by_email_even_to_an_owner_who_chose_texts_only()
+    {
+        var seed = await SeedAsync();
+        using var ann = await SignInAsync(seed.AnnEmail);
+        Assert.Equal(HttpStatusCode.NoContent, (await ann.PutApiAsync("/api/my/notifications", new { category = "results", channel = "Email", enabled = false })).StatusCode);
+        await TextInAsync(seed, "STOP");
+
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var posted = await PostResultAsync(staff, seed);
+        Assert.Equal(DeliveryChannel.Email, Assert.Single(await AnnsAsync(seed, posted.Id)).Channel);
+    }
+
+    [Fact]
+    public async Task A_result_queued_as_a_text_before_stop_goes_by_email_instead()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var posted = await PostResultAsync(staff, seed, "Sms");
+        await TextInAsync(seed, "STOP");
+        await DispatchTextsAsync();
+
+        Assert.DoesNotContain(Api.Texts.Sent, t => t.To == Mobile(seed));
+        var anns = await AnnsAsync(seed, posted.Id);
+        Assert.Equal(DeliveryStatus.Suppressed, anns.Single(d => d.Channel == DeliveryChannel.Sms).Status);
+        Assert.NotNull(anns.Single(d => d.Channel == DeliveryChannel.Email).RoutingAddressId);
+    }
+
+    [Fact]
+    public async Task A_text_Twilio_refuses_because_they_stopped_goes_by_email_instead()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var posted = await PostResultAsync(staff, seed, "Sms");
+        Api.Texts.Stopped.Add(Mobile(seed));
+        await DispatchTextsAsync();
+
+        var anns = await AnnsAsync(seed, posted.Id);
+        Assert.Equal(DeliveryStatus.Suppressed, anns.Single(d => d.Channel == DeliveryChannel.Sms).Status);
+        Assert.Single(anns, d => d.Channel == DeliveryChannel.Email);
+    }
+
+    [Fact]
+    public async Task A_text_Twilio_later_reports_blocked_goes_by_email_and_no_more_texts_are_tried()
+    {
+        var seed = await SeedAsync();
+        using var staff = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        var posted = await PostResultAsync(staff, seed, "Sms");
+        await DispatchTextsAsync();
+        var text = Api.Texts.Sent.Last(t => t.To == Mobile(seed));
+        for (var i = 0; i < 2; i++) // Twilio can report twice: still one email
+            await TwilioAsync(TwilioWebhooks.StatusPath, new() { ["MessageSid"] = text.Id, ["MessageStatus"] = "failed", ["ErrorCode"] = "21610" });
+
+        Assert.Single(await AnnsAsync(seed, posted.Id), d => d.Channel == DeliveryChannel.Email);
+        var next = await PostResultAsync(staff, seed);
+        Assert.Equal(DeliveryChannel.Email, Assert.Single(await AnnsAsync(seed, next.Id)).Channel);
+    }
+
+    private sealed class TwilioRefuses(int code) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent($$"""{"code":{{code}},"message":"Refused","status":400}""") });
+    }
+
+    [Theory]
+    [InlineData(21610, true)] // texted STOP
+    [InlineData(21211, false)] // not a valid number
+    public async Task Twilio_refusing_a_stopped_number_is_told_apart_from_other_refusals(int code, bool stopped)
+    {
+        using var http = new HttpClient(new TwilioRefuses(code)) { BaseAddress = new Uri("https://twilio.test/") };
+        var options = Microsoft.Extensions.Options.Options.Create(new Paddockside.Application.Messaging.TwilioOptions { AccountSid = "ACtest", AuthToken = "test", FromNumber = "+61400000000" });
+        var sender = new TwilioSmsSender(http, options, Microsoft.Extensions.Logging.Abstractions.NullLogger<TwilioSmsSender>.Instance);
+
+        var result = await sender.SendAsync("+61491570110", "Hello", CancellationToken.None);
+        Assert.Equal((false, stopped), (result.Accepted, result.Stopped));
+    }
+
+    [Fact]
+    public async Task After_stop_email_stays_on_for_important_news_and_texts_need_start()
+    {
+        var seed = await SeedAsync();
+        await TextInAsync(seed, "STOP");
+        using var ann = await SignInAsync(seed.AnnEmail);
+        Assert.Equal(HttpStatusCode.Conflict, (await ann.PutApiAsync("/api/my/notifications", new { category = "results", channel = "Email", enabled = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ann.PutApiAsync("/api/my/notifications", new { category = "entries", channel = "Text", enabled = true })).StatusCode);
     }
 
     [Fact]

@@ -68,6 +68,8 @@ internal sealed class PartyConfiguration : IEntityTypeConfiguration<Party>
         b.Ignore(x => x.EmailAddresses);
         b.Ignore(x => x.FirstName);
         b.Ignore(x => x.PrimaryMobile);
+        b.Ignore(x => x.TextsStopped);
+        b.Ignore(x => x.CanText);
         b.Property(x => x.PersonId);
         b.HasIndex(x => x.PersonId);
         b.Property(x => x.HowWeKnowThem).HasMaxLength(Party.HowWeKnowThemLength);

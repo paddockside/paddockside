@@ -11,6 +11,9 @@ namespace Paddockside.Infrastructure.Email;
 /// <summary>Twilio's Messages API over plain HTTP: one POST per text, no SDK.</summary>
 public sealed class TwilioSmsSender(HttpClient http, IOptions<TwilioOptions> options, ILogger<TwilioSmsSender> logger) : ISmsSender
 {
+    /// <summary>Twilio's code for a number that texted STOP, on the send or in a later status report.</summary>
+    public const int StoppedCode = 21610;
+
     public bool IsConfigured =>
         !string.IsNullOrEmpty(options.Value.AccountSid) && !string.IsNullOrEmpty(options.Value.AuthToken) && !string.IsNullOrEmpty(options.Value.FromNumber);
 
@@ -34,7 +37,9 @@ public sealed class TwilioSmsSender(HttpClient http, IOptions<TwilioOptions> opt
 
             var message = document.RootElement.TryGetProperty("message", out var m) ? m.GetString() : null;
             logger.LogWarning("Twilio refused a text: {Status} {Message}", (int)response.StatusCode, message);
-            return SmsSendResult.Failed($"Twilio {(int)response.StatusCode}: {message}");
+            var error = $"Twilio {(int)response.StatusCode}: {message}";
+            return document.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() == StoppedCode
+                ? SmsSendResult.StoppedBy(error) : SmsSendResult.Failed(error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {

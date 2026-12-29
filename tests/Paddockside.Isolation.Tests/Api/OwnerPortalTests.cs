@@ -174,7 +174,7 @@ public sealed partial class OwnerSignInTests
 
     private sealed record Choice(string Code, bool Important, string Email, string Text);
 
-    private sealed record Choices(List<Choice> Categories, string? Email, string? Mobile, bool TextsAvailable);
+    private sealed record Choices(List<Choice> Categories, string? Email, string? Mobile, bool TextsAvailable, bool TextsStopped);
 
     private sealed record Sent(Guid Id, int Recipients);
 

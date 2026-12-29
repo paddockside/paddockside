@@ -72,7 +72,7 @@ public static class OwnerEndpoints
     /// <param name="Email">"on", "off" or "unavailable" (no address to send to).</param>
     public sealed record NotificationChoice(string Code, string Label, string Description, bool Important, string Email, string Text);
 
-    public sealed record NotificationsPage(IReadOnlyList<NotificationChoice> Categories, string? Email, string? Mobile, bool TextsAvailable);
+    public sealed record NotificationsPage(IReadOnlyList<NotificationChoice> Categories, string? Email, string? Mobile, bool TextsAvailable, bool TextsStopped);
 
     public sealed record NotificationChange(string Category, string Channel, bool Enabled);
 
@@ -438,9 +438,9 @@ public static class OwnerEndpoints
                 var on = NotificationCategories.Chosen(c, choices);
                 return new NotificationChoice(c.Code, c.Label, c.Description, c.Important,
                     email is null ? "unavailable" : on.Contains(DeliveryChannel.Email) ? "on" : "off",
-                    mobile is null ? "unavailable" : on.Contains(DeliveryChannel.Sms) ? "on" : "off");
+                    !party.CanText ? "unavailable" : on.Contains(DeliveryChannel.Sms) ? "on" : "off");
             }).ToList(),
-            email, mobile, texts.IsConfigured));
+            email, mobile, texts.IsConfigured, party.TextsStopped));
     }
 
     /// <summary>One switch. An important category keeps at least one way on, so it can never be silenced.</summary>
@@ -452,16 +452,17 @@ public static class OwnerEndpoints
 
         var party = await db.Parties.SingleAsync(p => p.Id == PartyId(user), cancellationToken);
         var mine = await db.NotificationPreferences.Where(p => p.PartyId == party.Id && p.Category == category.Code).ToListAsync(cancellationToken);
-        var hasAddress = channel == DeliveryChannel.Email ? party.PrimaryEmail is not null : party.PrimaryMobile is not null;
+        var hasAddress = channel == DeliveryChannel.Email ? party.PrimaryEmail is not null : party.CanText;
         if (change.Enabled && !hasAddress)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
-                title: channel == DeliveryChannel.Email ? "We don't have an email address for you yet." : "We don't have a mobile number for you yet.");
+                title: channel == DeliveryChannel.Email ? "We don't have an email address for you yet."
+                    : party.TextsStopped ? "You texted STOP, so we can't text you. Reply START to one of our texts first." : "We don't have a mobile number for you yet.");
 
         if (category.Important && !change.Enabled)
         {
             // What would still reach them once this is off: something they have and have left on.
             var remaining = NotificationCategories.Chosen(category, mine).Where(c => c != channel)
-                .Where(c => c == DeliveryChannel.Email ? party.PrimaryEmail is not null : party.PrimaryMobile is not null);
+                .Where(c => c == DeliveryChannel.Email ? party.PrimaryEmail is not null : party.CanText);
             if (!remaining.Any())
                 return Results.Problem(statusCode: StatusCodes.Status409Conflict,
                     title: "We always send these, so keep at least one way on. Turn the other one on first if you'd rather have that.");

@@ -9,14 +9,15 @@ namespace Paddockside.Infrastructure.Sms;
 /// A text arriving at our number (messaging-channels.md §4.3). Matched by the sender's number to the owner, then to
 /// the last text we sent them in the past seven days: the reply threads under that message, like an email reply.
 /// A known owner with no recent text goes to the Pending queue; an unknown number is logged and dropped (until each
-/// tenant has its own number there is no tenant to put it in). STOP and START switch optional texts off and on.
+/// tenant has its own number there is no tenant to put it in). STOP ends every text to that number and START brings them back.
 /// </summary>
 public sealed class SmsInbox(TenantScopedDb tenants, TimeProvider clock, ILogger<SmsInbox> logger)
 {
     public static readonly TimeSpan ReplyWindow = TimeSpan.FromDays(7);
 
-    private static readonly string[] StopWords = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
-    private static readonly string[] StartWords = ["START", "UNSTOP", "SUBSCRIBE"];
+    // The words Twilio acts on itself, so what we record matches what it blocks.
+    private static readonly string[] StopWords = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"];
+    private static readonly string[] StartWords = ["START", "UNSTOP"];
 
     /// <summary>Handles one text. Returns the words to text back, if any (a STOP or START confirmation).</summary>
     public async Task<string?> ReceiveAsync(string from, string to, string body, string messageId, CancellationToken cancellationToken)
@@ -30,8 +31,8 @@ public sealed class SmsInbox(TenantScopedDb tenants, TimeProvider clock, ILogger
         }
 
         var word = body.Trim().TrimEnd('.', '!').ToUpperInvariant();
-        if (StopWords.Contains(word)) return await SwitchTextsAsync(parties, on: false, cancellationToken);
-        if (StartWords.Contains(word)) return await SwitchTextsAsync(parties, on: true, cancellationToken);
+        if (StopWords.Contains(word)) return await SwitchTextsAsync(parties, number, on: false, cancellationToken);
+        if (StartWords.Contains(word)) return await SwitchTextsAsync(parties, number, on: true, cancellationToken);
 
         var now = clock.GetUtcNow();
         var latest = await tenants.LatestTextToAsync(parties.Select(p => p.PartyId).ToList(), now - ReplyWindow, cancellationToken);
@@ -70,36 +71,28 @@ public sealed class SmsInbox(TenantScopedDb tenants, TimeProvider clock, ILogger
     }
 
     /// <summary>
-    /// STOP turns texts off for every optional category, for every tenant this number is an owner with; important
-    /// categories keep coming, which the reply says (§6, §7). START puts the defaults back.
+    /// STOP ends every text to this number, for every tenant it is an owner with: Twilio blocks them all, so important
+    /// news goes by email instead (§4.3). START brings texts back, with the owner's choices as they left them.
     /// </summary>
-    private async Task<string> SwitchTextsAsync(IReadOnlyList<(Guid TenantId, Guid PartyId, Guid? PersonId)> parties, bool on, CancellationToken cancellationToken)
+    private async Task<string> SwitchTextsAsync(IReadOnlyList<(Guid TenantId, Guid PartyId, Guid? PersonId)> parties, string number, bool on, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var names = new List<string>();
+        var emailable = true;
         foreach (var (tenantId, partyId, _) in parties)
         {
             await using var db = tenants.For(tenantId);
             var party = await db.Parties.SingleAsync(p => p.Id == partyId, cancellationToken);
             names.Add((await db.Tenants.SingleAsync(cancellationToken)).Name);
-            var texts = await db.NotificationPreferences.Where(p => p.PartyId == partyId && p.Channel == DeliveryChannel.Sms).ToListAsync(cancellationToken);
-            foreach (var category in NotificationCategories.All.Where(c => !c.Important))
-            {
-                var existing = texts.SingleOrDefault(p => p.Category == category.Code);
-                if (on)
-                {
-                    if (existing is { Enabled: false }) db.NotificationPreferences.Remove(existing); // back to the default
-                }
-                else if (existing is not null) existing.Set(false, now);
-                else db.NotificationPreferences.Add(new NotificationPreference(party, category.Code, DeliveryChannel.Sms, false, now));
-            }
-
+            emailable &= party.SendableEmails.Count > 0;
+            if (on) party.StartTexts(number);
+            else party.StopTexts(number, now);
             await db.SaveChangesAsync(cancellationToken);
         }
 
         var from = string.Join(" or ", names.Distinct());
-        return on
-            ? $"Texts from {from} are back on. Reply STOP to turn optional ones off."
-            : $"You won't get optional texts from {from} any more. Important ones, like results and acceptances, still come. Reply START to undo.";
+        return on ? $"Texts from {from} are back on. Reply STOP to end them."
+            : emailable ? $"You won't get any more texts from {from}. Important news, like results and acceptances, will come by email. Reply START to get texts again."
+            : $"You won't get any more texts from {from}. Reply START to get them again.";
     }
 }

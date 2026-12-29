@@ -97,7 +97,7 @@ Quiet hours per tenant (default 21:00–07:00 recipient local time, AEST assumed
 
 ### 4.3 Inbound
 
-A reply to the tenant's number is matched by sender number to a party, then to the most recent delivery to that party in the last 7 days (tier 1-equivalent, recorded as tier 3 with reason "recent delivery to sender"), otherwise to the open events on that party's horses by content, otherwise pending. Owners are told in the template that replying works. A reply of `STOP` or `UNSUBSCRIBE` opts the number out of non-important categories for that tenant and confirms once; `START` reverses it.
+A reply to the tenant's number is matched by sender number to a party, then to the most recent delivery to that party in the last 7 days (tier 1-equivalent, recorded as tier 3 with reason "recent delivery to sender"), otherwise to the open events on that party's horses by content, otherwise pending. Owners are told in the template that replying works. A reply of `STOP` (or `UNSUBSCRIBE`, `END`, `QUIT` and the other words Twilio acts on) ends every text to that number, sign-in codes included, because Twilio itself blocks them all. Important categories go by email instead, whatever the owner chose; `START` brings texts back with their choices as they were.
 
 Inbound MMS (photos from a trainer) is accepted where the provider supports it and treated as media on the matched horse.
 

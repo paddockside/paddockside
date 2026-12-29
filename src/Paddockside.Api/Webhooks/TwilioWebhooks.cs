@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -28,7 +29,7 @@ public static class TwilioWebhooks
 
     /// <summary>Delivered, or failed: recorded on the delivery staff see in the recipient table.</summary>
     private static async Task<IResult> Status(HttpContext http, IOptions<TwilioOptions> twilio, IOptions<EmailOptions> email, TenantScopedDb tenants,
-        TimeProvider clock, CancellationToken cancellationToken)
+        EmailDispatchSignal emailSignal, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await SignedFormAsync(http, twilio.Value, email.Value, cancellationToken) is not { } form) return Results.Unauthorized();
         var sid = form.GetValueOrDefault("MessageSid");
@@ -37,10 +38,20 @@ public static class TwilioWebhooks
         await using var db = tenants.For(found.TenantId);
         var delivery = await db.Deliveries.SingleAsync(d => d.Id == found.DeliveryId, cancellationToken);
         var now = clock.GetUtcNow();
+        Delivery? instead = null;
         switch (form.GetValueOrDefault("MessageStatus"))
         {
             case "delivered":
                 delivery.Record(DeliveryStatus.Delivered, now);
+                break;
+            case "undelivered" or "failed" when form.GetValueOrDefault("ErrorCode") == TwilioSmsSender.StoppedCode.ToString(CultureInfo.InvariantCulture):
+                // They texted STOP and Twilio blocked it: no more texts to them, and important news goes by email.
+                var party = await db.Parties.SingleAsync(p => p.Id == delivery.PartyId, cancellationToken);
+                if (delivery.Address is { } number) party.StopTexts(number, now);
+                var message = await db.StreamItems.SingleAsync(i => i.Id == delivery.StreamItemId, cancellationToken);
+                var @event = message.EventId is { } eventId ? await db.Events.SingleAsync(e => e.Id == eventId, cancellationToken) : null;
+                instead = await OutboundQueue.EmailInsteadAsync(db, delivery, message, @event, party, now, cancellationToken);
+                delivery.RecordBounce("Not delivered: they texted STOP.", now);
                 break;
             case "undelivered" or "failed":
                 delivery.RecordBounce($"The text was not delivered (Twilio error {form.GetValueOrDefault("ErrorCode") ?? "unknown"}).", now);
@@ -48,6 +59,7 @@ public static class TwilioWebhooks
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (instead is not null) emailSignal.Notify();
         return Results.Ok();
     }
 

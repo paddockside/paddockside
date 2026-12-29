@@ -27,6 +27,11 @@
             <p class="rounded-control bg-status-info-bg px-4 py-3 text-status-info-fg">Text messages are coming soon. Until then, anything we always send comes by email.</p>
         }
 
+        @if (_page.TextsStopped)
+        {
+            <p class="rounded-control bg-status-info-bg px-4 py-3 text-status-info-fg">You texted STOP, so we don't text you. Important news comes by email. To get texts again, reply START to one of our texts.</p>
+        }
+
         <h3 class="font-heading">Always sent</h3>
         <p class="-mt-2 text-small text-text-muted">These are the important ones, so one way stays on. Choose which.</p>
         @foreach (var c in _page.Categories.Where(c => c.Important))
@@ -85,7 +90,7 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
                 @Switch(c, "Email", c.Email, _page!.Email is null ? "No email address on file" : null)
-                @Switch(c, "Text", c.Text, _page.Mobile is null ? "No mobile number on file" : null)
+                @Switch(c, "Text", c.Text, _page.Mobile is null ? "No mobile number on file" : _page.TextsStopped ? "Stopped" : null)
             </div>
             @if (_rowError.TryGetValue(c.Code, out var problem))
             {

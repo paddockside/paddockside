@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Paddockside.Application.Messaging;
 using Paddockside.Domain;
+using Paddockside.Infrastructure.Email;
 using Paddockside.Infrastructure.Persistence;
 
 namespace Paddockside.Infrastructure.Sms;
@@ -83,7 +84,14 @@ public sealed class SmsDispatcher(
         var parties = await db.Parties.Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
         var choices = (await db.NotificationPreferences.Where(p => partyIds.Contains(p.PartyId)).ToListAsync(cancellationToken)).ToLookup(p => p.PartyId);
 
-        var (accepted, held, failed) = (0, false, false);
+        var (accepted, held, failed, emailed) = (0, false, false, false);
+        async Task StoppedAsync(Delivery delivery, StreamItem message, Event? @event, Party party, DateTimeOffset now)
+        {
+            var instead = await OutboundQueue.EmailInsteadAsync(db, delivery, message, @event, party, now, cancellationToken) is not null;
+            delivery.Suppress(instead ? "Not sent: they texted STOP. Emailed instead." : "Not sent: they texted STOP.", now, party.PrimaryMobile?.Value);
+            emailed |= instead;
+        }
+
         foreach (var delivery in batch)
         {
             var now = clock.GetUtcNow();
@@ -102,6 +110,12 @@ public sealed class SmsDispatcher(
             if (party.PrimaryMobile is not { } mobile)
             {
                 delivery.Suppress("Not sent: no mobile number on record.", now);
+                continue;
+            }
+
+            if (party.TextsStopped)
+            {
+                await StoppedAsync(delivery, message, @event, party, now);
                 continue;
             }
 
@@ -125,6 +139,11 @@ public sealed class SmsDispatcher(
                 delivery.MarkSent(mobile.Value, result.ProviderMessageId!, now);
                 accepted++;
             }
+            else if (result.Stopped)
+            {
+                party.StopTexts(mobile.Value, now); // Twilio knew before we did
+                await StoppedAsync(delivery, message, @event, party, now);
+            }
             else
             {
                 delivery.RecordFailedAttempt(result.Error ?? "Not accepted", permanent: false, now, mobile.Value);
@@ -135,7 +154,7 @@ public sealed class SmsDispatcher(
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Text dispatch for tenant {TenantId}: {Accepted} of {Count} accepted.", tenantId, accepted, batch.Count);
 
-        TimeSpan? again = batch.Count == BatchSize && accepted > 0 ? TimeSpan.Zero
+        TimeSpan? again = emailed || (batch.Count == BatchSize && accepted > 0) ? TimeSpan.Zero // an email took a text's place: send it now
             : failed ? RetryInterval
             : held ? QuietEnds(clock.GetUtcNow()) - clock.GetUtcNow()
             : null;

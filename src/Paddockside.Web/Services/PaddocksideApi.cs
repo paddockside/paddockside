@@ -542,7 +542,7 @@ public sealed record Contacted(Guid Id);
 
 public sealed record NotificationChoice(string Code, string Label, string Description, bool Important, string Email, string Text);
 
-public sealed record NotificationsPage(List<NotificationChoice> Categories, string? Email, string? Mobile, bool TextsAvailable);
+public sealed record NotificationsPage(List<NotificationChoice> Categories, string? Email, string? Mobile, bool TextsAvailable, bool TextsStopped = false);
 
 public sealed record SignedIn(string Destination);
 

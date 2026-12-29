@@ -23,6 +23,7 @@
             @if (_byText)
             {
                 <label for="mobile" class="font-strong">Your mobile number</label>
+                <p class="text-text-muted">If you've texted STOP to us, use your email instead.</p>
                 <input id="mobile" type="tel" inputmode="tel" autocomplete="tel" class="min-h-control rounded-control border border-border-strong bg-surface-raised px-4"
                        @bind="_mobile" aria-describedby="@(_error is null ? null : "ask-error")" />
                 <button type="submit" class="btn-primary" disabled="@_busy">Text me a code</button>

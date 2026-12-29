@@ -193,8 +193,12 @@ public sealed class FakeSmsSender : ISmsSender
 
     public IReadOnlyList<(string To, string Body, string Id, string? StatusCallback)> Sent => _sent.ToList();
 
+    /// <summary>Numbers that texted STOP without us hearing: refused, the way Twilio refuses them.</summary>
+    public System.Collections.Concurrent.ConcurrentBag<string> Stopped { get; } = [];
+
     public Task<SmsSendResult> SendAsync(string to, string body, CancellationToken cancellationToken, string? statusCallback = null)
     {
+        if (Stopped.Contains(to)) return Task.FromResult(SmsSendResult.StoppedBy("Twilio 400: Attempt to send to unsubscribed recipient"));
         var id = $"SM{Guid.NewGuid():N}";
         _sent.Enqueue((to, body, id, statusCallback));
         return Task.FromResult(SmsSendResult.Sent(id));

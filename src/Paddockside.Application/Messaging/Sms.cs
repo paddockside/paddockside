@@ -1,10 +1,13 @@
 namespace Paddockside.Application.Messaging;
 
-public sealed record SmsSendResult(bool Accepted, string? ProviderMessageId, string? Error)
+/// <param name="Stopped">Refused because they texted STOP: no point trying again until they text START.</param>
+public sealed record SmsSendResult(bool Accepted, string? ProviderMessageId, string? Error, bool Stopped = false)
 {
     public static SmsSendResult Sent(string id) => new(true, id, null);
 
     public static SmsSendResult Failed(string error) => new(false, null, error);
+
+    public static SmsSendResult StoppedBy(string error) => new(false, null, error, Stopped: true);
 }
 
 /// <summary>Sends a text message (messaging-channels.md §4). Twilio in Azure.</summary>

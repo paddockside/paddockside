@@ -134,6 +134,13 @@ public sealed class Delivery
         StatusAt = at;
     }
 
+    /// <summary>The same message to the same person by email, because this text can't reach them (they texted STOP).</summary>
+    public Delivery ByEmailInstead(StreamItem message, DateTimeOffset at)
+    {
+        if (Channel != DeliveryChannel.Sms || message.Id != StreamItemId) throw new DomainException("Only a text is replaced by an email, for the same message.");
+        return new Delivery(message, PartyId, DeliveryChannel.Email, at);
+    }
+
     /// <summary>A staff reply to someone who wrote in (messaging-channels.md §3.5): one email, to them alone.</summary>
     public static Delivery ToSender(StreamItem message, Party recipient, DateTimeOffset at)
     {
