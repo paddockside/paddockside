@@ -17,7 +17,7 @@ public enum SubscriptionStatus
     Cancelled,
 }
 
-/// <summary>How far the reminders about a trial ending without a card have got (David, 30 Dec 2026), in order.</summary>
+/// <summary>How far the reminders before a business becomes view only have got (David, 30 Dec 2026), in order: a trial with no card, or payment stopping.</summary>
 public enum TrialReminder
 {
     None,
@@ -27,6 +27,12 @@ public enum TrialReminder
 
     /// <summary>The trial has ended; a week's grace.</summary>
     Ended,
+
+    /// <summary>A payment failed or the plan was cancelled; two weeks' grace.</summary>
+    PaymentStopped,
+
+    /// <summary>Payment is still stopped, with a week to go.</summary>
+    PaymentStoppedWeekLeft,
 
     /// <summary>Now view only.</summary>
     ViewOnly,

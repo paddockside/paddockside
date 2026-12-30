@@ -42,6 +42,9 @@ public static class Plans
     /// <summary>After a trial ends without a card: days of full use before staff can only look (David, 30 Dec 2026).</summary>
     public const int GraceDays = 7;
 
+    /// <summary>After a payment fails or a plan is cancelled: days of full use before staff can only look (David, 30 Dec 2026).</summary>
+    public const int UnpaidGraceDays = 14;
+
     public static readonly IReadOnlyList<PlanTerms> All =
     [
         new(PlanSize.Small, "Up to 15 horses", 15, 59m, 590m),

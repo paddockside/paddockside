@@ -42,6 +42,9 @@ public static class BillingEndpoints
 
     public const string WebhookPath = "/api/webhooks/stripe";
 
+    /// <summary>After /pay/{token}/: where Stripe sends someone back once they've replaced a card.</summary>
+    public const string RetryPath = "retry";
+
     /// <summary>The trial's last week: admins are reminded the card is about to be charged.</summary>
     public const int RemindDays = 7;
 
@@ -57,6 +60,8 @@ public static class BillingEndpoints
         account.MapGet("/", Get);
         account.MapPost("/portal", Portal);
         account.MapPost("/upgrade", Upgrade);
+        account.MapPost("/card", UpdateCard);
+        app.MapGet("/pay/{token}/" + RetryPath, Retry).AllowAnonymous().RequireRateLimiting(AuthEndpoints.RateLimitPolicy);
         app.MapGet("/pay/{token}", Pay).AllowAnonymous().RequireRateLimiting(AuthEndpoints.RateLimitPolicy);
 
         var ops = app.MapGroup("/api/ops/billing").RequireAuthorization(OperatorPolicy.Name);
@@ -130,7 +135,7 @@ public static class BillingEndpoints
         if (tenant is null) return Results.Forbid();
         var now = clock.GetUtcNow();
         if (user.FindFirstValue(SessionClaims.Role) is not (nameof(MemberRole.TenantAdmin) or nameof(MemberRole.Manager))) // only whether they can work
-            return tenant.IsViewOnly(now) ? Results.Ok(new BillingView("Trialing", null, null, 0, false, ViewOnly: true)) : Results.Forbid();
+            return tenant.IsViewOnly(now) ? Results.Ok(new BillingView(tenant.TrialWithoutCard ? "Trialing" : "Stopped", null, null, 0, false, ViewOnly: true)) : Results.Forbid();
         var admin = IsAdmin(user) && !user.HasClaim(c => c.Type == SessionClaims.SupportSession);
         return Results.Ok(View(tenant, now, admin, admin && !tenant.HasLiveSubscription ? await Upgrades.HorsesAsync(reader, tenant.Id, now, cancellationToken) : null));
     }
@@ -150,8 +155,8 @@ public static class BillingEndpoints
     }
 
     /// <summary>
-    /// The button in the "add your card" email: straight on to Stripe's page, with no signing in. The token can only do this;
-    /// a used or unknown one goes to a page that says so.
+    /// The button in the "add your card" and "update your card" emails: straight on to Stripe's page, with no signing in. The
+    /// token can only do this; a used or unknown one goes to a page that says so.
     /// </summary>
     private static async Task<IResult> Pay(string token, HttpContext http, TenantScopedDb tenants, Upgrades upgrades, CancellationToken cancellationToken)
     {
@@ -160,10 +165,65 @@ public static class BillingEndpoints
         if (token.Length is < 20 or > 100 || await tenants.TenantIdForCardLinkAsync(token, cancellationToken) is not { } id) return Results.Redirect("/card?state=used");
         await using var db = tenants.For(id);
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
-        if (tenant.HasLiveSubscription) return Results.Redirect("/card?state=used");
         var app = $"{http.Request.Scheme}://{http.Request.Host}";
+        if (tenant.Subscription == SubscriptionStatus.PastDue)
+            return Results.Redirect((await upgrades.UpdateCardAsync(tenant, app, fromUsage: false, cancellationToken)).Url ?? "/card?state=problem");
+        if (tenant.HasLiveSubscription) return Results.Redirect("/card?state=used");
         var (url, _) = await upgrades.CheckoutAsync(tenant, tenant.Plan, tenant.Billing, tenant.CardAskedTo ?? "", $"{app}/card?state=added", $"{app}/card?state=stopped", cancellationToken, checkFit: false);
         return Results.Redirect(url ?? "/card?state=problem");
+    }
+
+    /// <summary>An admin replaces the card after a failed payment.</summary>
+    private static async Task<IResult> UpdateCard(HttpContext http, PaddocksideDbContext db, Upgrades upgrades, AuditLog audit, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin(http.User) || http.User.HasClaim(c => c.Type == SessionClaims.SupportSession)) return Results.Forbid();
+        var tenant = await db.Tenants.SingleAsync(cancellationToken);
+        if (tenant.CardLinkToken is null)
+        {
+            upgrades.LinkFor(tenant, null);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        var (url, problem) = await upgrades.UpdateCardAsync(tenant, $"{http.Request.Scheme}://{http.Request.Host}", fromUsage: true, cancellationToken);
+        if (url is null) return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: problem);
+        await audit.RecordAsync(tenant.Id, "billing.card-update-started", "Went to replace the card after a payment failed", "Tenant", tenant.Id, cancellationToken: cancellationToken);
+        return Results.Ok(new PortalStarted(url));
+    }
+
+    /// <summary>
+    /// Back from Stripe with a new card: takes the overdue payment, and says whether it went through. All it can do is pay what
+    /// the business already owes, so opening it twice does no harm.
+    /// </summary>
+    private static async Task<IResult> Retry(string token, string? from, HttpContext http, TenantScopedDb tenants, IStripeGateway stripe, StripeNotices notices, AuditLog audit, ILogger<StripeNotices> logger,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        IResult Back(string state) => Results.Redirect(from == "usage" ? $"/usage?card={state}" : $"/card?state={state}");
+        if (token.Length is < 20 or > 100 || await tenants.TenantIdForCardLinkAsync(token, cancellationToken) is not { } id) return Back("used");
+        async Task<Tenant> NowAsync()
+        {
+            await using var db = tenants.For(id);
+            return await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        }
+
+        var tenant = await NowAsync();
+        if (tenant is not { Subscription: SubscriptionStatus.PastDue, StripeCustomerId: { } customer, StripeSubscriptionId: { } subscription }) return Back(tenant.HasLiveSubscription ? "paid" : "used");
+        try
+        {
+            await stripe.PayOverdueAsync(customer, subscription, cancellationToken);
+        }
+        catch (Exception ex) when (ex is Stripe.StripeException or InvalidOperationException)
+        {
+            logger.LogError(ex, "{Tenant}'s overdue payment couldn't be tried again.", id);
+            return Back("declined");
+        }
+
+        await notices.RefreshAsync(tenant, cancellationToken);
+        var paid = (await NowAsync()).Subscription == SubscriptionStatus.Active;
+        await audit.RecordAsync(id, "billing.card-updated", paid ? "New card saved, and the overdue payment went through" : "New card saved, but the overdue payment didn't go through", "Tenant", id,
+            actor: (null, "Stripe"), kind: AuditActorKind.System, cancellationToken: cancellationToken);
+        return Back(paid ? "paid" : "declined");
     }
 
     private static async Task<IResult> Portal(HttpContext http, PaddocksideDbContext db, IStripeGateway stripe, IConfiguration configuration, AuditLog audit,
@@ -237,6 +297,13 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         }
     }
 
+    /// <summary>Asks Stripe how a business's subscription stands now, and treats the answer as a notice.</summary>
+    public async Task RefreshAsync(Tenant tenant, CancellationToken cancellationToken)
+    {
+        if (tenant is not { StripeCustomerId: { } customer, StripeSubscriptionId: { } id } || await stripe.SubscriptionAsync(id, cancellationToken) is not { } s) return;
+        await SubscriptionAsync(new StripeNotice("refresh", "customer.subscription.updated", CustomerId: customer, SubscriptionId: s.Id, Status: s.Status, TrialEnd: s.TrialEnd, PriceKey: s.PriceKey), cancellationToken);
+    }
+
     public static SubscriptionStatus StatusFrom(string? stripeStatus) => stripeStatus switch
     {
         "trialing" => SubscriptionStatus.Trialing,
@@ -304,7 +371,7 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
             return; // an older subscription of theirs
         var before = tenant.Subscription;
         var status = notice.Type == "customer.subscription.deleted" ? SubscriptionStatus.Cancelled : StatusFrom(notice.Status);
-        tenant.SubscriptionChanged(notice.SubscriptionId, status, notice.TrialEnd);
+        tenant.SubscriptionChanged(notice.SubscriptionId, status, notice.TrialEnd, clock.GetUtcNow());
         if (StripeGateway.FromPriceKey(notice.PriceKey) is { } chosen && (chosen.Plan != tenant.Plan || chosen.Billing != tenant.Billing))
             tenant.SetPlan(chosen.Plan, chosen.Billing, tenant.CustomEmailAllowance, tenant.CustomMonthlyPrice, tenant.PlanNote);
         await db.SaveChangesAsync(cancellationToken);
@@ -315,7 +382,7 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
                 actor: (null, "Stripe"), kind: AuditActorKind.System, cancellationToken: cancellationToken);
             if (status == SubscriptionStatus.Cancelled)
                 await notices.RaiseAsync(tenant, OperatorAlertKind.Cancelled, $"Cancelled:{notice.SubscriptionId}", "Cancelled their subscription",
-                    $"{tenant.Name}'s subscription has ended. They still have access until you decide otherwise.", cancellationToken);
+                    $"{tenant.Name}'s subscription has ended. {FullUse(tenant)} To give them longer, set a new trial end or invoice them directly.", cancellationToken);
         }
     }
 
@@ -324,16 +391,26 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         if (notice.CustomerId is null || await tenants.TenantIdForStripeAsync(null, notice.CustomerId, cancellationToken) is not { } tenantId) return;
         await using var db = tenants.For(tenantId);
         var tenant = await db.Tenants.SingleAsync(cancellationToken);
-        if (tenant.Subscription is not (SubscriptionStatus.Cancelled or SubscriptionStatus.PastDue))
+        // A month's extra emails and texts are on an invoice of their own. That failing is for Paddockside to follow up: the plan is still paid.
+        var forPlan = notice.SubscriptionId is { } failed && failed == tenant.StripeSubscriptionId;
+        if (forPlan && tenant.Subscription is not (SubscriptionStatus.Cancelled or SubscriptionStatus.PastDue))
         {
-            tenant.SubscriptionChanged(null, SubscriptionStatus.PastDue, null);
-            await db.SaveChangesAsync(cancellationToken);
+            // This can arrive after the payment has since gone through, so ask how things stand.
+            var status = await stripe.SubscriptionAsync(notice.SubscriptionId!, cancellationToken) is { } s ? StatusFrom(s.Status) : SubscriptionStatus.PastDue;
+            if (status != tenant.Subscription)
+            {
+                tenant.SubscriptionChanged(null, status, null, clock.GetUtcNow());
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
 
-        await notices.RaiseAsync(tenant, OperatorAlertKind.PaymentFailed, $"PaymentFailed:{notice.InvoiceId}", "A card payment failed",
-            $"{tenant.Name}'s payment of ${notice.AmountDue:0.00} didn't go through. Stripe will try again, and their admins see a notice to update their card.",
+        await notices.RaiseAsync(tenant, OperatorAlertKind.PaymentFailed, $"PaymentFailed:{notice.InvoiceId}", "A card payment failed", forPlan
+                ? $"{tenant.Name}'s payment of ${notice.AmountDue:0.00} didn't go through. Their admins are emailed a button to update their card. {FullUse(tenant)}"
+                : $"{tenant.Name}'s payment of ${notice.AmountDue:0.00} for extra emails and texts didn't go through. Their plan isn't affected; follow it up in Stripe.",
             cancellationToken);
     }
+
+    private static string FullUse(Tenant tenant) => tenant.ViewOnlyFrom is { } from ? $"They have full use until {BillingEndpoints.Day(from)}, then view only." : "";
 
     private static string Words(SubscriptionStatus status) => status switch
     {

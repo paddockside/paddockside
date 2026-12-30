@@ -25,6 +25,25 @@
             Thank you, your card is added.@(_billing is { HasCard: true, Status: "Trialing" } ? $" Your first payment is on {_billing.TrialEnds}, when your free trial ends." : _billing is { HasCard: true } ? null : " It can take a minute to show here.")
         </p>
     }
+    @if (Card == "paid")
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">Thank you. Your new card is saved and the overdue payment went through.</p>
+    }
+    @if (_billing is { Status: "PastDue", CanManage: true } late)
+    {
+        <section class="card grid gap-4 border-status-danger-fg" aria-labelledby="overdue-heading">
+            <div class="grid gap-1">
+                <h2 id="overdue-heading">@(Card == "declined" ? "That card didn't work either" : late.ViewOnly ? "Update your card to start again" : "Your last payment didn't go through")</h2>
+                <p class="max-w-2xl text-text-muted">@(Card == "declined" ? "The card is saved, but the bank didn't approve the overdue payment. Try a different card, or ask your bank why. " : null)@(late.ViewOnly ? "Your team can look but not send or change anything. Nothing has been deleted, and it all works again once the overdue payment goes through." : $"Everything still works until {late.ViewOnlyFrom}. After that your team can look but not send or change anything until it's paid.")</p>
+            </div>
+            @if (_cardError is not null)
+            {
+                <Error Message="@_cardError" />
+            }
+            <button type="button" class="btn-primary justify-self-start" disabled="@_updating" @onclick="UpdateCardAsync">@(_updating ? "Opening…" : "Update your card")</button>
+            <p class="text-small text-text-muted">You do it on Stripe's secure page, and we take the overdue payment straight after. Paddockside never sees your card number.</p>
+        </section>
+    }
     @if (_billing is { CanUpgrade: true, Plans: { } plans } trial && !_added)
     {
         <UpgradeCard Billing="trial" Plans="plans" Current="@_usage?.Plan" Cycle="@_usage?.Billing" />
@@ -193,6 +212,8 @@
     private BillingView? _billing;
     private bool _opening;
     private string? _billingError;
+    private bool _updating;
+    private string? _cardError;
 
     /// <summary>Back from Stripe with a card added; its notice can arrive a moment after they do.</summary>
     [SupplyParameterFromQuery(Name = "card")] public string? Card { get; set; }
@@ -231,6 +252,15 @@
         else _askError = result.Error;
     }
 
+    /// <summary>Goes to Stripe to replace the card; coming back takes the overdue payment.</summary>
+    private async Task UpdateCardAsync()
+    {
+        (_updating, _cardError) = (true, null);
+        var result = await Api.UpdateCardAsync();
+        if (result.Succeeded) { Navigation.NavigateTo(result.Value!.Url, forceLoad: true); return; }
+        (_updating, _cardError) = (false, result.Error);
+    }
+
     /// <summary>Opens Stripe's billing page in this tab; it brings them back here.</summary>
     private async Task OpenBillingAsync()
     {
@@ -248,7 +278,7 @@
         "Trialing" => $"Free trial until {b.TrialEnds}" + (b.DaysLeft is { } d ? $" ({d} day{(d == 1 ? "" : "s")} left)" : ""),
         "Active" => "Paid by card",
         "PastDue" => "A payment didn't go through. Update your card.",
-        "Cancelled" => "Cancelled",
+        "Cancelled" => b.ViewOnly ? "Ended. View only until a card is added." : $"Ended. View only from {b.ViewOnlyFrom} unless a card is added.",
         _ => "Billed by Paddockside",
     };
 

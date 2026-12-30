@@ -42,6 +42,14 @@ public interface IStripeGateway
     /// <summary>Opens Stripe's billing page for a customer; returns its address.</summary>
     Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken);
 
+    /// <summary>Opens Stripe's page for replacing a customer's card, and nothing else; returns its address.</summary>
+    /// <param name="doneUrl">Where they go once a new card is saved.</param>
+    /// <param name="backUrl">Where they go if they turn back.</param>
+    Task<string> UpdateCardAsync(string customerId, string doneUrl, string backUrl, CancellationToken cancellationToken);
+
+    /// <summary>Uses the customer's newest card for the subscription from now on, and tries whatever is overdue on it.</summary>
+    Task PayOverdueAsync(string customerId, string subscriptionId, CancellationToken cancellationToken);
+
     Task<StripeSubscription?> SubscriptionAsync(string subscriptionId, CancellationToken cancellationToken);
 
     /// <summary>Ends a subscription now: one made twice by mistake.</summary>
@@ -132,7 +140,17 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
     public Task CancelAsync(string subscriptionId, CancellationToken cancellationToken) =>
         new SubscriptionService(Client).CancelAsync(subscriptionId, cancellationToken: cancellationToken);
 
-    public async Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken)
+    public Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken) =>
+        PortalAsync(customerId, returnUrl, null, cancellationToken);
+
+    public Task<string> UpdateCardAsync(string customerId, string doneUrl, string backUrl, CancellationToken cancellationToken) =>
+        PortalAsync(customerId, backUrl, new Stripe.BillingPortal.SessionFlowDataOptions
+        {
+            Type = "payment_method_update",
+            AfterCompletion = new() { Type = "redirect", Redirect = new() { ReturnUrl = doneUrl } },
+        }, cancellationToken);
+
+    private async Task<string> PortalAsync(string customerId, string returnUrl, Stripe.BillingPortal.SessionFlowDataOptions? flow, CancellationToken cancellationToken)
     {
         var client = Client;
         var configurations = await new Stripe.BillingPortal.ConfigurationService(client).ListAsync(
@@ -140,9 +158,34 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
         var ours = configurations.Data.FirstOrDefault(c => c.Metadata?.ContainsKey(Marker) == true);
         var session = await new Stripe.BillingPortal.SessionService(client).CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
         {
-            Customer = customerId, ReturnUrl = returnUrl, Configuration = ours?.Id,
+            Customer = customerId, ReturnUrl = returnUrl, Configuration = ours?.Id, FlowData = flow,
         }, cancellationToken: cancellationToken);
         return session.Url;
+    }
+
+    public async Task PayOverdueAsync(string customerId, string subscriptionId, CancellationToken cancellationToken)
+    {
+        // Stripe saves the new card on the customer. The subscription can still have the old one, which would win, and nothing
+        // overdue is tried again until Stripe's next retry, if there is one.
+        var client = Client;
+        var customer = await new CustomerService(client).GetAsync(customerId, cancellationToken: cancellationToken);
+        var card = customer.InvoiceSettings?.DefaultPaymentMethodId;
+        if (card is not null)
+            await new SubscriptionService(client).UpdateAsync(subscriptionId, new SubscriptionUpdateOptions { DefaultPaymentMethod = card }, cancellationToken: cancellationToken);
+
+        var invoices = new InvoiceService(client);
+        var open = await invoices.ListAsync(new InvoiceListOptions { Customer = customerId, Status = "open", CollectionMethod = "charge_automatically", Limit = 100 }, cancellationToken: cancellationToken);
+        foreach (var invoice in open.Data.OrderBy(i => i.Created))
+        {
+            try
+            {
+                await invoices.PayAsync(invoice.Id, new InvoicePayOptions { PaymentMethod = card }, cancellationToken: cancellationToken);
+            }
+            catch (StripeException ex)
+            {
+                logger.LogWarning("Overdue invoice {Invoice} still wasn't paid: {Message}", invoice.Id, ex.Message); // declined, or paid a moment ago
+            }
+        }
     }
 
     public async Task<StripeOverview> OverviewAsync(DateTimeOffset monthStart, CancellationToken cancellationToken)
@@ -355,7 +398,7 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
             Subscription sub => Describe(sub) is var d
                 ? new StripeNotice(stripeEvent.Id, stripeEvent.Type, CustomerId: sub.CustomerId, SubscriptionId: sub.Id, Status: d.Status, TrialEnd: d.TrialEnd, PriceKey: d.PriceKey)
                 : null,
-            Invoice i => new StripeNotice(stripeEvent.Id, stripeEvent.Type, CustomerId: i.CustomerId, InvoiceId: i.Id, AmountDue: i.AmountDue / 100m),
+            Invoice i => new StripeNotice(stripeEvent.Id, stripeEvent.Type, CustomerId: i.CustomerId, SubscriptionId: i.Parent?.SubscriptionDetails?.SubscriptionId, InvoiceId: i.Id, AmountDue: i.AmountDue / 100m),
             _ => new StripeNotice(stripeEvent.Id, stripeEvent.Type),
         };
     }

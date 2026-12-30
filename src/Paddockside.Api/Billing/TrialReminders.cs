@@ -10,16 +10,18 @@ using Paddockside.Infrastructure.Persistence;
 namespace Paddockside.Api.Billing;
 
 /// <summary>
-/// A free trial ending with no card (David, 30 Dec 2026): its admins, and whoever was sent the card link, get an email a week
-/// before it ends, when it ends, and when the business becomes view only a week later. Each once, and each with the same button.
+/// The emails before a business becomes view only (David, 30 Dec 2026), to its admins and whoever was sent the card link. A free
+/// trial with no card: a week before it ends, when it ends, and at view only a week later. A failed payment or a cancelled plan:
+/// at once, a week later, and at view only a week after that. Each once, and each with one button that puts it right.
 /// </summary>
-public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, UsageReader reader, Upgrades upgrades, IStripeGateway stripe, TimeProvider clock,
+public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, UsageReader reader, Upgrades upgrades, StripeNotices notices, IStripeGateway stripe, TimeProvider clock,
     ILogger<TrialReminders> logger)
 {
-    /// <summary>The reminder due now; None while the trial has more than a week to run, or a card has been added.</summary>
+    /// <summary>The reminder due now; None while nothing is wrong, or they're on a quoted price and can't add a card themselves.</summary>
     public static TrialReminder Due(Tenant tenant, DateTimeOffset now) =>
-        !tenant.TrialWithoutCard || tenant.CustomMonthlyPrice is not null ? TrialReminder.None
-        : tenant.IsViewOnly(now) ? TrialReminder.ViewOnly
+        tenant.ViewOnlyFrom is not { } viewOnly || (tenant.CustomMonthlyPrice is not null && !tenant.HasLiveSubscription) ? TrialReminder.None
+        : now >= viewOnly ? TrialReminder.ViewOnly
+        : tenant.PaymentStoppedAt is not null ? viewOnly <= now.AddDays(BillingEndpoints.RemindDays) ? TrialReminder.PaymentStoppedWeekLeft : TrialReminder.PaymentStopped
         : tenant.TrialEndsAt <= now ? TrialReminder.Ended
         : tenant.TrialEndsAt <= now.AddDays(BillingEndpoints.RemindDays) ? TrialReminder.WeekLeft
         : TrialReminder.None;
@@ -29,6 +31,9 @@ public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDb
     {
         if (!stripe.IsConfigured) return 0; // the button would lead nowhere
         var now = clock.GetUtcNow();
+        // Never chase, or shut out, a business that has paid because a notice from Stripe went missing.
+        foreach (var late in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => t.Subscription == SubscriptionStatus.PastDue))
+            await notices.RefreshAsync(late, cancellationToken);
         var reminded = 0;
         foreach (var due in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => Due(t, now) > t.TrialReminder))
         {
@@ -43,13 +48,31 @@ public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDb
             if (reminder <= tenant.TrialReminder || to.Count == 0) continue; // nobody has joined: the operator's warning says so
 
             // The plan in the email is the one the button charges for, so it has to hold their horses.
+            var late = tenant.Subscription == SubscriptionStatus.PastDue;
             var fits = Plans.For(await Upgrades.HorsesAsync(reader, tenant.Id, now, cancellationToken));
-            if (fits > tenant.Plan) tenant.SetPlan(fits, tenant.Billing, tenant.CustomEmailAllowance, tenant.CustomMonthlyPrice, tenant.PlanNote);
+            if (!late && fits > tenant.Plan) tenant.SetPlan(fits, tenant.Billing, tenant.CustomEmailAllowance, tenant.CustomMonthlyPrice, tenant.PlanNote);
             var link = upgrades.LinkFor(tenant, null);
             await db.SaveChangesAsync(cancellationToken); // the link has to work before anyone has it
 
             var viewOnly = BillingEndpoints.Day(tenant.ViewOnlyFrom!.Value);
-            var (subject, opening) = reminder switch
+            const string After = "After that your team can look at everything, but not send or change anything.";
+            var (subject, opening) = (tenant.Subscription, reminder) switch
+            {
+                (SubscriptionStatus.PastDue, TrialReminder.ViewOnly) => ("Paddockside is now view only for your business",
+                    $"{tenant.Name}'s payment for Paddockside is two weeks overdue, so your team can look at everything but can't send or change anything. Nothing has been deleted. Update your card and it all works again as soon as the payment goes through."),
+                (SubscriptionStatus.PastDue, TrialReminder.PaymentStoppedWeekLeft) => ($"Your Paddockside payment is overdue: please update your card by {viewOnly}",
+                    $"{tenant.Name}'s payment for Paddockside still hasn't gone through. Everything works until {viewOnly}. {After}"),
+                (SubscriptionStatus.PastDue, _) => ("Your payment to Paddockside didn't go through",
+                    $"{tenant.Name}'s latest payment for Paddockside didn't go through. It's often just an expired or replaced card. Everything still works until {viewOnly}, so there's time to fix it."),
+                (SubscriptionStatus.Cancelled, TrialReminder.ViewOnly) => ("Paddockside is now view only for your business",
+                    $"{tenant.Name}'s Paddockside plan has ended, so your team can look at everything but can't send or change anything. Nothing has been deleted. To start again, add a card and it all works within a minute or two."),
+                (SubscriptionStatus.Cancelled, TrialReminder.PaymentStoppedWeekLeft) => ($"Paddockside becomes view only for your business on {viewOnly}",
+                    $"{tenant.Name}'s Paddockside plan has ended. Everything works until {viewOnly}. {After} To carry on, add a card. If you meant to leave, there's nothing you need to do."),
+                (SubscriptionStatus.Cancelled, _) => ("Your Paddockside plan has ended",
+                    $"{tenant.Name}'s Paddockside plan has ended, and you won't be charged again. Everything still works until {viewOnly}. {After} If you'd like to carry on, add a card. If you meant to leave, there's nothing you need to do."),
+                _ => Trial(),
+            };
+            (string, string) Trial() => reminder switch
             {
                 TrialReminder.WeekLeft => ($"Your Paddockside free trial ends on {BillingEndpoints.Day(tenant.TrialEndsAt!.Value)}",
                     $"{tenant.Name}'s free trial of Paddockside ends on {BillingEndpoints.Day(tenant.TrialEndsAt!.Value)}. To carry on without a break, add a card. It takes about two minutes."),
@@ -60,12 +83,14 @@ public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDb
             };
             var sent = false;
             foreach (var address in to)
-                sent |= await upgrades.SendAsync(address!, subject, $"Hello,\n\n{opening}\n\n{upgrades.Terms(tenant)}", link, Upgrades.HowTo(tenant), "trial-ending", cancellationToken) is null;
+                sent |= (late
+                    ? await upgrades.SendAsync(address!, subject, $"Hello,\n\n{opening}", link, Upgrades.HowToUpdate, "payment-failed", cancellationToken, "Update your card")
+                    : await upgrades.SendAsync(address!, subject, $"Hello,\n\n{opening}\n\n{upgrades.Terms(tenant)}", link, Upgrades.HowTo(tenant), tenant.TrialWithoutCard ? "trial-ending" : "plan-ended", cancellationToken)) is null;
             if (!sent) continue; // tried again next hour
             tenant.Reminded(reminder);
             await db.SaveChangesAsync(cancellationToken);
             reminded++;
-            logger.LogInformation("Reminded {Business} about its trial: {Reminder}.", tenant.Name, reminder);
+            logger.LogInformation("Reminded {Business}, {Status}: {Reminder}.", tenant.Name, tenant.Subscription, reminder);
         }
 
         return reminded;
@@ -105,8 +130,8 @@ public sealed class TrialReminderService(IServiceScopeFactory scopes, IOptions<E
 }
 
 /// <summary>
-/// A business whose trial ended over a week ago with no card (David, 30 Dec 2026): its staff can look at everything, but not
-/// send or change anything, except to add a card, sign in and out, accept the terms, ask for help or answer a support request.
+/// A business whose trial ended over a week ago with no card, or that stopped paying over two weeks ago (David, 30 Dec 2026): its
+/// staff can look at everything, but not send or change anything, except to add a card, sign in and out, accept the terms, ask for help or answer a support request.
 /// Its owners notice nothing: they can still sign in, read and reply.
 /// </summary>
 public sealed class ViewOnlyGuard(RequestDelegate next)
@@ -130,7 +155,9 @@ public sealed class ViewOnlyGuard(RequestDelegate next)
             if (await db.Tenants.AsNoTracking().SingleOrDefaultAsync(http.RequestAborted) is { } tenant && tenant.IsViewOnly(clock.GetUtcNow()))
             {
                 http.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await http.Response.WriteAsJsonAsync(new { title = "Your free trial has ended, so you can look but not send or change anything. An admin can add a card under Plan and usage.", status = 403 },
+                await http.Response.WriteAsJsonAsync(new { title = tenant.TrialWithoutCard
+                        ? "Your free trial has ended, so you can look but not send or change anything. An admin can add a card under Plan and usage."
+                        : "Your Paddockside plan has stopped, so you can look but not send or change anything. An admin can start it again under Plan and usage.", status = 403 },
                     options: null, contentType: "application/problem+json");
                 return;
             }

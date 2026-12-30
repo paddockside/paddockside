@@ -2066,6 +2066,9 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTimeOffset?>("PaymentStoppedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Plan")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

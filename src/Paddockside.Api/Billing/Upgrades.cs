@@ -54,6 +54,27 @@ public sealed class Upgrades(TenantScopedDb tenants, UsageReader reader, IStripe
         }
     }
 
+    /// <summary>
+    /// Starts replacing the card of a business whose payment failed. A new card on its own pays nothing, so Stripe sends them back
+    /// through <see cref="BillingEndpoints.RetryPath"/>, which takes the overdue payment.
+    /// </summary>
+    public async Task<(string? Url, string? Problem)> UpdateCardAsync(Tenant tenant, string app, bool fromUsage, CancellationToken cancellationToken)
+    {
+        if (!stripe.IsConfigured) return (null, "Paying by card isn't available right now. Try again later.");
+        if (tenant is not { Subscription: SubscriptionStatus.PastDue, StripeCustomerId: { } customer, StripeSubscriptionId: not null, CardLinkToken: { } token })
+            return (null, "There's no overdue payment. Change your card under Manage billing.");
+        try
+        {
+            return (await stripe.UpdateCardAsync(customer, $"{app}/pay/{token}/{BillingEndpoints.RetryPath}{(fromUsage ? "?from=usage" : "")}", fromUsage ? $"{app}/usage" : $"{app}/card?state=stopped",
+                cancellationToken), null);
+        }
+        catch (Exception ex) when (ex is Stripe.StripeException or InvalidOperationException)
+        {
+            logger.LogError(ex, "Stripe's page for {Tenant}'s new card couldn't open.", tenant.Id);
+            return (null, "Stripe's page didn't open. Try again in a minute.");
+        }
+    }
+
     public sealed record Asked(bool Sent, string? Problem, string? Link);
 
     /// <summary>An operator chose the plan: emails the business the button for adding its card.</summary>
@@ -98,11 +119,16 @@ public sealed class Upgrades(TenantScopedDb tenants, UsageReader reader, IStripe
         "The page is run by Stripe, the company that handles our payments. Paddockside never sees your card number.\n\n" +
         "Stuck, or want a different plan? Reply to this email and we'll help.";
 
+    public const string HowToUpdate =
+        "What to do:\n1. Press the button. You don't need to sign in.\n2. Type your new card details and save them.\n3. We take the overdue payment straight away, and tell you on the page whether it went through.\n\n" +
+        "The page is run by Stripe, the company that handles our payments. Paddockside never sees your card number.\n\n" +
+        "Stuck? Reply to this email and we'll help.";
+
     /// <summary>Sends an email with a button to someone at a business, answered at support@; the error, if it wasn't accepted.</summary>
-    public async Task<string?> SendAsync(string to, string subject, string before, string link, string after, string purpose, CancellationToken cancellationToken)
+    public async Task<string?> SendAsync(string to, string subject, string before, string link, string after, string purpose, CancellationToken cancellationToken, string label = "Add your card")
     {
         if (!email.IsConfigured) return "email isn't set up";
-        var rendered = renderer.RenderAction(subject, before, "Add your card", link, after, Why);
+        var rendered = renderer.RenderAction(subject, before, label, link, after, Why);
         var result = await email.SendAsync(new OutboundEmail(options.Value.FromAddress, Senders.Product, to, string.Empty, support.Value.ReplyTo, rendered.Subject, rendered.Html,
             rendered.Text, new Dictionary<string, string> { ["purpose"] = purpose }, TrackOpens: false), cancellationToken);
         if (!result.Accepted) logger.LogError("A {Purpose} email wasn't accepted for sending: {Error}", purpose, result.Error);

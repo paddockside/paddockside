@@ -120,7 +120,7 @@
                                     @if (t.Subscription != "None")
                                     {
                                         <br />
-                                        <span class="@(t.ViewOnly || t.Subscription is "PastDue" or "Cancelled" ? "font-strong text-status-danger-fg" : "text-text-muted")">@(t.Subscription switch { "Trialing" when t.ViewOnly => $"View only: trial ended {t.TrialEnds}", "Trialing" => $"Free trial until {t.TrialEnds}" + (t.HasCard ? ", card added" : t.CardAsked is { } asked ? $", card asked for {asked}" : ", no card"), "Active" => "Paying by card", "PastDue" => "Payment failed", "Cancelled" => "Cancelled", _ => t.Subscription })</span>
+                                        <span class="@(t.ViewOnly || t.Subscription is "PastDue" or "Cancelled" ? "font-strong text-status-danger-fg" : "text-text-muted")">@(t.Subscription switch { "Trialing" when t.ViewOnly => $"View only: trial ended {t.TrialEnds}", "Trialing" => $"Free trial until {t.TrialEnds}" + (t.HasCard ? ", card added" : t.CardAsked is { } asked ? $", card asked for {asked}" : ", no card"), "Active" => "Paying by card", "PastDue" => t.ViewOnly ? "View only: payment overdue" : $"Payment failed, view only from {t.ViewOnlyFrom}", "Cancelled" => t.ViewOnly ? "View only: cancelled" : $"Cancelled, view only from {t.ViewOnlyFrom}", _ => t.Subscription })</span>
                                     }
                                     @if (!t.HasCard)
                                     {

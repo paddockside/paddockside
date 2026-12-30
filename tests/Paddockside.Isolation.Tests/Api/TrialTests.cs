@@ -191,6 +191,149 @@ public sealed partial class OwnerSignInTests
         Assert.Contains("quoted price", await refused.Content.ReadAsStringAsync());
     }
 
+    private async Task<(string Customer, string Subscription, string Admin)> PayingAsync(Guid tenantId)
+    {
+        var (customer, subscription, admin) = ($"cus_{Guid.NewGuid():N}", $"sub_{Guid.NewGuid():N}", $"payer-{Guid.NewGuid():N}@late.test");
+        Api.Stripe.Subscriptions[subscription] = new StripeSubscription(subscription, "active", null, StripeGateway.PriceKey(PlanSize.Small, BillingCycle.Monthly));
+        await using var context = db.ContextFor(tenantId);
+        var t = await context.Tenants.SingleAsync();
+        t.AskForCard(SignInTokenFor(), admin, DateTimeOffset.UtcNow);
+        t.CardAdded($"cs_{Guid.NewGuid():N}", customer, subscription, SubscriptionStatus.Active, null, DateTimeOffset.UtcNow);
+        await context.SaveChangesAsync();
+        return (customer, subscription, admin);
+    }
+
+    private static string SignInTokenFor() => $"{Guid.NewGuid():N}{Guid.NewGuid():N}";
+
+    /// <summary>Time passing since payment stopped.</summary>
+    private async Task StoppedAsync(Guid tenantId, double daysAgo)
+    {
+        await using var context = db.ContextFor(tenantId);
+        await context.Tenants.ExecuteUpdateAsync(s => s.SetProperty(t => t.PaymentStoppedAt, DateTimeOffset.UtcNow.AddDays(-daysAgo)));
+    }
+
+    private async Task<List<string>> RemindAsync(string payer)
+    {
+        using var scope = Api.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<TrialReminders>().RunAsync(CancellationToken.None);
+        return Api.Emails.Sent.Where(e => e.Email.ToAddress == payer).Select(e => e.Email.TextBody).ToList();
+    }
+
+    private static Task<HttpResponseMessage> AddClientAsync(HttpClient who) =>
+        who.PostApiAsync("/api/clients", new { name = "New Person", email = $"n-{Guid.NewGuid():N}@late.test", howWeKnowThem = "Test" });
+
+    [Fact]
+    public async Task Two_weeks_after_a_failed_payment_staff_can_only_look_and_a_new_card_pays_and_brings_it_back()
+    {
+        var seed = await SeedAsync();
+        var (customer, subscription, payer) = await PayingAsync(seed.TenantId);
+        using var admin = await Api.SignedInAsync(seed.TenantId, MemberRole.TenantAdmin);
+        using var coordinator = await Api.SignedInAsync(seed.TenantId, MemberRole.Coordinator);
+        Assert.Empty(await RemindAsync(payer));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostApiAsync("/api/account/billing/card", new { })).StatusCode); // nothing overdue
+
+        void Stripe(string status) => Api.Stripe.Subscriptions[subscription] = Api.Stripe.Subscriptions[subscription] with { Status = status };
+        Stripe("past_due");
+        var failed = new StripeNotice($"evt_{Guid.NewGuid():N}", "invoice.payment_failed", CustomerId: customer, SubscriptionId: subscription, InvoiceId: $"in_{Guid.NewGuid():N}", AmountDue: 64.90m);
+        await NoticeAsync(failed);
+        var first = (await TenantAsync(seed.TenantId)).PaymentStoppedAt;
+        await NoticeAsync(failed with { InvoiceId = $"in_{Guid.NewGuid():N}" }); // the next retry fails too: the two weeks still count from the first
+        Assert.Equal(first, (await TenantAsync(seed.TenantId)).PaymentStoppedAt);
+
+        var link = Assert.Single(await RemindAsync(payer)).Split("Update your card: ")[1].Split('\n')[0].Trim();
+        Assert.Single(await RemindAsync(payer));
+        Assert.True((await AddClientAsync(coordinator)).IsSuccessStatusCode);
+        await StoppedAsync(seed.TenantId, 7.5);
+        Assert.Equal(2, (await RemindAsync(payer)).Count);
+        await StoppedAsync(seed.TenantId, 14.1);
+        Assert.Equal(3, (await RemindAsync(payer)).Count);
+        Assert.Equal(3, (await RemindAsync(payer)).Count);
+
+        var refused = await AddClientAsync(coordinator);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("plan has stopped", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await coordinator.GetAsync("/api/clients")).StatusCode);
+        Assert.Equal(("Stopped", true), ((await coordinator.GetFromJsonAsync<TrialSeen>("/api/account/billing"))! is var c ? (c.Status, c.ViewOnly) : default));
+
+        // Only an admin can replace the card in the app; the email's button needs no sign-in.
+        Assert.Equal(HttpStatusCode.Forbidden, (await coordinator.PostApiAsync("/api/account/billing/card", new { })).StatusCode);
+        Assert.Equal($"https://card.stripe.test/{customer}", (await (await admin.PostApiAsync("/api/account/billing/card", new { })).Content.ReadFromJsonAsync<Started>())!.Url);
+        using var visitor = Api.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        var path = new Uri(link).PathAndQuery;
+        Assert.Equal($"https://card.stripe.test/{customer}", (await visitor.GetAsync(path)).Headers.Location!.ToString());
+        var back = new Uri(Api.Stripe.CardUpdates.Last(u => u.Customer == customer).DoneUrl).PathAndQuery;
+
+        // The bank says no, then yes.
+        Api.Stripe.Declined[customer] = true;
+        Assert.Equal("/card?state=declined", (await visitor.GetAsync(back)).Headers.Location!.ToString());
+        Assert.False((await AddClientAsync(coordinator)).IsSuccessStatusCode);
+        Api.Stripe.Declined.TryRemove(customer, out _);
+        Assert.Equal("/usage?card=paid", (await visitor.GetAsync(back + "?from=usage")).Headers.Location!.ToString());
+        var paid = await TenantAsync(seed.TenantId);
+        Assert.Equal((SubscriptionStatus.Active, null, TrialReminder.None), (paid.Subscription, paid.PaymentStoppedAt, paid.TrialReminder));
+        Assert.True((await AddClientAsync(coordinator)).IsSuccessStatusCode);
+
+        // Opened again, or by someone guessing: nothing is charged.
+        var tries = Api.Stripe.Retried.Count(r => r == customer);
+        Assert.Equal("/card?state=paid", (await visitor.GetAsync(back)).Headers.Location!.ToString());
+        Assert.Equal("/card?state=used", (await visitor.GetAsync($"/pay/{new string('x', 43)}/retry")).Headers.Location!.ToString());
+        Assert.Equal(tries, Api.Stripe.Retried.Count(r => r == customer));
+
+        // A failure notice that turns up late, after it was paid, changes nothing; and a missed "it's paid" is found by asking.
+        await NoticeAsync(failed);
+        Assert.Equal(SubscriptionStatus.Active, (await TenantAsync(seed.TenantId)).Subscription);
+        Stripe("past_due");
+        await NoticeAsync(failed with { InvoiceId = $"in_{Guid.NewGuid():N}" });
+        await StoppedAsync(seed.TenantId, 20);
+        Stripe("active");
+        Assert.Equal(3, (await RemindAsync(payer)).Count);
+        Assert.Equal(SubscriptionStatus.Active, (await TenantAsync(seed.TenantId)).Subscription);
+    }
+
+    [Fact]
+    public async Task A_cancelled_plan_has_two_weeks_then_view_only_and_can_be_started_again_or_given_longer()
+    {
+        var seed = await SeedAsync();
+        var (customer, subscription, payer) = await PayingAsync(seed.TenantId);
+        using var admin = await Api.SignedInAsync(seed.TenantId, MemberRole.TenantAdmin);
+        await NoticeAsync(new StripeNotice($"evt_{Guid.NewGuid():N}", "customer.subscription.deleted", CustomerId: customer, SubscriptionId: subscription, Status: "canceled"));
+        var email = Assert.Single(await RemindAsync(payer));
+        Assert.Contains("plan has ended", email);
+        Assert.Contains("Add your card: ", email);
+        Assert.True((await AddClientAsync(admin)).IsSuccessStatusCode);
+        Assert.True((await admin.GetFromJsonAsync<TrialSeen>("/api/account/billing"))!.CanUpgrade);
+
+        await StoppedAsync(seed.TenantId, 14.1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await AddClientAsync(admin)).StatusCode);
+        using (var scope = Api.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<OperatorAlerts>().CheckAsync(CancellationToken.None);
+        await using (var context = db.ContextFor(seed.TenantId))
+            Assert.Contains(await context.OperatorAlerts.ToListAsync(), a => a.Title == "Now view only: plan ended" && a.ClearedAt == null);
+
+        // An operator gives them longer: a trial again, with no card, that ends like any other.
+        var (ops, _) = await Api.SignedInOperatorAsync();
+        using var _ops = ops;
+        Assert.Equal(HttpStatusCode.NoContent, (await ops.PutApiAsync($"/api/ops/tenants/{seed.TenantId}/trial", new { endsOn = DateTime.UtcNow.AddDays(20).ToString("yyyy-MM-dd") })).StatusCode);
+        var longer = await TenantAsync(seed.TenantId);
+        Assert.Equal((true, false, null), (longer.TrialWithoutCard, longer.HasLiveSubscription, longer.PaymentStoppedAt));
+        Assert.True((await AddClientAsync(admin)).IsSuccessStatusCode);
+
+        // Or they add a card and carry on.
+        await NoticeAsync(Completed(seed.TenantId, $"sub_{Guid.NewGuid():N}", customer, "Small", "Monthly"));
+        Assert.Null((await TenantAsync(seed.TenantId)).ViewOnlyFrom);
+    }
+
+    [Fact]
+    public void A_plan_stripe_cancels_for_not_being_paid_does_not_start_another_two_weeks()
+    {
+        var day = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var business = new Tenant("Example Bloodstock");
+        business.SubscriptionChanged("sub_1", SubscriptionStatus.PastDue, null, day);
+        business.SubscriptionChanged("sub_1", SubscriptionStatus.Cancelled, null, day.AddDays(10));
+        Assert.Equal(day.AddDays(14), business.ViewOnlyFrom);
+        business.SubscriptionChanged("sub_1", SubscriptionStatus.Active, null, day.AddDays(11));
+        Assert.Null(business.ViewOnlyFrom);
+    }
+
     [Fact]
     public void Stripe_is_never_given_a_trial_end_it_would_refuse()
     {

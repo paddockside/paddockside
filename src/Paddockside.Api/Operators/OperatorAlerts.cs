@@ -148,6 +148,12 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
             found.Add(new(OperatorAlertKind.TrialEnding, $"Trial{stage}:{trialEnds:yyyy-MM-dd}", title, detail));
         }
 
+        if (business.PaymentStoppedAt is { } stopped && business.IsViewOnly(now))
+            found.Add(new(OperatorAlertKind.TrialEnding, $"StoppedViewOnly:{stopped:yyyy-MM-dd}", business.Subscription == SubscriptionStatus.PastDue ? "Now view only: payment overdue" : "Now view only: plan ended",
+                business.Subscription == SubscriptionStatus.PastDue
+                    ? $"Their payment has been overdue since {BillingEndpoints.Day(stopped)}. Their staff can look but not send or change anything until it's paid."
+                    : $"Their plan stopped being paid on {BillingEndpoints.Day(stopped)}. Their staff can look but not send or change anything until a card is added."));
+
         if (stuck > 0)
             found.Add(new(OperatorAlertKind.Stuck, $"Stuck:{startOfToday:yyyy-MM-dd}", "Emails stuck waiting to go",
                 $"{stuck:N0} emails have been waiting to go for over an hour."));

@@ -33,7 +33,7 @@ public enum OperatorAlertKind
     /// <summary>The business cancelled its subscription.</summary>
     Cancelled,
 
-    /// <summary>A free trial in its last week, or over, with no card added.</summary>
+    /// <summary>A free trial in its last week, or over, with no card added; or view only because payment stopped.</summary>
     TrialEnding,
 
     /// <summary>A business added its card and is paying, or will be when its trial ends.</summary>

@@ -5,7 +5,7 @@
 
 @*
     For an admin (David, 4 and 30 Dec 2026): a line across the top in the last week of the free trial, saying the card will be
-    charged or that one is needed, and whenever a payment has failed. Once a trial has ended with no card, all staff see it. Hidden on the Plan and usage page,
+    charged or that one is needed, and whenever a payment has failed or the plan has ended. Once a business is view only, all staff see it. Hidden on the Plan and usage page,
     which says the same with the way to fix it.
 *@
 @if (_billing is { } b && !_hidden && !OnUsage)
@@ -13,22 +13,30 @@
     @if (Admin && b.Status == "PastDue")
     {
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-status-danger-bg px-4 py-2 text-small text-status-danger-fg sm:px-6" role="status">
-            <span class="font-strong">Your last payment to Paddockside didn't go through. Update your card so nothing is interrupted.</span>
+            <span class="font-strong">@(b.ViewOnly ? "Your payment to Paddockside is overdue, so you can look but not send or change anything. Nothing has been deleted." : $"Your last payment to Paddockside didn't go through. Everything still works until {b.ViewOnlyFrom}.")</span>
             <a href="usage" class="underline underline-offset-4">Update your card</a>
         </div>
     }
     else if (b.ViewOnly)
     {
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-status-danger-bg px-4 py-2 text-small text-status-danger-fg sm:px-6" role="status">
-            <span class="font-strong">Your free trial has ended, so you can look but not send or change anything. Nothing has been deleted.</span>
+            <span class="font-strong">@(b.Status == "Trialing" ? "Your free trial has ended" : "Your Paddockside plan has stopped"), so you can look but not send or change anything. Nothing has been deleted.</span>
             @if (Admin)
             {
                 <a href="usage" class="underline underline-offset-4">Add a card to carry on</a>
             }
             else
             {
-                <span>Your admin can add a card.</span>
+                <span>Your admin can put this right.</span>
             }
+        </div>
+    }
+    else if (Admin && b.Status == "Cancelled")
+    {
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-status-warning-bg px-4 py-2 text-small text-status-warning-fg sm:px-6" role="status">
+            <span class="font-strong">Your Paddockside plan has ended. Everything still works until @b.ViewOnlyFrom.</span>
+            <a href="usage" class="underline underline-offset-4">Start it again</a>
+            <button type="button" class="ml-auto underline underline-offset-4" @onclick="() => _hidden = true">Hide</button>
         </div>
     }
     else if (Admin && b is { Status: "Trialing", HasCard: false, DaysLeft: { } left } && left <= RemindDays)

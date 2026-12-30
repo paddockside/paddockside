@@ -34,6 +34,26 @@ public sealed class FakeStripe : IStripeGateway
     public Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken) =>
         Task.FromResult($"https://billing.stripe.test/{customerId}");
 
+    public ConcurrentQueue<(string Customer, string DoneUrl, string BackUrl)> CardUpdates { get; } = new();
+
+    public Task<string> UpdateCardAsync(string customerId, string doneUrl, string backUrl, CancellationToken cancellationToken)
+    {
+        CardUpdates.Enqueue((customerId, doneUrl, backUrl));
+        return Task.FromResult($"https://card.stripe.test/{customerId}");
+    }
+
+    /// <summary>Customers whose bank says no.</summary>
+    public ConcurrentDictionary<string, bool> Declined { get; } = new();
+
+    public ConcurrentQueue<string> Retried { get; } = new();
+
+    public Task PayOverdueAsync(string customerId, string subscriptionId, CancellationToken cancellationToken)
+    {
+        Retried.Enqueue(customerId);
+        if (!Declined.ContainsKey(customerId)) Subscriptions[subscriptionId] = Subscriptions[subscriptionId] with { Status = "active" };
+        return Task.CompletedTask;
+    }
+
     public Task<StripeSubscription?> SubscriptionAsync(string subscriptionId, CancellationToken cancellationToken) =>
         Task.FromResult(Subscriptions.GetValueOrDefault(subscriptionId));
 

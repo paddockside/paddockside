@@ -143,11 +143,27 @@ public sealed class Tenant
     public void SignedUp(string checkoutId, string customerId, string? subscriptionId) =>
         (StripeCheckoutId, StripeCustomerId, StripeSubscriptionId) = (checkoutId, customerId, subscriptionId);
 
-    public void SubscriptionChanged(string? subscriptionId, SubscriptionStatus status, DateTimeOffset? trialEndsAt)
+    public void SubscriptionChanged(string? subscriptionId, SubscriptionStatus status, DateTimeOffset? trialEndsAt, DateTimeOffset now)
     {
         StripeSubscriptionId = subscriptionId ?? StripeSubscriptionId;
-        Subscription = status;
         TrialEndsAt = trialEndsAt ?? TrialEndsAt;
+        Standing(status, now);
+    }
+
+    /// <summary>
+    /// When payment stopped: the first failed payment of a run, or the end of a cancelled plan. A plan Stripe cancels for not
+    /// being paid keeps the day it first failed. Null while all is well.
+    /// </summary>
+    public DateTimeOffset? PaymentStoppedAt { get; private set; }
+
+    private bool PaymentStopped => Subscription is SubscriptionStatus.PastDue or SubscriptionStatus.Cancelled;
+
+    private void Standing(SubscriptionStatus status, DateTimeOffset now)
+    {
+        var wasStopped = PaymentStoppedAt is not null;
+        Subscription = status;
+        PaymentStoppedAt = PaymentStopped ? PaymentStoppedAt ?? now : null;
+        if (wasStopped != PaymentStoppedAt is not null) TrialReminder = TrialReminder.None; // a new run of reminders
     }
 
     /// <summary>
@@ -158,6 +174,7 @@ public sealed class Tenant
     {
         if (HasLiveSubscription) throw new DomainException("They've already added their card, so there's no trial to change.");
         (Subscription, TrialEndsAt, TrialReminder) = (SubscriptionStatus.Trialing, endsAt, TrialReminder.None);
+        (StripeSubscriptionId, PaymentStoppedAt) = (null, null); // a cancelled one is over
     }
 
     /// <summary>No trial and nothing through Stripe: Paddockside invoices them, as for a business on a quote.</summary>
@@ -165,6 +182,7 @@ public sealed class Tenant
     {
         if (HasLiveSubscription) throw new DomainException("They're paying by card. Cancel that in Stripe first.");
         (Subscription, TrialEndsAt, TrialReminder) = (SubscriptionStatus.None, null, TrialReminder.None);
+        (StripeSubscriptionId, PaymentStoppedAt) = (null, null);
     }
 
     /// <summary>A Stripe subscription is running, paid or in what's left of the trial: a card has been added.</summary>
@@ -175,14 +193,15 @@ public sealed class Tenant
     public bool TrialWithoutCard => Subscription == SubscriptionStatus.Trialing && StripeSubscriptionId is null && TrialEndsAt is not null;
 
     /// <summary>
-    /// When its staff can look but not send or change anything: a week after a trial ends with no card (David, 30 Dec 2026).
-    /// Null while that isn't coming. Nothing is ever deleted.
+    /// When its staff can look but not send or change anything: a week after a trial ends with no card, or two weeks after a
+    /// payment fails or a cancelled plan runs out (David, 30 Dec 2026). Null while that isn't coming. Nothing is deleted.
     /// </summary>
-    public DateTimeOffset? ViewOnlyFrom => TrialWithoutCard ? TrialEndsAt!.Value.AddDays(Plans.GraceDays) : null;
+    public DateTimeOffset? ViewOnlyFrom => TrialWithoutCard ? TrialEndsAt!.Value.AddDays(Plans.GraceDays)
+        : PaymentStopped && PaymentStoppedAt is { } stopped ? stopped.AddDays(Plans.UnpaidGraceDays) : null;
 
     public bool IsViewOnly(DateTimeOffset now) => ViewOnlyFrom is { } from && now >= from;
 
-    /// <summary>The last reminder sent about the trial ending.</summary>
+    /// <summary>The last reminder sent about the trial ending, or payment having stopped.</summary>
     public TrialReminder TrialReminder { get; private set; }
 
     public void Reminded(TrialReminder reminder) => TrialReminder = reminder;
@@ -204,7 +223,8 @@ public sealed class Tenant
     public void CardAdded(string checkoutId, string customerId, string subscriptionId, SubscriptionStatus status, DateTimeOffset? trialEndsAt, DateTimeOffset now)
     {
         SignedUp(checkoutId, customerId, subscriptionId);
-        (Subscription, TrialEndsAt, CardLinkToken) = (status, trialEndsAt ?? TrialEndsAt ?? now, null);
+        (TrialEndsAt, CardLinkToken) = (trialEndsAt ?? TrialEndsAt ?? now, null);
+        Standing(status, now);
     }
 
     public void ExtrasBilled(string month) => ExtrasBilledThrough = month;

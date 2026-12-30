@@ -18,9 +18,9 @@ namespace Paddockside.Api.Legal;
 public static class LegalEndpoints
 {
     /// <summary>The current version of the terms. Change it (and the pages' dates) when the terms change: everyone is asked again.</summary>
-    public const string Version = "2026-12-04";
+    public const string Version = "2026-12-30";
 
-    public const string VersionLabel = "Version 1, 4 December 2026";
+    public const string VersionLabel = "Version 1, 30 December 2026";
 
     /// <summary>Whether people are asked to accept: false until the terms are final.</summary>
     public static bool Ask(IConfiguration configuration) => configuration.GetValue<bool>("Legal:Ask");

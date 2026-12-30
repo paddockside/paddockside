@@ -61,7 +61,7 @@
 
     private string Lead => Billing.ViewOnly ? "Your team can look but not send or change anything. Nothing has been deleted, and it all works again once a card is added."
         : InTrial ? $"Your trial runs until {Billing.TrialEnds}, {Billing.DaysLeft} day{(Billing.DaysLeft == 1 ? "" : "s")} from now. Add a card any time before then and you keep every free day."
-        : Billing.Status == "Cancelled" ? "Your plan was cancelled. Choose one and add a card to start it again."
+        : Billing.Status == "Cancelled" ? $"Your plan has ended. Everything still works until {Billing.ViewOnlyFrom}. Choose a plan and add a card to carry on."
         : $"Everything still works until {Billing.ViewOnlyFrom}. After that your team can look but not send or change anything until you add a card.";
 
     private string FirstPayment => InTrial ? $"First payment {Billing.TrialEnds}." : "First payment today.";

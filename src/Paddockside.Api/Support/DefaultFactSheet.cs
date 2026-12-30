@@ -19,6 +19,7 @@ public static class DefaultFactSheet
 
         The free trial
         - 30 days free, every feature. No card is needed to start. To carry on, add a card under Plan and usage, or from the link we email; the first payment is when the trial ends. We email a reminder a week before. With no card, a week after the trial ends the account becomes view only: nothing is deleted, and adding a card brings it all back.
+        - If a payment fails, or a plan is cancelled and its paid time runs out, everything keeps working for 14 days, then the account becomes view only. We email a button for putting in a new card, which takes the overdue payment straight away.
 
         Signing in
         - Staff sign in at app.paddockside.com.au with their email and password, plus a code from an authenticator app on each new device; devices they trust are remembered for 12 months.

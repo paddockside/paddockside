@@ -14,6 +14,16 @@
             <p>That's everything. Stripe will email a tax invoice each time you're charged, and you can close this page.</p>
             <a href="" class="btn-secondary justify-self-start">Go to Paddockside</a>
             break;
+        case "paid":
+            <h1>Thank you, you're all paid up</h1>
+            <p>Your new card is saved and the overdue payment went through. Everything in Paddockside works as usual, and you can close this page.</p>
+            <a href="" class="btn-secondary justify-self-start">Go to Paddockside</a>
+            break;
+        case "declined":
+            <h1>The payment didn't go through</h1>
+            <p>Your card is saved, but the bank didn't approve the overdue payment. Try a different card by pressing the button in the email again, or ask your bank why.</p>
+            <p>Need a hand? Reply to that email and we'll help.</p>
+            break;
         case "stopped":
             <h1>Your card hasn't been added</h1>
             <p>Nothing has been charged. When you're ready, press the button in the email again.</p>

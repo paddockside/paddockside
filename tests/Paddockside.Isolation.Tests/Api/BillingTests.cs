@@ -88,7 +88,7 @@ public sealed partial class OwnerSignInTests
         {
             var t = await context.Tenants.SingleAsync();
             t.SignedUp($"cs_test_{Guid.NewGuid():N}", customer, subscription);
-            t.SubscriptionChanged(subscription, SubscriptionStatus.Trialing, DateTimeOffset.UtcNow.AddDays(3));
+            t.SubscriptionChanged(subscription, SubscriptionStatus.Trialing, DateTimeOffset.UtcNow.AddDays(3), DateTimeOffset.UtcNow);
             await context.SaveChangesAsync();
         }
 
@@ -114,8 +114,14 @@ public sealed partial class OwnerSignInTests
             Assert.Equal((SubscriptionStatus.Active, PlanSize.Large, BillingCycle.Monthly), (t.Subscription, t.Plan, t.Billing));
         }
 
-        // A payment fails: their status, and a warning for Paddockside.
-        await NoticeAsync(new StripeNotice("evt_2", "invoice.payment_failed", CustomerId: customer, InvoiceId: "in_1", AmountDue: 141.90m));
+        // An invoice for extra emails fails: a warning for Paddockside, but the plan is still paid.
+        await NoticeAsync(new StripeNotice("evt_x", "invoice.payment_failed", CustomerId: customer, InvoiceId: "in_x", AmountDue: 5.50m));
+        Assert.Equal("Active", (await admin.GetFromJsonAsync<BillingSeen>("/api/account/billing"))!.Status);
+        await using (var context = db.ContextFor(seed.TenantId))
+            Assert.Contains(await context.OperatorAlerts.ToListAsync(), a => a.Kind == OperatorAlertKind.PaymentFailed && a.Detail.Contains("extra emails"));
+
+        // A payment for the plan fails: their status, and a warning for Paddockside.
+        await NoticeAsync(new StripeNotice("evt_2", "invoice.payment_failed", CustomerId: customer, SubscriptionId: subscription, InvoiceId: "in_1", AmountDue: 141.90m));
         Assert.Equal("PastDue", (await admin.GetFromJsonAsync<BillingSeen>("/api/account/billing"))!.Status);
         await using (var context = db.ContextFor(seed.TenantId))
             Assert.Contains(await context.OperatorAlerts.ToListAsync(), a => a.Kind == OperatorAlertKind.PaymentFailed && a.Detail.Contains("$141.90"));
@@ -141,7 +147,7 @@ public sealed partial class OwnerSignInTests
         {
             var t = await context.Tenants.SingleAsync();
             t.SignedUp($"cs_test_{Guid.NewGuid():N}", customer, null);
-            t.SubscriptionChanged(null, SubscriptionStatus.Active, DateTimeOffset.UtcNow.AddDays(-60));
+            t.SubscriptionChanged(null, SubscriptionStatus.Active, DateTimeOffset.UtcNow.AddDays(-60), DateTimeOffset.UtcNow);
             await context.SaveChangesAsync();
         }
 
@@ -164,7 +170,7 @@ public sealed partial class OwnerSignInTests
         var trialEnds = monthStart.AddDays(10);
         var business = new Tenant("Example Bloodstock");
         business.SetPlan(PlanSize.Small, BillingCycle.Monthly, 1_000, null, null);
-        business.SubscriptionChanged("sub_1", SubscriptionStatus.Active, trialEnds);
+        business.SubscriptionChanged("sub_1", SubscriptionStatus.Active, trialEnds, monthStart);
 
         // 3,000 emails and 40 texts during the trial, 2,500 emails and 10 texts after it, against 1,000 a month.
         var emails = Enumerable.Range(0, 3_000).Select(i => new UsageEvent(business.Id, monthStart.AddDays(1), UsageKind.Updates))
@@ -175,7 +181,7 @@ public sealed partial class OwnerSignInTests
         Assert.Equal((2, 10), ExtrasBilling.Chargeable(business, usage, monthStart.AddMonths(1)));
 
         // A month that ended before the trial did: nothing.
-        business.SubscriptionChanged("sub_1", SubscriptionStatus.Trialing, monthStart.AddMonths(2));
+        business.SubscriptionChanged("sub_1", SubscriptionStatus.Trialing, monthStart.AddMonths(2), monthStart);
         Assert.Equal((0, 0), ExtrasBilling.Chargeable(business, usage, monthStart.AddMonths(1)));
     }
 }

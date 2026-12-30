@@ -844,6 +844,9 @@ public sealed class PaddocksideApi(HttpClient http)
     /// <summary>Starts adding a card for a plan: Stripe's page to go to.</summary>
     public Task<ApiResult<PortalStarted>> UpgradeAsync(string plan, string billing) => PostAsync<PortalStarted>("api/account/billing/upgrade", new { plan, billing });
 
+    /// <summary>Starts replacing the card after a failed payment: Stripe's page to go to.</summary>
+    public Task<ApiResult<PortalStarted>> UpdateCardAsync() => PostAsync<PortalStarted>("api/account/billing/card", new { });
+
     public Task<ApiResult<LegalStatus>> StaffTermsAsync() => GetAsync<LegalStatus>("api/legal/staff");
 
     public Task<ApiResult<object>> AcceptStaffTermsAsync(string version, bool forBusiness) => PostAsync<object>("api/legal/staff", new { version, forBusiness });
