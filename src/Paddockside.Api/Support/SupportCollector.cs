@@ -13,7 +13,7 @@ namespace Paddockside.Api.Support;
 /// warning goes on the Health page and clears itself when reading works again. Also deletes spam older than 90 days.
 /// </summary>
 public sealed class SupportCollector(ISupportMailbox mailbox, SupportIntake intake, SupportTriage triage, PaddocksideIdentityDbContext identity,
-    PlatformAlertWriter alerts, TimeProvider clock, ILogger<SupportCollector> logger)
+    PlatformAlertWriter alerts, Sales.SalesAlertSignal sales, TimeProvider clock, ILogger<SupportCollector> logger)
 {
     public const int BatchSize = 50;
 
@@ -74,6 +74,7 @@ public sealed class SupportCollector(ISupportMailbox mailbox, SupportIntake inta
             Set(settings, ProblemKey, "", now);
             await identity.SaveChangesAsync(cancellationToken);
             await alerts.ApplyAsync([], [MailboxAlertKind], cancellationToken);
+            if (batch.Mail.Count > 0) sales.Notify(); // any sorted as sales become leads now
             if (batch.Mail.Count > 0) logger.LogInformation("Support mailbox: {Count} new.", batch.Mail.Count);
         }
         finally

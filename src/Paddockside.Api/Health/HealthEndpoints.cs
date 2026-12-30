@@ -134,6 +134,7 @@ public static class HealthEndpoints
         };
         status.AddRange(services.Select(s => new StatusItem(s.Name, s.Level, s.Reason)));
         status.Add(await Support.SupportEndpoints.StatusAsync(identity, supportMailbox, now, cancellationToken));
+        status.Add(await Sales.SalesAlerts.StatusAsync(identity, now, cancellationToken));
 
         return Results.Ok(new HealthPage(Words.Recently(now, now), status, people, security, services,
             new SettingsView(plan.PostmarkPlanEmails, plan.PostmarkPlanUsd, plan.PostmarkOverPer1000Usd, plan.TwilioWarnDays, plan.AzureBudgetAud)));

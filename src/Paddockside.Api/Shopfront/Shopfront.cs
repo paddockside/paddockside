@@ -10,7 +10,7 @@ namespace Paddockside.Api.Site;
 /// <summary>
 /// The shopfront (David, 3 Dec 2026): the marketing site at www.paddockside.com.au, served by this same app whenever the
 /// address starts with "www." (and at /www/ while developing). Its enquiry form posts to /api/enquiry, which files the
-/// enquiry in the support inbox (since 8 Dec 2026; it used to be emailed to Site:EnquiryTo).
+/// enquiry in the support inbox (since 8 Dec 2026) and makes it a sales lead that is texted to the operator (since 30 Dec 2026).
 /// </summary>
 public static class Shopfront
 {
@@ -80,9 +80,10 @@ public static class Shopfront
 
     /// <summary>
     /// Stores the enquiry in the support inbox (David, 8 Dec 2026), where the AI sorts it like any other message; no email is sent
-    /// (it would only come back through support@). Answered from the console like the rest.
+    /// to support@ (it would only come back). It becomes a sales lead first, before the AI and whatever the AI decides: that is
+    /// what texts the operator (30 Dec 2026).
     /// </summary>
-    private static async Task<IResult> SendAsync(Enquiry enquiry, Support.SupportIntake intake, Support.SupportTriage triage, TimeProvider clock,
+    private static async Task<IResult> SendAsync(Enquiry enquiry, Support.SupportIntake intake, Support.SupportTriage triage, Sales.SalesDesk desk, TimeProvider clock,
         ILogger<Enquiry> logger, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrEmpty(enquiry.Website)) return Results.NoContent(); // a form-filling robot; it's told all is well
@@ -92,17 +93,19 @@ public static class Shopfront
         if (email is null || !MailAddress.TryCreate(email, out _)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Add an email address we can reply to.");
 
         var business = Clean(enquiry.Business, 160);
+        var (phone, size) = (Clean(enquiry.Phone, 40), Clean(enquiry.Size, 40));
         var details = string.Join("\n", new[]
         {
             business is null ? null : $"Business: {business}",
-            Clean(enquiry.Phone, 40) is { } phone ? $"Phone: {phone}" : null,
-            Clean(enquiry.Size, 40) is { } size ? $"Horses: {size}" : null,
+            phone is null ? null : $"Phone: {phone}",
+            size is null ? null : $"Horses: {size}",
         }.Where(l => l is not null));
         var subject = $"Website enquiry: {name}{(business is null ? "" : $", {business}")}";
         var text = Clean(enquiry.Message, 3000) ?? "They didn't add a message.";
 
         var filed = await intake.ReceiveAsync(new Support.IncomingSupport(Infrastructure.Identity.SupportSource.Website, name, email, null, subject, text,
             null, null, null, [], clock.GetUtcNow(), Details: details.Length == 0 ? null : details), cancellationToken);
+        await desk.EnquiredAsync(filed.Conversation, new Sales.EnquiryFacts(business, phone, size), Clean(enquiry.Message, 3000), cancellationToken);
         await triage.SortAsync(filed.Conversation.Id, null, cancellationToken);
         logger.LogInformation("Website enquiry from {Name} filed as support #{Number}.", name, filed.Conversation.Number);
         return Results.NoContent();

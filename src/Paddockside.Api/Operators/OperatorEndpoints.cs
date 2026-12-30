@@ -27,7 +27,7 @@ public static class OperatorEndpoints
 
     public sealed record OperatorsPage(IReadOnlyList<OperatorRow> Operators, IReadOnlyList<string> Invited);
 
-    public sealed record NewTenant(string Name, string? Slug, string AdminEmail);
+    public sealed record NewTenant(string Name, string? Slug, string AdminEmail, Guid? LeadId = null);
 
     public sealed record TenantCreated(Guid Id, string Slug, bool InvitationSent, string? Problem);
 
@@ -78,7 +78,7 @@ public static class OperatorEndpoints
 
     /// <summary>Onboards a tenant: creates it and invites its first tenant admin.</summary>
     private static async Task<IResult> CreateTenant(NewTenant request, ClaimsPrincipal user, TenantScopedDb tenants, StaffInvitations invitations,
-        UserManager<Person> users, Audit.AuditLog audit, CancellationToken cancellationToken)
+        UserManager<Person> users, Audit.AuditLog audit, Sales.SalesDesk desk, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
         if (name.Length is < 2 or > Tenant.NameLength) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
@@ -111,6 +111,7 @@ public static class OperatorEndpoints
         var sent = await invitations.SendAsync(tenant.Id, tenant.Name, address, MemberRole.TenantAdmin, inviter!.Id, "Paddockside", cancellationToken);
         await audit.RecordAsync(tenant.Id, "tenant.created", $"Paddockside set up {tenant.Name} and invited {address} as its admin", "Tenant", tenant.Id,
             actor: (inviter.Id, $"Paddockside: {inviter.Email}"), kind: AuditActorKind.Operator, cancellationToken: cancellationToken);
+        await desk.SetUpAsync(tenant.Id, tenant.Name, null, address, request.LeadId, LeadSource.Added, inviter.Email ?? "an operator", cancellationToken);
         return Results.Created($"/api/ops/tenants/{tenant.Id}", new TenantCreated(tenant.Id, tenant.Slug, sent.Sent, sent.Problem));
     }
 

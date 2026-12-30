@@ -129,6 +129,9 @@
     /// <summary>Set by an accepted invitation (/join): the password step is done; go straight to the second factor.</summary>
     [SupplyParameterFromQuery(Name = "continue")] public string? Continue { get; set; }
 
+    /// <summary>The console page a text's link was going to (a new enquiry): only the console's own pages.</summary>
+    [SupplyParameterFromQuery(Name = "return")] public string? Return { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         _phone = await JS.InvokeAsync<bool>("paddockside.isTouch");
@@ -201,7 +204,8 @@
     /// <summary>Staff go to their horses; an operator with no business membership goes to the operator console.</summary>
     private async Task Finish()
     {
-        Navigation.NavigateTo(await Session.RefreshAsync() is null ? "ops" : "today");
+        var staff = await Session.RefreshAsync() is not null;
+        Navigation.NavigateTo(Return?.StartsWith("ops/", StringComparison.Ordinal) == true ? Return : staff ? "today" : "ops");
     }
 
     private async Task Run(Func<Task> action)

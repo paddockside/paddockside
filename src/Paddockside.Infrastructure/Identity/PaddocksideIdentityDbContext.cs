@@ -37,6 +37,10 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<SupportFactSheet> SupportFactSheets => Set<SupportFactSheet>();
 
+    public DbSet<SalesLead> SalesLeads => Set<SalesLead>();
+
+    public DbSet<SalesNote> SalesNotes => Set<SalesNote>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -170,6 +174,38 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasIndex(c => new { c.Status, c.StatusSince });
             b.HasIndex(c => new { c.FromEmail, c.LastMessageAt });
             b.HasMany(c => c.Messages).WithOne().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<SalesLead>().WithMany().HasForeignKey(c => c.LeadId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Sales leads and onboarding (David, 30 Dec 2026).
+        builder.Entity<SalesLead>(b =>
+        {
+            b.HasKey(l => l.Id);
+            b.Property(l => l.Source).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(l => l.Stage).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(l => l.Name).HasMaxLength(SalesLead.NameLength);
+            b.Property(l => l.Business).HasMaxLength(SalesLead.NameLength);
+            b.Property(l => l.Email).HasMaxLength(SalesLead.EmailLength);
+            b.Property(l => l.Phone).HasMaxLength(SalesLead.PhoneLength);
+            b.Property(l => l.Horses).HasMaxLength(SalesLead.HorsesLength);
+            b.Property(l => l.Message).HasMaxLength(SalesLead.MessageLength);
+            b.Property(l => l.NextStep).HasMaxLength(SalesLead.NextStepLength);
+            b.Property(l => l.LostReason).HasMaxLength(SalesLead.LostReasonLength);
+            b.Property(l => l.TextSid).HasMaxLength(SalesLead.SidLength).IsUnicode(false);
+            b.Property(l => l.TextProblem).HasMaxLength(SalesLead.ProblemLength);
+            b.HasIndex(l => new { l.Stage, l.StageSince });
+            b.HasIndex(l => l.Email);
+            b.HasIndex(l => l.TextSid);
+            b.HasIndex(l => l.TenantId);
+            b.HasMany(l => l.Notes).WithOne().HasForeignKey(n => n.LeadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SalesNote>(b =>
+        {
+            b.HasKey(n => n.Id);
+            b.Property(n => n.Text).HasMaxLength(SalesNote.TextLength);
+            b.Property(n => n.By).HasMaxLength(SalesLead.EmailLength);
+            b.HasIndex(n => new { n.LeadId, n.At });
         });
 
         builder.Entity<SupportMessage>(b =>

@@ -36,6 +36,23 @@ public static class SmsText
         return $"{head} {cut.TrimEnd(' ', ',', '.', ';', ':', '-')}... {tail}";
     }
 
+    /// <summary>
+    /// The operator's text about a new enquiry (30 Dec 2026): who, how to reach them, what they asked, and the link to the
+    /// lead. As above, at most three segments, and what they asked is what gets cut.
+    /// </summary>
+    public static string ForEnquiry(string what, string who, string? reach, string? asked, string link)
+    {
+        static string Short(string s, int max) => s.Length > max ? s[..max].TrimEnd() : s;
+        var head = $"{what}: {Short(Plain(who), 110)}.{(string.IsNullOrWhiteSpace(reach) ? "" : $" {Short(Plain(reach), 90)}.")}";
+        var tail = $"Open: {link}";
+        var words = Plain(asked ?? "");
+        var full = words.Length == 0 ? $"{head} {tail}" : $"{head} \"{words}\" {tail}";
+        var limit = Limit(full);
+        if (full.Length <= limit) return full;
+        var room = limit - head.Length - tail.Length - 7; // two spaces, two quotes, "..."
+        return room < 20 ? $"{head} {tail}" : $"{head} \"{words[..room].TrimEnd()}...\" {tail}";
+    }
+
     /// <summary>How many segments a text takes, for the 3-segment rule and the cost count.</summary>
     public static int Segments(string text)
     {

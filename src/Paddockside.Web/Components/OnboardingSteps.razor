@@ -1,0 +1,23 @@
+@* How far a new business has got, read from its account (David, 30 Dec 2026). The first step not done is the one to chase. *@
+<div class="grid gap-3">
+    <p class="text-small">
+        <span class="font-strong">@Steps.Count(s => s.Done) of @Steps.Count done.</span>
+        @if (Steps.FirstOrDefault(s => !s.Done) is { } next)
+        {
+            <text>&#32;Next: @next.Name.ToLowerInvariant(). @next.Detail.</text>
+        }
+    </p>
+    <ol class="grid gap-x-4 gap-y-3 sm:grid-flow-col sm:auto-cols-fr">
+        @foreach (var s in Steps)
+        {
+            <li class="border-l-4 pl-3 text-small sm:border-l-0 sm:border-t-4 sm:pl-0 sm:pt-2 @(s.Done ? "border-status-success-fg" : "border-border-subtle")">
+                <span class="block font-strong">@s.Name<span class="sr-only">@(s.Done ? ", done" : ", not done yet")</span></span>
+                <span class="block text-text-muted">@s.Detail</span>
+            </li>
+        }
+    </ol>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<OnboardingStep> Steps { get; set; } = [];
+}

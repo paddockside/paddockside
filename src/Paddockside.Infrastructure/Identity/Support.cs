@@ -98,6 +98,11 @@ public sealed class SupportConversation
     /// <summary>A website enquiry's form details (business, phone, horses), shown at the top.</summary>
     public string? Details { get; private set; }
 
+    /// <summary>The sales lead this enquiry belongs to (30 Dec 2026); a lead can have several conversations.</summary>
+    public Guid? LeadId { get; private set; }
+
+    public void ForLead(Guid leadId) => LeadId = leadId;
+
     public DateTimeOffset Created { get; private set; }
 
     public DateTimeOffset LastMessageAt { get; private set; }

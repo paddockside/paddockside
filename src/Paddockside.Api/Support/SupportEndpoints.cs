@@ -31,7 +31,7 @@ public static class SupportEndpoints
         string? TextHtml = null);
 
     public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
-        string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, IReadOnlyList<SupportMessageView> Messages);
+        string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, IReadOnlyList<SupportMessageView> Messages, Guid? LeadId = null);
 
     public sealed record SendRequest(string? Text, int? Seen = null, string? TextHtml = null);
 
@@ -104,11 +104,11 @@ public static class SupportEndpoints
         return Results.Ok(new SupportThread(c.Id, c.Number, c.Subject, c.FromName, c.FromEmail, c.Source.ToString(), c.Status.ToString(), KindWords(c.Kind), c.Urgent,
             c.Summary, c.Reason, c.Draft, c.Details, c.TenantName, Words.Recently(c.StatusSince, now),
             c.Messages.OrderBy(m => m.At).Select(m => new SupportMessageView(m.Outgoing, m.Outgoing ? "Paddockside Support" : $"{m.FromName} <{m.FromEmail}>", m.Text,
-                Words.Recently(m.At, now), m.AttachmentNames.Length == 0 ? [] : m.AttachmentNames.Split(", "), m.SentBy, Formatted.Show(m.TextHtml))).ToList()));
+                Words.Recently(m.At, now), m.AttachmentNames.Length == 0 ? [] : m.AttachmentNames.Split(", "), m.SentBy, Formatted.Show(m.TextHtml))).ToList(), c.LeadId));
     }
 
     private static async Task<IResult> Send(Guid id, SendRequest request, ClaimsPrincipal user, PaddocksideIdentityDbContext identity, IEmailSender sender,
-        OwnerEmailRenderer renderer, IOptions<SupportOptions> options, TimeProvider clock, ILogger<SupportRow> logger, CancellationToken cancellationToken)
+        OwnerEmailRenderer renderer, IOptions<SupportOptions> options, Sales.SalesDesk desk, TimeProvider clock, ILogger<SupportRow> logger, CancellationToken cancellationToken)
     {
         var (written, html) = Formatted.Read(request.Text, request.TextHtml);
         var text = written.Trim();
@@ -156,7 +156,11 @@ public static class SupportEndpoints
         var result = await sender.SendAsync(new OutboundEmail(settings.ReplyFrom, settings.ReplyFromName, c.FromEmail, c.FromName, settings.ReplyTo, rendered.Subject,
             rendered.Html, rendered.Text, new Dictionary<string, string> { ["purpose"] = "support-reply", ["support"] = c.Number.ToString() }, TrackOpens: false,
             Headers: headers, ReplyToName: settings.ReplyFromName), cancellationToken);
-        if (result.Accepted) return Results.NoContent();
+        if (result.Accepted)
+        {
+            if (c.LeadId is { } leadId) await desk.AnsweredAsync(leadId, message.SentBy!, CancellationToken.None);
+            return Results.NoContent();
+        }
 
         logger.LogError("Support reply to #{Number} not accepted: {Error}", c.Number, result.Error);
         c.Messages.Remove(message);

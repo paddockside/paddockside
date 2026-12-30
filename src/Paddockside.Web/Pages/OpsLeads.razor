@@ -1,0 +1,272 @@
+@page "/ops/leads"
+@layout OpsLayout
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    Sales leads and onboarding (David, 30 Dec 2026): everyone who has enquired, in the order they need him. New ones first,
+    longest wait at the top, then what's booked, then the businesses being set up and what each still has to do.
+*@
+<PageTitle>Sales · Paddockside</PageTitle>
+
+<div class="grid grid-cols-[minmax(0,1fr)] gap-8">
+    <div class="grid gap-4">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h1>Sales leads and onboarding</h1>
+            <button type="button" class="btn-secondary sm:ml-auto" @onclick="() => _adding = !_adding" aria-expanded="@(_adding ? "true" : "false")">Add a lead</button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        @if (_notice is not null)
+        {
+            <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
+        }
+
+        @if (_page is { } p)
+        {
+            <section aria-label="How you hear about new enquiries" class="grid gap-3 rounded-control px-4 py-3 @(p.Alerts.Mobile is null || !p.Alerts.TextsReady ? "bg-status-warning-bg text-status-warning-fg" : "border border-border-subtle bg-surface-raised")">
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <p>@AlertWords(p.Alerts)</p>
+                    @if (!_alertsOpen)
+                    {
+                        <button type="button" class="min-h-control underline underline-offset-4" @onclick="OpenAlerts">@(p.Alerts.Mobile is null ? "Add your mobile" : "Change")</button>
+                        @if (p.Alerts.Mobile is not null)
+                        {
+                            <button type="button" class="min-h-control underline underline-offset-4" disabled="@_busy" @onclick="TestAsync">Send a test text</button>
+                        }
+                    }
+                </div>
+                @if (_alertsOpen)
+                {
+                    <form class="grid gap-4 text-text-primary sm:grid-cols-2" @onsubmit="SaveAlertsAsync" @onsubmit:preventDefault>
+                        <label class="field"><span class="field-label">Your mobile</span>
+                            <input class="input" type="tel" autocomplete="tel" placeholder="0412 345 678" @bind="_mobile" />
+                        </label>
+                        <label class="field"><span class="field-label">Also email (optional)</span>
+                            <input class="input" type="email" autocomplete="email" @bind="_email" />
+                        </label>
+                        <div class="flex flex-wrap gap-3 sm:col-span-2">
+                            <button type="submit" class="btn-primary" disabled="@_busy">Save</button>
+                            <button type="button" class="btn-secondary" @onclick="() => _alertsOpen = false">Cancel</button>
+                        </div>
+                    </form>
+                }
+            </section>
+        }
+
+        @if (_adding)
+        {
+            <form class="card grid gap-4 sm:grid-cols-2" aria-label="Add a lead" @onsubmit="AddAsync" @onsubmit:preventDefault>
+                <label class="field"><span class="field-label">Name</span><input class="input" maxlength="200" @bind="_new.Name" /></label>
+                <label class="field"><span class="field-label">Business</span><input class="input" maxlength="200" @bind="_new.Business" /></label>
+                <label class="field"><span class="field-label">Phone</span><input class="input" type="tel" maxlength="40" @bind="_new.Phone" /></label>
+                <label class="field"><span class="field-label">Email</span><input class="input" type="email" maxlength="320" @bind="_new.Email" /></label>
+                <label class="field"><span class="field-label">How many horses</span><input class="input" maxlength="40" @bind="_new.Horses" /></label>
+                <label class="field"><span class="field-label">What they want</span><input class="input" maxlength="3000" @bind="_new.Message" /></label>
+                <div class="flex flex-wrap gap-3 sm:col-span-2">
+                    <button type="submit" class="btn-primary" disabled="@_busy">Add lead</button>
+                    <button type="button" class="btn-secondary" @onclick="() => _adding = false">Cancel</button>
+                </div>
+            </form>
+        }
+    </div>
+
+    @if (_page is null)
+    {
+        @if (_error is null)
+        {
+            <p class="text-text-muted">Opening…</p>
+        }
+    }
+    else
+    {
+        <section class="grid gap-3" aria-labelledby="new-heading">
+            <h2 id="new-heading">New enquiries@(Count("New"))</h2>
+            @if (!In("New").Any())
+            {
+                <p class="text-text-muted">No one is waiting to hear from you.</p>
+            }
+            <ul class="grid gap-3">
+                @foreach (var l in In("New"))
+                {
+                    <li class="card grid gap-2 border-l-4 @(l.Late ? "border-l-status-danger-fg" : "border-l-status-warning-fg")">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                            <a href="ops/leads/@l.Id" class="text-title font-heading underline-offset-4 hover:underline">@Who(l)</a>
+                            <span class="text-small @(l.Late ? "font-strong text-status-danger-fg" : "text-text-muted")">@l.Arrived@(l.Late ? ", still waiting" : "")</span>
+                        </div>
+                        @if (l.Horses is not null)
+                        {
+                            <p class="text-small text-text-muted">@l.Horses horses</p>
+                        }
+                        @if (l.Message is not null)
+                        {
+                            <p class="line-clamp-3 max-w-prose whitespace-pre-line break-words">@l.Message</p>
+                        }
+                        @if (l.AlertProblem is not null)
+                        {
+                            <p class="text-small text-status-danger-fg">You weren't texted about this one. @l.AlertProblem</p>
+                        }
+                        <div class="flex flex-wrap items-center gap-3">
+                            @if (l.Phone is not null)
+                            {
+                                <a href="tel:@Dial(l.Phone)" class="btn-primary">Call @l.Phone</a>
+                            }
+                            <a href="ops/leads/@l.Id" class="btn-secondary">Open</a>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        <section class="grid gap-3" aria-labelledby="talking-heading">
+            <h2 id="talking-heading">In conversation@(Count("Contacted", "Walkthrough"))</h2>
+            @if (!In("Contacted", "Walkthrough").Any())
+            {
+                <p class="text-text-muted">Leads you've answered show here, with what happens next.</p>
+            }
+            else
+            {
+                <ul class="card grid gap-0 py-1">
+                    @foreach (var l in In("Walkthrough", "Contacted"))
+                    {
+                        <li class="grid gap-x-4 gap-y-1 border-b border-border-subtle py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-baseline">
+                            <a href="ops/leads/@l.Id" class="font-strong underline-offset-4 hover:underline">@Who(l)</a>
+                            <span class="text-small">
+                                @if (l.NextStep is not null)
+                                {
+                                    <span class="@(l.NextStepDue ? "font-strong text-status-warning-fg" : "")">@(l.NextStepOn is null ? "" : $"{l.NextStepOn}: ")@l.NextStep</span>
+                                }
+                                else
+                                {
+                                    <span class="text-text-muted">No next step set</span>
+                                }
+                                @if (l.WaitingReply)
+                                {
+                                    <span class="block font-strong text-status-warning-fg">They've written back</span>
+                                }
+                            </span>
+                            <span class="text-small text-text-muted">@(l.Stage == "Walkthrough" ? "Walkthrough" : "Contacted")</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section class="grid gap-3" aria-labelledby="onboarding-heading">
+            <h2 id="onboarding-heading">Onboarding@(Count("Onboarding"))</h2>
+            @if (!In("Onboarding").Any())
+            {
+                <p class="text-text-muted">Businesses being set up show here, with what each has done so far.</p>
+            }
+            <ul class="grid gap-3">
+                @foreach (var l in In("Onboarding"))
+                {
+                    <li class="card grid gap-3">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                            <a href="ops/leads/@l.Id" class="font-strong underline-offset-4 hover:underline">@(l.Business ?? l.Name)</a>
+                            @if (l.NextStep is not null)
+                            {
+                                <span class="text-small @(l.NextStepDue ? "font-strong text-status-warning-fg" : "text-text-muted")">@(l.NextStepOn is null ? "" : $"{l.NextStepOn}: ")@l.NextStep</span>
+                            }
+                        </div>
+                        @if (l.Onboarding is { } steps)
+                        {
+                            <OnboardingSteps Steps="steps" />
+                        }
+                        else
+                        {
+                            <p class="text-small text-text-muted">Their business isn't set up on Paddockside yet. Open the lead to set it up.</p>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+
+        @foreach (var (stage, title) in new[] { ("Live", "Up and running"), ("Lost", "Not going ahead") })
+        {
+            @if (In(stage).Any())
+            {
+                <details>
+                    <summary class="cursor-pointer underline underline-offset-4">@title (@In(stage).Count())</summary>
+                    <ul class="mt-3 grid gap-2">
+                        @foreach (var l in In(stage))
+                        {
+                            <li><a href="ops/leads/@l.Id" class="underline underline-offset-4">@Who(l)</a>@if (l.LostReason is not null)
+                            {
+                                <span class="text-text-muted">: @l.LostReason</span>
+                            }</li>
+                        }
+                    </ul>
+                </details>
+            }
+        }
+    }
+</div>
+
+@code {
+    private LeadsPage? _page;
+    private NewLead _new = new();
+    private string? _error, _notice, _mobile, _email;
+    private bool _busy, _adding, _alertsOpen;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.LeadsAsync();
+        if (result.Status == System.Net.HttpStatusCode.Unauthorized) { Navigation.NavigateTo("sign-in?return=ops/leads"); return; }
+        if (result.Succeeded) _page = result.Value;
+        else _error = result.Error;
+    }
+
+    private IEnumerable<LeadRow> In(params string[] stages) => stages.SelectMany(s => _page!.Rows.Where(r => r.Stage == s));
+
+    private string Count(params string[] stages) => In(stages).Count() is var n && n > 0 ? $" ({n})" : "";
+
+    public static string Who(LeadRow l) => l.Business is null ? l.Name : $"{l.Name}, {l.Business}";
+
+    /// <summary>"today, 9:40 am" inside a sentence; a day's name keeps its capital.</summary>
+    public static string Inline(string when) => when.StartsWith("Today") || when.StartsWith("Yesterday") ? char.ToLowerInvariant(when[0]) + when[1..] : when;
+
+    public static string Dial(string phone) => new(phone.Where(c => char.IsAsciiDigit(c) || c == '+').ToArray());
+
+    private static string AlertWords(LeadAlerts a) =>
+        !a.TextsReady ? "Text messages aren't set up, so new enquiries can't be texted to you."
+        : a.Mobile is null ? "New enquiries aren't being texted to anyone yet."
+        : $"New enquiries are texted to {a.Mobile}{(a.Email is null ? "" : $" and emailed to {a.Email}")}.";
+
+    private void OpenAlerts() =>
+        (_alertsOpen, _mobile, _email) = (true, _page!.Alerts.Mobile, _page.Alerts.Mobile is null ? _page.Alerts.Email ?? _page.Alerts.SuggestedEmail : _page.Alerts.Email);
+
+    private Task SaveAlertsAsync() => Run(async () =>
+    {
+        var saved = await Api.SaveLeadAlertsAsync(_mobile, _email);
+        if (!saved.Succeeded) { _error = saved.Error; return; }
+        (_alertsOpen, _notice) = (false, string.IsNullOrWhiteSpace(_mobile) ? "Saved. New enquiries won't be texted." : "Saved. Send a test text to check it reaches you.");
+    });
+
+    private Task TestAsync() => Run(async () =>
+    {
+        var sent = await Api.TestLeadAlertsAsync();
+        if (sent.Succeeded) _notice = $"Test text sent to {_page!.Alerts.Mobile}. It should arrive within a minute.";
+        else _error = sent.Error;
+    });
+
+    private Task AddAsync() => Run(async () =>
+    {
+        var added = await Api.AddLeadAsync(_new);
+        if (!added.Succeeded) { _error = added.Error; return; }
+        (_adding, _notice, _new) = (false, $"{_new.Name} added.", new());
+    });
+
+    private async Task Run(Func<Task> change)
+    {
+        (_busy, _error, _notice) = (true, null, null);
+        await change();
+        await LoadAsync();
+        _busy = false;
+    }
+}

@@ -377,6 +377,147 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.ToTable("RememberedDevices", "identity");
                 });
 
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.SalesLead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Business")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<DateTimeOffset?>("EmailNextTry")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("EmailOwed")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("EmailTries")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("EmailedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Horses")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("LastEnquiryAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LostReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(3000)
+                        .HasColumnType("nvarchar(3000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("NextStep")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateOnly?>("NextStepOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<DateTimeOffset>("StageSince")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("TextNextTry")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("TextOwed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("TextProblem")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("TextSid")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("TextTries")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("TextedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TextSid");
+
+                    b.HasIndex("Stage", "StageSince");
+
+                    b.ToTable("SalesLeads", "identity");
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.SalesNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<Guid>("LeadId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LeadId", "At");
+
+                    b.ToTable("SalesNotes", "identity");
+                });
+
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.ServiceSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -684,6 +825,9 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                     b.Property<DateTimeOffset>("LastMessageAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("LeadId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Number")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
@@ -731,6 +875,8 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                         .HasColumnType("bit");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LeadId");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -883,6 +1029,15 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.SalesNote", b =>
+                {
+                    b.HasOne("Paddockside.Infrastructure.Identity.SalesLead", null)
+                        .WithMany("Notes")
+                        .HasForeignKey("LeadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.StaffDevice", b =>
                 {
                     b.HasOne("Paddockside.Infrastructure.Identity.Person", null)
@@ -890,6 +1045,14 @@ namespace Paddockside.Infrastructure.Identity.Migrations
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.SupportConversation", b =>
+                {
+                    b.HasOne("Paddockside.Infrastructure.Identity.SalesLead", null)
+                        .WithMany()
+                        .HasForeignKey("LeadId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.SupportMessage", b =>
@@ -904,6 +1067,11 @@ namespace Paddockside.Infrastructure.Identity.Migrations
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.Person", b =>
                 {
                     b.Navigation("Memberships");
+                });
+
+            modelBuilder.Entity("Paddockside.Infrastructure.Identity.SalesLead", b =>
+                {
+                    b.Navigation("Notes");
                 });
 
             modelBuilder.Entity("Paddockside.Infrastructure.Identity.SupportConversation", b =>

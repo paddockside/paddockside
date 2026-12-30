@@ -1,0 +1,248 @@
+@page "/ops/leads/{Id:guid}"
+@layout OpsLayout
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    One lead (David, 30 Dec 2026): how to reach them, what they asked, how far they've got and what happens next. The text about
+    a new enquiry opens this page, usually on a phone, so calling them comes first.
+*@
+<PageTitle>@(_view is null ? "Lead" : OpsLeads.Who(_view.Lead)) · Paddockside</PageTitle>
+
+<div class="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <a href="ops/leads" class="text-small underline underline-offset-4">Back to Sales</a>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_notice is not null)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
+    }
+
+    @if (_view is not { } v)
+    {
+        @if (_error is null)
+        {
+            <p class="text-text-muted">Opening…</p>
+        }
+    }
+    else
+    {
+        var l = v.Lead;
+        <header class="grid gap-3">
+            <div class="grid gap-1">
+                <h1 class="break-words">@OpsLeads.Who(l)</h1>
+                <p class="text-small text-text-muted">
+                    @SourceWords(v.Source) @OpsLeads.Inline(l.Arrived).@(l.Horses is null ? "" : $" {l.Horses} horses.")@(v.Announced is null ? "" : $" {v.Announced}.")
+                </p>
+                @if (l.AlertProblem is not null)
+                {
+                    <p class="text-small text-status-danger-fg">You weren't texted about this one. @l.AlertProblem</p>
+                }
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+                @if (l.Phone is not null)
+                {
+                    <a href="tel:@OpsLeads.Dial(l.Phone)" class="btn-primary">Call @l.Phone</a>
+                }
+                @if (v.Conversations.FirstOrDefault(c => c.Status is not "Spam") is { } latest)
+                {
+                    <a href="ops/inbox/@latest.Id" class="btn-secondary">Reply by email</a>
+                }
+                else if (l.Email is not null)
+                {
+                    <a href="mailto:@l.Email" class="btn-secondary">Email @l.Email</a>
+                }
+                <button type="button" class="btn-link" aria-expanded="@(_editing ? "true" : "false")" @onclick="StartEdit">Change details</button>
+            </div>
+        </header>
+
+        @if (_editing)
+        {
+            <form class="card grid gap-4 sm:grid-cols-2" aria-label="Change details" @onsubmit="SaveDetailsAsync" @onsubmit:preventDefault>
+                <label class="field"><span class="field-label">Name</span><input class="input" maxlength="200" @bind="_edit.Name" /></label>
+                <label class="field"><span class="field-label">Business</span><input class="input" maxlength="200" @bind="_edit.Business" /></label>
+                <label class="field"><span class="field-label">Phone</span><input class="input" type="tel" maxlength="40" @bind="_edit.Phone" /></label>
+                <label class="field"><span class="field-label">Email</span><input class="input" type="email" maxlength="320" @bind="_edit.Email" /></label>
+                <label class="field"><span class="field-label">How many horses</span><input class="input" maxlength="40" @bind="_edit.Horses" /></label>
+                <div class="flex flex-wrap gap-3 sm:col-span-2">
+                    <button type="submit" class="btn-primary" disabled="@_busy">Save details</button>
+                    <button type="button" class="btn-secondary" @onclick="() => _editing = false">Cancel</button>
+                </div>
+            </form>
+        }
+
+        @if (l.Message is not null)
+        {
+            <blockquote class="max-w-prose whitespace-pre-line break-words border-l-4 border-border-strong pl-4">@l.Message</blockquote>
+        }
+
+        <section class="card grid gap-6" aria-labelledby="progress-heading">
+            <div class="grid gap-3">
+                <h2 id="progress-heading">Where they're up to</h2>
+                <div class="flex flex-wrap gap-2" role="group" aria-label="Stage">
+                    @foreach (var (key, label) in Stages)
+                    {
+                        <button type="button" aria-pressed="@(l.Stage == key ? "true" : "false")" disabled="@_busy" @onclick="() => MoveAsync(key)"
+                                class="min-h-control rounded-control border px-3 text-small @(l.Stage == key ? "border-action-primary-bg bg-action-primary-bg font-strong text-action-primary-fg" : "border-border-subtle bg-surface-raised")">@label</button>
+                    }
+                </div>
+                @if (_losing)
+                {
+                    <form class="flex flex-wrap items-end gap-3" @onsubmit="LoseAsync" @onsubmit:preventDefault>
+                        <label class="field grow"><span class="field-label">Why not? (optional)</span><input class="input" maxlength="200" @bind="_reason" /></label>
+                        <button type="submit" class="btn-primary" disabled="@_busy">Mark as not going ahead</button>
+                        <button type="button" class="btn-secondary" @onclick="() => _losing = false">Cancel</button>
+                    </form>
+                }
+                <p class="text-small text-text-muted">Since @OpsLeads.Inline(v.StageSince)@(l.LostReason is null ? "" : $". {l.LostReason}")</p>
+            </div>
+
+            @if (l.Stage is not "Live" and not "Lost")
+            {
+                <form class="grid gap-3 border-t border-border-subtle pt-6 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end" @onsubmit="SaveNextAsync" @onsubmit:preventDefault>
+                    <label class="field"><span class="field-label">What happens next</span><input class="input" maxlength="200" placeholder="Walkthrough at 10 am" @bind="_next" /></label>
+                    <label class="field"><span class="field-label">Day</span><input class="input" type="date" @bind="_nextOn" /></label>
+                    <button type="submit" class="btn-secondary" disabled="@_busy">Save next step</button>
+                </form>
+            }
+        </section>
+
+        @if (l.Onboarding is { } steps)
+        {
+            <section class="card grid gap-3" aria-labelledby="onboarding-heading">
+                <h2 id="onboarding-heading">Onboarding</h2>
+                <OnboardingSteps Steps="steps" />
+                @if (steps.All(s => s.Done))
+                {
+                    <div><button type="button" class="btn-primary" disabled="@_busy" @onclick="@(() => MoveAsync("Live"))">Mark as up and running</button></div>
+                }
+            </section>
+        }
+        else if (v.TenantName is null && l.Stage is not "Lost" and not "New")
+        {
+            <section class="card grid gap-4" aria-labelledby="setup-heading">
+                <h2 id="setup-heading">Set up their business</h2>
+                <p class="text-small text-text-muted">When they've said yes. This makes their business on Paddockside and emails them an invitation to join as its admin.</p>
+                <form class="grid gap-4 sm:grid-cols-2" @onsubmit="SetUpAsync" @onsubmit:preventDefault>
+                    <label class="field"><span class="field-label">Business name</span><input class="input" maxlength="200" @bind="_business" /></label>
+                    <label class="field"><span class="field-label">Short name</span><input class="input" @bind="_slug" placeholder="e.g. laureloak" />
+                        <span class="field-hint">Letters and digits; their email addresses end in this. Leave it empty to make one from the name.</span></label>
+                    <label class="field sm:col-span-2"><span class="field-label">Their admin's email</span><input class="input" type="email" @bind="_admin" /></label>
+                    <button type="submit" class="btn-primary justify-self-start" disabled="@_busy">Create and send the invitation</button>
+                </form>
+            </section>
+        }
+
+        <section class="grid gap-3" aria-labelledby="notes-heading">
+            <h2 id="notes-heading">Notes</h2>
+            <form class="grid gap-3" @onsubmit="AddNoteAsync" @onsubmit:preventDefault>
+                <label><span class="sr-only">Add a note</span><textarea class="input min-h-[6rem] py-3" maxlength="2000" placeholder="What you talked about" @bind="_note"></textarea></label>
+                <div><button type="submit" class="btn-secondary" disabled="@_busy">Add note</button></div>
+            </form>
+            <ul class="grid gap-3">
+                @foreach (var n in v.Notes)
+                {
+                    <li class="border-t border-border-subtle pt-3">
+                        <p class="max-w-prose whitespace-pre-line break-words">@n.Text</p>
+                        <p class="text-small text-text-muted">@n.At, @n.By</p>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        @if (v.Conversations.Count > 0)
+        {
+            <section class="grid gap-2" aria-labelledby="mail-heading">
+                <h2 id="mail-heading">Emails with them</h2>
+                <ul class="grid gap-2">
+                    @foreach (var c in v.Conversations)
+                    {
+                        <li><a href="ops/inbox/@c.Id" class="underline underline-offset-4">@c.Subject</a> <span class="text-small text-text-muted">@c.Last</span></li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly (string Key, string Label)[] Stages =
+        [("New", "New"), ("Contacted", "Contacted"), ("Walkthrough", "Walkthrough"), ("Onboarding", "Onboarding"), ("Live", "Up and running"), ("Lost", "Not going ahead")];
+
+    [Parameter] public Guid Id { get; set; }
+
+    private LeadView? _view;
+    private NewLead _edit = new();
+    private string? _error, _notice, _next, _note, _reason, _business, _slug, _admin;
+    private DateOnly? _nextOn;
+    private bool _busy, _editing, _losing;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+        if (_view is { } v) (_business, _admin) = (v.Lead.Business, v.Lead.Email);
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.LeadAsync(Id);
+        if (result.Status == System.Net.HttpStatusCode.Unauthorized) { Navigation.NavigateTo($"sign-in?return=ops/leads/{Id}"); return; }
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _view = result.Value!;
+        (_next, _nextOn) = (_view.Lead.NextStep, _view.NextStepDate);
+    }
+
+    private static string SourceWords(string source) => source switch
+    {
+        "Website" => "Enquired on the website", "Email" => "Emailed", "SignUp" => "Signed up on the website", _ => "Added",
+    };
+
+    private void StartEdit()
+    {
+        var l = _view!.Lead;
+        _edit = new() { Name = l.Name, Business = l.Business, Email = l.Email, Phone = l.Phone, Horses = l.Horses };
+        _editing = !_editing;
+    }
+
+    private Task SaveDetailsAsync() => Run(() => Api.ChangeLeadAsync(Id, _edit), "Details saved.", () => _editing = false);
+
+    private Task SaveNextAsync() => Run(() => Api.PlanLeadAsync(Id, _next, _nextOn), "Next step saved.");
+
+    private Task AddNoteAsync() => Run(() => Api.NoteLeadAsync(Id, _note), "Note added.", () => _note = null);
+
+    private Task MoveAsync(string stage)
+    {
+        if (stage == "Lost") { (_losing, _reason) = (true, null); return Task.CompletedTask; }
+        _losing = false;
+        return Run(() => Api.MoveLeadAsync(Id, stage, null), $"Moved to {Stages.First(s => s.Key == stage).Label}.");
+    }
+
+    private Task LoseAsync() => Run(() => Api.MoveLeadAsync(Id, "Lost", _reason), "Marked as not going ahead.", () => _losing = false);
+
+    private async Task SetUpAsync()
+    {
+        TenantCreated? made = null;
+        await Run(async () =>
+        {
+            var result = await Api.CreateTenantAsync(_business ?? "", _slug, _admin ?? "", Id);
+            made = result.Value;
+            return new ApiResult<object>(null, result.Error, result.Status);
+        }, null);
+        if (made is not null)
+            _notice = made.InvitationSent ? $"{_business} is set up as '{made.Slug}', and {_admin} has been invited as its admin." : $"{_business} is set up, but {made.Problem}";
+    }
+
+    private async Task Run(Func<Task<ApiResult<object>>> change, string? done, Action? then = null)
+    {
+        (_busy, _error, _notice) = (true, null, null);
+        var result = await change();
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        then?.Invoke();
+        _notice = done;
+        await LoadAsync();
+    }
+}

@@ -12,7 +12,11 @@
         <span class="text-title font-heading">Paddockside · Operator console</span>
         <nav aria-label="Main" class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <a href="ops" class="btn-link">Console</a>
-            <a href="ops/inbox" class="btn-link">Support@if (_supportCount > 0)
+            <a href="ops/leads" class="btn-link"><span>Sales</span>@if (_leadCount > 0)
+            {
+                <span class="ml-1 rounded-control bg-status-warning-bg px-2 text-small tabular-nums text-status-warning-fg" aria-label="@_leadCount new">@_leadCount</span>
+            }</a>
+            <a href="ops/inbox" class="btn-link"><span>Support</span>@if (_supportCount > 0)
             {
                 <span class="ml-1 rounded-control bg-status-warning-bg px-2 text-small tabular-nums text-status-warning-fg" aria-label="@_supportCount waiting on you">@_supportCount</span>
             }</a>
@@ -28,11 +32,13 @@
 </div>
 
 @code {
-    private int _supportCount;
+    private int _supportCount, _leadCount;
 
-    /// <summary>How many support conversations wait on an operator, for the Support link. Read on each page change.</summary>
+    /// <summary>How many new leads and support conversations wait on an operator, for their links. Read on each page change.</summary>
     protected override async Task OnParametersSetAsync()
     {
+        var leads = await Api.LeadCountAsync();
+        if (leads.Succeeded) _leadCount = leads.Value!.Fresh;
         var count = await Api.SupportCountAsync();
         if (count.Succeeded) _supportCount = count.Value!.Needs;
     }

@@ -15,9 +15,11 @@ public sealed class OperatorMail(IEmailSender sender, OwnerEmailRenderer rendere
     public bool CanSend => Address is not null && sender.IsConfigured;
 
     /// <summary>Sends it; false (and logged) when there's nowhere to send it or the provider refused it.</summary>
-    public async Task<bool> SendAsync(string subject, string body, string purpose, string? replyTo, string? replyToName, CancellationToken cancellationToken)
+    /// <param name="sendTo">Somewhere other than <see cref="Address"/>.</param>
+    public async Task<bool> SendAsync(string subject, string body, string purpose, string? replyTo, string? replyToName, CancellationToken cancellationToken,
+        string? sendTo = null)
     {
-        if (Address is not { } to || !sender.IsConfigured)
+        if ((sendTo ?? Address) is not { } to || !sender.IsConfigured)
         {
             logger.LogError("An operator email ({Purpose}) could not be sent: Ops:AlertTo (or Site:EnquiryTo) or email is not set up. Subject: {Subject}", purpose, subject);
             return false;

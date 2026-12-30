@@ -39,6 +39,10 @@
                     <span>, @t.Business</span>
                 }
             </p>
+            @if (t.LeadId is { } lead)
+            {
+                <a href="ops/leads/@lead" class="justify-self-start text-small underline underline-offset-4">Open their sales lead</a>
+            }
         </header>
 
         @* The AI's sort, and where it stands. *@

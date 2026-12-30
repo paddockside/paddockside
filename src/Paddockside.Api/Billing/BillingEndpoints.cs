@@ -178,7 +178,7 @@ public static class BillingEndpoints
 
 /// <summary>What Paddockside does with each notice from Stripe. Every notice can arrive twice, or out of order.</summary>
 public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe, StaffInvitations invitations, OperatorMail mail, AuditLog audit,
-    TimeProvider clock, ILogger<StripeNotices> logger)
+    Sales.SalesDesk desk, TimeProvider clock, ILogger<StripeNotices> logger)
 {
     public async Task HandleAsync(StripeNotice notice, CancellationToken cancellationToken)
     {
@@ -252,6 +252,15 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         await RaiseAsync(tenant, OperatorAlertKind.SignedUp, $"SignedUp:{checkoutId}", "Signed up online",
             $"{tenant.Name} signed up for {Plans.Of(plan).Name} ({billing.ToString().ToLowerInvariant()}). {admin} <{email}> is invited as its admin." +
             (sent.Sent ? "" : $" The invitation didn't send: {sent.Problem}"), cancellationToken);
+
+        try
+        {
+            await desk.SetUpAsync(tenant.Id, tenant.Name, admin, email, null, LeadSource.SignUp, "Stripe", cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            logger.LogError(ex, "{Business} signed up, but couldn't be added to Sales.", tenant.Name); // the sign-up itself stands
+        }
     }
 
     private async Task SubscriptionAsync(StripeNotice notice, CancellationToken cancellationToken)

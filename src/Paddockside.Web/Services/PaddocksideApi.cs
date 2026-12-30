@@ -561,11 +561,41 @@ public sealed record SupportList(SupportCounts Counts, List<SupportRow> Rows, bo
 
 public sealed record SupportCount(int Needs);
 
+// Sales leads and onboarding (David, 30 Dec 2026).
+public sealed record LeadCount(int Fresh);
+
+public sealed record LeadAlerts(string? Mobile, string? Email, bool TextsReady, string SuggestedEmail);
+
+public sealed record OnboardingStep(string Name, bool Done, string Detail);
+
+public sealed record LeadRow(Guid Id, string Name, string? Business, string? Email, string? Phone, string? Horses, string? Message, string Stage, string Arrived, bool Late,
+    string? NextStep, string? NextStepOn, bool NextStepDue, bool WaitingReply, string? LostReason, string? AlertProblem, List<OnboardingStep>? Onboarding);
+
+public sealed record LeadsPage(LeadAlerts Alerts, List<LeadRow> Rows);
+
+public sealed record LeadNote(string Text, string By, string At);
+
+public sealed record LeadConversation(Guid Id, int Number, string Subject, string Status, string Last);
+
+public sealed record LeadView(LeadRow Lead, string Source, string StageSince, DateOnly? NextStepDate, string? Announced, string? TenantName,
+    List<LeadConversation> Conversations, List<LeadNote> Notes);
+
+/// <summary>A lead as typed in: a new one, or changes to one.</summary>
+public sealed class NewLead
+{
+    public string? Name { get; set; }
+    public string? Business { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string? Horses { get; set; }
+    public string? Message { get; set; }
+}
+
 public sealed record SupportMessageView(bool Outgoing, string From, string Text, string At, List<string> Attachments, string? SentBy,
     string? TextHtml = null);
 
 public sealed record SupportThread(Guid Id, int Number, string Subject, string FromName, string FromEmail, string Source, string Status, string? Kind, bool Urgent,
-    string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, List<SupportMessageView> Messages);
+    string? Summary, string? Reason, string? Draft, string? Details, string? Business, string Waiting, List<SupportMessageView> Messages, Guid? LeadId = null);
 
 public sealed record SupportFactSheet(string Text, bool IsDefault, string? Updated);
 
@@ -1047,6 +1077,27 @@ public sealed class PaddocksideApi(HttpClient http)
     /// <summary>Reads Postmark, Twilio and Stripe now rather than at the next 15 minutes.</summary>
     public Task<ApiResult<object>> RefreshServicesAsync() => PostAsync<object>("api/ops/health/refresh", new { });
 
+    // Sales leads and onboarding (David, 30 Dec 2026).
+    public Task<ApiResult<LeadsPage>> LeadsAsync() => GetAsync<LeadsPage>("api/ops/leads");
+
+    public Task<ApiResult<LeadCount>> LeadCountAsync() => GetAsync<LeadCount>("api/ops/leads/count");
+
+    public Task<ApiResult<LeadView>> LeadAsync(Guid id) => GetAsync<LeadView>($"api/ops/leads/{id}");
+
+    public Task<ApiResult<object>> AddLeadAsync(NewLead lead) => PostAsync<object>("api/ops/leads", lead);
+
+    public Task<ApiResult<object>> ChangeLeadAsync(Guid id, NewLead lead) => PutAsync<object>($"api/ops/leads/{id}", lead);
+
+    public Task<ApiResult<object>> PlanLeadAsync(Guid id, string? text, DateOnly? on) => PutAsync<object>($"api/ops/leads/{id}/next-step", new { text, on });
+
+    public Task<ApiResult<object>> MoveLeadAsync(Guid id, string stage, string? reason) => PostAsync<object>($"api/ops/leads/{id}/stage", new { stage, reason });
+
+    public Task<ApiResult<object>> NoteLeadAsync(Guid id, string? text) => PostAsync<object>($"api/ops/leads/{id}/notes", new { text });
+
+    public Task<ApiResult<object>> SaveLeadAlertsAsync(string? mobile, string? email) => PutAsync<object>("api/ops/leads/alerts", new { mobile, email });
+
+    public Task<ApiResult<object>> TestLeadAlertsAsync() => PostAsync<object>("api/ops/leads/alerts/test", new { });
+
     // The support inbox (David, 8 Dec 2026).
     public Task<ApiResult<SupportList>> SupportInboxAsync(string tab) => GetAsync<SupportList>($"api/ops/inbox?tab={tab}");
 
@@ -1085,8 +1136,8 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
         PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });
 
-    public Task<ApiResult<TenantCreated>> CreateTenantAsync(string name, string? slug, string adminEmail) =>
-        PostAsync<TenantCreated>("api/ops/tenants", new { name, slug, adminEmail });
+    public Task<ApiResult<TenantCreated>> CreateTenantAsync(string name, string? slug, string adminEmail, Guid? leadId = null) =>
+        PostAsync<TenantCreated>("api/ops/tenants", new { name, slug, adminEmail, leadId });
 
     public Task<ApiResult<OperatorsPage>> OperatorsAsync() => GetAsync<OperatorsPage>("api/ops/operators");
 

@@ -1,4 +1,4 @@
-// Paddockside shopfront: the phone menu, and the enquiry form (sent to /api/enquiry, which emails it to us).
+// Paddockside shopfront: the phone menu, and the enquiry form (sent to /api/enquiry, which makes it a sales lead and texts us).
 (function () {
   var toggle = document.querySelector('.menu-toggle');
   var nav = document.getElementById('site-nav');

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Paddockside.Application.Messaging;
 using Paddockside.Domain;
 using Paddockside.Infrastructure.Email;
+using Paddockside.Infrastructure.Identity;
 using Paddockside.Infrastructure.Persistence;
 using Paddockside.Infrastructure.Sms;
 
@@ -29,11 +30,18 @@ public static class TwilioWebhooks
 
     /// <summary>Delivered, or failed: recorded on the delivery staff see in the recipient table.</summary>
     private static async Task<IResult> Status(HttpContext http, IOptions<TwilioOptions> twilio, IOptions<EmailOptions> email, TenantScopedDb tenants,
-        EmailDispatchSignal emailSignal, TimeProvider clock, CancellationToken cancellationToken)
+        PaddocksideIdentityDbContext identity, EmailDispatchSignal emailSignal, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await SignedFormAsync(http, twilio.Value, email.Value, cancellationToken) is not { } form) return Results.Unauthorized();
         var sid = form.GetValueOrDefault("MessageSid");
-        if (string.IsNullOrEmpty(sid) || await tenants.DeliveryForProviderIdAsync(sid, cancellationToken) is not { } found) return Results.Ok();
+        if (string.IsNullOrEmpty(sid)) return Results.Ok();
+        if (await tenants.DeliveryForProviderIdAsync(sid, cancellationToken) is not { } found)
+        {
+            // Not an owner's text: perhaps the operator's about a new enquiry, which is then tried again.
+            if (form.GetValueOrDefault("MessageStatus") is "undelivered" or "failed")
+                await Sales.SalesAlerts.NotDeliveredAsync(identity, sid, form.GetValueOrDefault("ErrorCode"), clock.GetUtcNow(), cancellationToken);
+            return Results.Ok();
+        }
 
         await using var db = tenants.For(found.TenantId);
         var delivery = await db.Deliveries.SingleAsync(d => d.Id == found.DeliveryId, cancellationToken);
