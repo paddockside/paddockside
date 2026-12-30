@@ -128,7 +128,7 @@ public static class SalesEndpoints
             if (askTerms) steps.Add(new("Terms accepted", accounts[id].TermsVersion is not null, accounts[id].TermsVersion is null ? "Asked when their admin signs in" : "Accepted"));
             steps.Add(new("Horses added", t.Horses > 0, t.Horses switch { 0 => "None yet", 1 => "1 horse", var n => $"{n:N0} horses" }));
             steps.Add(new("First email to owners", t.EmailsSent > 0, t.EmailsSent switch { 0 => "None sent yet", 1 => "1 sent", var n => $"{n:N0} sent" }));
-            steps.Add(new("First owner signed in", owners > 0, owners switch { 0 => "None yet", 1 => "1 owner", var n => $"{n:N0} owners" }));
+            steps.Add(new("First owner signed in", owners > 0, owners switch { 0 => accounts[id].InviteOwnersOnFirstInterest ? "None yet" : "Invitations on hold", 1 => "1 owner", var n => $"{n:N0} owners" }));
             result[id] = steps;
         }
 

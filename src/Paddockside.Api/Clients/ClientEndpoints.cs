@@ -137,7 +137,8 @@ public static class ClientEndpoints
         var standing = world.Standing(id);
         var invitation = await db.OwnerInvitations.AsNoTracking().SingleOrDefaultAsync(i => i.PartyId == id, cancellationToken);
         var now = clock.GetUtcNow();
-        var invitationWords = party.PersonId is not null ? "Signed in to the owners' portal"
+        var isHouse = await db.Tenants.AnyAsync(t => t.HousePartyId == id, cancellationToken); // the business itself: never invited
+        var invitationWords = isHouse ? null : party.PersonId is not null ? "Signed in to the owners' portal"
             : invitation is null ? standing.Status == CurrentOwner ? "Not invited yet" : null
             : invitation.Status switch
             {
@@ -147,7 +148,7 @@ public static class ClientEndpoints
             };
         return Results.Ok(new ClientDetail(party.Id, party.DisplayName, party.PrimaryEmail?.Value, party.PrimaryMobile?.Value, party.HowWeKnowThem, standing.Status,
             party.AddedAt is { } added ? Words.Day(added, now) : null, party.PersonId is not null, party.PrimaryEmail is { IsDeliverable: false },
-            invitationWords, party.PersonId is null && standing.Status == CurrentOwner && party.PrimaryEmail is not null,
+            invitationWords, !isHouse && party.PersonId is null && standing.Status == CurrentOwner && party.PrimaryEmail is not null,
             standing.Current.Select(h => new ClientHorse(h.HorseId, h.Name, h.Share, $"since {Words.Day(h.At, now)}")).ToList(),
             standing.Past.Select(h => new ClientHorse(h.HorseId, h.Name, h.Share, $"until {Words.Day(h.At, now)}")).ToList(),
             world.ListsOf(id).OrderBy(l => l.Name).Select(l => new ListRef(l.Id, l.Name)).ToList(),
@@ -298,6 +299,7 @@ public static class ClientEndpoints
         var world = await WorldAsync(db, cancellationToken);
         if (world.Clients.SingleOrDefault(p => p.Id == id) is not { } party) return Results.NotFound();
         var standing = world.Standing(id);
+        if (await db.Tenants.AnyAsync(t => t.HousePartyId == id, cancellationToken)) return Problem($"{party.DisplayName} holds the house share, so it isn't invited to the owners' portal.");
         if (standing.Status != CurrentOwner) return Problem("Only current owners are invited to the owners' portal.");
         if (party.PersonId is not null) return Problem($"{party.DisplayName} already signs in to the owners' portal.");
         if (party.PrimaryEmail is null) return Problem($"Add an email address for {party.DisplayName} first.");

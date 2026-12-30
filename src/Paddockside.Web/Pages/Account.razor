@@ -127,6 +127,7 @@
 
         @if (_account.CanChangeBrand)
         {
+            <OwnerSettingsCard />
             <section class="card grid grid-cols-[minmax(0,1fr)] gap-4" aria-labelledby="emails-heading">
                 <h2 id="emails-heading">How your emails look</h2>
                 <EmailLook Path="api/account" Brand="_account.Brand" OnSquareLogo="ShowSquareLogoAsync" />

@@ -81,7 +81,7 @@
                     @Total.ToString("0.#")% of their @Owner.Percent passed on@(Total == Held ? "" : $": {Math.Abs(Held - Total):0.#}% {(Total < Held ? "still to place" : "too much")}")
                 </span>
             </div>
-            <p class="field-hint">With their first share, a client is sent their invitation to the owners' portal.</p>
+            <p class="field-hint">@(InvitesHeld ? "Portal invitations are on hold, so nobody new is invited yet." : "With their first share, a client is sent their invitation to the owners' portal.")</p>
         </fieldset>
     }
     else if (HouseId is not null)
@@ -137,6 +137,8 @@
 
     /// <summary>The business's house share, which a share, or part of one, can go back to; null if it has none set up.</summary>
     [Parameter] public Guid? HouseId { get; set; }
+
+    [Parameter] public bool InvitesHeld { get; set; }
 
     /// <summary>The house owns part of this horse now, so a leaver's share goes back to it unless staff say otherwise.</summary>
     [Parameter] public bool HouseHolds { get; set; }

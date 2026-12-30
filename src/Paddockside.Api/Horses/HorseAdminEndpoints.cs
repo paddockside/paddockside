@@ -42,7 +42,9 @@ public static class HorseAdminEndpoints
     /// <param name="Warning">When the shares don't add up to the whole horse, in words.</param>
     /// <param name="Over">More than 100%: a mistake to correct, not just shares still to sell.</param>
     /// <param name="HouseId">The business's own house share, which part of an owner's share can go back to; null if it has none set up.</param>
-    public sealed record OwnersView(IReadOnlyList<OwnerLine> Owners, string Allocated, decimal Unallocated, string? Warning = null, bool Over = false, Guid? HouseId = null);
+    /// <param name="InvitesHeld">Portal invitations are on hold, so a first share sends nothing.</param>
+    public sealed record OwnersView(IReadOnlyList<OwnerLine> Owners, string Allocated, decimal Unallocated, string? Warning = null, bool Over = false, Guid? HouseId = null,
+        bool InvitesHeld = false);
 
     /// <summary>
     /// What's wrong with a horse's shares, if anything. Over 100% can't be added any more (Horse.AddInterest), but
@@ -90,7 +92,7 @@ public static class HorseAdminEndpoints
 
         var now = clock.GetUtcNow();
         if (request.FoaledYear is { } year && (year < 1990 || year > Words.Local(now).Year)) return Problem("That foaling year doesn't look right.");
-        if (Day(request.ManagedFrom) is not { } from) return Problem("Give the date Laurel Oak took the horse on.");
+        if (Day(request.ManagedFrom) is not { } from) return Problem("Give the date you took the horse on.");
         if (request.HouseShare is { } house && !ValidPercent(house)) return Problem("The house share is a percentage up to 100, to one decimal place.");
         if (await db.Horses.AnyAsync(h => h.Names.Any(n => n.Name == name), cancellationToken))
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"There is already a horse called {name}.");
@@ -103,7 +105,7 @@ public static class HorseAdminEndpoints
         if (request.HouseShare is > 0 and var share)
         {
             var tenant = await db.Tenants.SingleAsync(cancellationToken);
-            if (tenant.HousePartyId is not { } houseId) return Problem("The business has no house share set up yet.");
+            if (tenant.HousePartyId is not { } houseId) return Problem("The business has no house share set up yet. An admin can set it up on the Account page.");
             var houseParty = await db.Parties.SingleAsync(p => p.Id == houseId, cancellationToken);
             horse.AddInterest(houseParty, await HoldingAsync(db, horse, HoldingEntityType.HouseShare, $"{tenant.Name} house share", cancellationToken),
                 Units(share), from);
@@ -145,7 +147,7 @@ public static class HorseAdminEndpoints
                 "Share to confirm", Words.Day(toConfirm.First(i => i.PartyId == p.Id).EffectiveFrom, now), false, null, ToConfirm: true)));
         var allocated = current.Sum(i => i.Units);
         var (warning, over) = Allocation(allocated, horse.CurrentManagementPeriod is not null);
-        return Results.Ok(new OwnersView(lines, $"{Percent(allocated)} of 100% allocated", Math.Max(0, 100m - (decimal)allocated / UnitsPerPercent), warning, over, tenant.HousePartyId));
+        return Results.Ok(new OwnersView(lines, $"{Percent(allocated)} of 100% allocated", Math.Max(0, 100m - (decimal)allocated / UnitsPerPercent), warning, over, tenant.HousePartyId, !tenant.InviteOwnersOnFirstInterest));
     }
 
     /// <summary>
@@ -162,15 +164,17 @@ public static class HorseAdminEndpoints
         if (horse.CurrentManagementPeriod is not { } period) return Problem($"{horse.Name} isn't under management, so it can't take new owners.");
 
         if (await ClientEndpoints.ClientAsync(db, request.ClientId, cancellationToken) is not { } party) return Problem(ChooseAClient);
-        if (party.Id == (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId)
+        // The house share can start on a horse that was added before it was set up; once there, it's changed like any share.
+        var isHouse = party.Id == (await db.Tenants.SingleAsync(cancellationToken)).HousePartyId;
+        if (isHouse && horse.Interests.Any(i => i.PartyId == party.Id && i.ManagementPeriodId == period.Id && i.IsActive))
             return Problem($"{party.DisplayName} holds the house share. Change the house share instead.");
-        if (party.PrimaryEmail is null && party.PrimaryMobile is null)
+        if (!isHouse && party.PrimaryEmail is null && party.PrimaryMobile is null)
             return Problem($"{party.DisplayName} has no email address or mobile. Add one on their client page first, so they can be reached.");
         if (!ValidPercent(request.Percent) || request.Percent <= 0) return Problem("The share is a percentage up to 100, to one decimal place, e.g. 2.5.");
         var now = clock.GetUtcNow();
         var since = string.IsNullOrWhiteSpace(request.Since) ? now : Day(request.Since);
         if (since is not { } from) return Problem("That date isn't one we can read.");
-        if (from < period.From) return Problem($"Laurel Oak took {horse.Name} on {Words.Day(period.From, now)}; a share can't start before that.");
+        if (from < period.From) return Problem($"You took {horse.Name} on {Words.Day(period.From, now)}; a share can't start before that.");
 
         var current = horse.Interests.Where(i => i.ManagementPeriodId == period.Id && i.IsActive).ToList();
         var units = Units(request.Percent);
@@ -183,7 +187,9 @@ public static class HorseAdminEndpoints
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{party.DisplayName} is already listed with a share to confirm. Set it beside their name.");
         try
         {
-            horse.AddInterest(party, await HoldingAsync(db, horse, HoldingEntityType.ManagedSyndicate, $"{horse.Name} Syndicate", cancellationToken), units, from);
+            horse.AddInterest(party, isHouse
+                ? await HoldingAsync(db, horse, HoldingEntityType.HouseShare, $"{(await db.Tenants.SingleAsync(cancellationToken)).Name} house share", cancellationToken)
+                : await HoldingAsync(db, horse, HoldingEntityType.ManagedSyndicate, $"{horse.Name} Syndicate", cancellationToken), units, from);
         }
         catch (DomainException ex)
         {

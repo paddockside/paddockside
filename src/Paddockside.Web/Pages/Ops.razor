@@ -276,7 +276,15 @@
                 <div class="grid gap-2 sm:col-span-2">
                     <label for="tenant-admin" class="font-strong">Email address of their first tenant admin</label>
                     <input id="tenant-admin" type="email" class="min-h-control rounded-control border border-border-strong bg-surface-raised px-4" @bind="_adminEmail" />
+                    <span class="text-small text-text-muted">Setting it up for them? Use your own email, then invite them from Staff when they're ready.</span>
                 </div>
+                <label class="flex items-start gap-3 sm:col-span-2">
+                    <input type="checkbox" class="mt-1 size-5" @bind="_hold" />
+                    <span class="grid">
+                        <span class="font-strong">Hold owners' invitations</span>
+                        <span class="text-small text-text-muted">For setting them up by hand. No owner is invited to the portal until an admin sends the invitations from Account.</span>
+                    </span>
+                </label>
                 <button type="submit" class="btn-primary justify-self-start" disabled="@_busy">Create and send the invitation</button>
             </form>
         </section>
@@ -360,14 +368,16 @@
         if (emergencies.Succeeded) _emergencies = emergencies.Value;
     }
 
+    private bool _hold = true;
+
     private Task CreateAsync() => Run(async () =>
     {
-        var result = await Api.CreateTenantAsync(_name ?? "", _slug, _adminEmail ?? "");
+        var result = await Api.CreateTenantAsync(_name ?? "", _slug, _adminEmail ?? "", _hold);
         if (!result.Succeeded) { _error = result.Error; return; }
         _notice = result.Value!.InvitationSent
             ? $"{_name} is set up as '{result.Value.Slug}', and {_adminEmail} has been invited as its admin."
             : $"{_name} is set up, but {result.Value.Problem}";
-        (_name, _slug, _adminEmail) = (null, null, null);
+        (_name, _slug, _adminEmail, _hold) = (null, null, null, true);
     });
 
     /// <summary>What could stop email for everyone, or is spam: red. The rest: amber.</summary>

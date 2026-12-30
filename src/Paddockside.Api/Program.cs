@@ -245,6 +245,7 @@ app.MapOwnerEndpoints();
 app.MapOwnerSocialEndpoints();
 app.MapAnswerByEmailEndpoints();
 app.MapAccountEndpoints();
+app.MapOwnerSettingsEndpoints();
 app.MapEmailPictures();
 app.MapMemberEndpoints();
 app.MapOperatorEndpoints();

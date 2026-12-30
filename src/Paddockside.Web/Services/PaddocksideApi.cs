@@ -197,7 +197,11 @@ public sealed record AttachmentView(string Name, string? Dropped);
 public sealed record OwnerLine(Guid InterestId, Guid PartyId, string Name, string? Email, string? Mobile, string Percent, string Since, bool IsHouse, string? Invited,
     bool ToConfirm = false);
 
-public sealed record OwnersView(List<OwnerLine> Owners, string Allocated, decimal Unallocated, string? Warning = null, bool Over = false, Guid? HouseId = null);
+public sealed record OwnersView(List<OwnerLine> Owners, string Allocated, decimal Unallocated, string? Warning = null, bool Over = false, Guid? HouseId = null, bool InvitesHeld = false);
+
+public sealed record HouseView(Guid ClientId, string Name, string? Email, int Horses);
+
+public sealed record OwnerSettings(bool Held, int Waiting, int WithoutEmail, HouseView? House, bool CanChange);
 
 public sealed record CreatedHorse(Guid Id);
 
@@ -1024,6 +1028,14 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<AccountView>> AccountAsync() => GetAsync<AccountView>("api/account");
 
+    public Task<ApiResult<OwnerSettings>> OwnerSettingsAsync() => GetAsync<OwnerSettings>("api/account/owners");
+
+    public Task<ApiResult<object>> HoldInvitationsAsync() => PostAsync<object>("api/account/owners/hold", new { });
+
+    public Task<ApiResult<object>> InviteOwnersAsync(int expected) => PostAsync<object>("api/account/owners/invite", new { expected });
+
+    public Task<ApiResult<object>> SetHouseShareAsync(Guid clientId) => PutAsync<object>("api/account/owners/house", new { clientId });
+
     public Task<ApiResult<object>> SaveYourNameAsync(string? name) => PutAsync<object>("api/account/name", new { name });
 
     public Task<ApiResult<BrandView>> SaveEmailLookAsync(string path, string? colour, string? footer) => PutAsync<BrandView>($"{path}/look", new { colour, footer });
@@ -1136,8 +1148,8 @@ public sealed class PaddocksideApi(HttpClient http)
     public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
         PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });
 
-    public Task<ApiResult<TenantCreated>> CreateTenantAsync(string name, string? slug, string adminEmail, Guid? leadId = null) =>
-        PostAsync<TenantCreated>("api/ops/tenants", new { name, slug, adminEmail, leadId });
+    public Task<ApiResult<TenantCreated>> CreateTenantAsync(string name, string? slug, string adminEmail, bool holdInvitations, Guid? leadId = null) =>
+        PostAsync<TenantCreated>("api/ops/tenants", new { name, slug, adminEmail, leadId, holdInvitations });
 
     public Task<ApiResult<OperatorsPage>> OperatorsAsync() => GetAsync<OperatorsPage>("api/ops/operators");
 

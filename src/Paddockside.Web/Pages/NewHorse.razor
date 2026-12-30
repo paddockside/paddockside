@@ -13,7 +13,7 @@
     <a href="horses" class="btn-link justify-self-start">← All horses</a>
     <h1>New horse</h1>
 
-    <form class="card grid gap-5" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+    <form class="card grid gap-6" @onsubmit="SaveAsync" @onsubmit:preventDefault>
         <fieldset class="grid gap-2">
             <legend class="field-label mb-1">Known as</legend>
             <label class="inline-flex items-center gap-2"><input type="radio" name="kind" class="size-[18px] accent-action-primary-bg" checked="@(_kind == "Registered")" @onchange="@(() => _kind = "Registered")" /> Its registered name</label>
@@ -57,9 +57,26 @@
                 <span class="field-hint">The day @(Session.Current?.TenantName ?? "you") took it on.</span>
             </div>
             <div class="field">
-                <label class="field-label" for="horse-house">House share (%)</label>
-                <input id="horse-house" class="input" type="number" min="0" max="100" step="0.1" @bind="_house" />
-                <span class="field-hint">@(Session.Current?.TenantName ?? "The business")'s own share, if any. It's never sent anything.</span>
+                @if (_settings is { House: null })
+                {
+                    <span class="field-label">House share</span>
+                    <span class="field-hint">Does @(Session.Current?.TenantName ?? "the business") keep a share?
+                        @if (_settings.CanChange)
+                        {
+                            <text><a href="account#owner-settings" class="font-strong underline underline-offset-4">Say who holds it on Account</a> first.</text>
+                        }
+                        else
+                        {
+                            <text>An admin needs to say who holds it on Account first.</text>
+                        }
+                    </span>
+                }
+                else
+                {
+                    <label class="field-label" for="horse-house">House share (%)</label>
+                    <input id="horse-house" class="input" type="number" min="0" max="100" step="0.1" @bind="_house" />
+                    <span class="field-hint">@(Session.Current?.TenantName ?? "The business")'s own share, if any@(_settings?.House is { } house ? $", held by {house.Name}" : null).</span>
+                }
             </div>
         </div>
 
@@ -87,10 +104,16 @@
     private decimal? _house;
     private string? _error;
     private bool _busy;
+    private OwnerSettings? _settings;
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Current is null && await Session.RefreshAsync() is null) Navigation.NavigateTo("sign-in");
+        if (Session.Current is null && await Session.RefreshAsync() is null) {
+            Navigation.NavigateTo("sign-in");
+            return;
+        }
+
+        _settings = (await Api.OwnerSettingsAsync()).Value;
     }
 
     private async Task SaveAsync()

@@ -1,0 +1,138 @@
+@inject PaddocksideApi Api
+
+@*
+    Starting with owners (David, 30 Dec 2026): hold portal invitations while horses and shares are being entered, then send
+    them together, and say which client holds the business's own share. For admins, on Account.
+*@
+<section class="card grid grid-cols-[minmax(0,1fr)] gap-6" id="owner-settings" aria-labelledby="owner-settings-heading">
+    <h2 id="owner-settings-heading">Owners</h2>
+
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_notice is not null)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_notice</p>
+    }
+
+    @if (_settings is { } s)
+    {
+        <div class="grid max-w-prose gap-3">
+            <h3 class="font-strong">Portal invitations</h3>
+            @if (!s.Held)
+            {
+                <p>New owners are emailed an invitation as soon as they get their first share.</p>
+                <p class="text-small text-text-muted">Still entering horses and shares? Hold the invitations, then send them all together.</p>
+                <div><button type="button" class="btn-secondary" disabled="@_busy" @onclick="HoldAsync">Hold invitations</button></div>
+            }
+            else
+            {
+                <p><span class="font-strong">On hold.</span> Owners you add aren't invited yet. Updates you send still reach them.</p>
+                <p>
+                    @(s.Waiting switch { 0 => "Nobody is waiting for an invitation.", 1 => "1 owner is waiting for an invitation.", var n => $"{n:N0} owners are waiting for an invitation." })
+                    @if (s.WithoutEmail > 0)
+                    {
+                        <text>&#32;@(s.WithoutEmail == 1 ? "1 more has" : $"{s.WithoutEmail:N0} more have") no working email address, so can't be invited until you add one.</text>
+                    }
+                </p>
+                @if (_confirming)
+                {
+                    <div class="grid gap-3 rounded-control bg-surface-sunken p-4" role="group" aria-label="Confirm sending invitations">
+                        <p>@(s.Waiting == 1 ? "Email 1 owner" : $"Email {s.Waiting:N0} owners") now? This can't be undone. From then on, new owners are invited with their first share.</p>
+                        <div class="flex flex-wrap gap-3">
+                            <button type="button" class="btn-primary" disabled="@_busy" @onclick="InviteAsync">@(s.Waiting == 1 ? "Send 1 invitation" : $"Send {s.Waiting:N0} invitations")</button>
+                            <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => _confirming = false">Not yet</button>
+                        </div>
+                    </div>
+                }
+                else if (s.Waiting == 0)
+                {
+                    <div><button type="button" class="btn-secondary" disabled="@_busy" @onclick="InviteAsync">Stop holding invitations</button></div>
+                }
+                else
+                {
+                    <div><button type="button" class="btn-primary" disabled="@_busy" @onclick="() => _confirming = true">@(s.Waiting == 1 ? "Invite this owner" : $"Invite all {s.Waiting:N0} owners")</button></div>
+                }
+            }
+        </div>
+
+        <div class="grid max-w-prose gap-3 border-t border-border-subtle pt-6">
+            <h3 class="font-strong">House share</h3>
+            @if (s.House is { } house && !_choosing)
+            {
+                <p class="break-words"><span class="font-strong">@house.Name</span>@(house.Email is null ? null : $", {house.Email}") holds the business's own share@(house.Horses switch { 0 => ".", 1 => " of 1 horse.", var n => $" of {n:N0} horses." })</p>
+                <p class="text-small text-text-muted">It gets a copy of everything the owners get, but is never invited to the portal.@(house.Horses > 0 ? " To move it to another client, contact Paddockside." : null)</p>
+                @if (house.Horses == 0)
+                {
+                    <div><button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => (_choosing, _client, _notice) = (true, null, null)">Choose another client</button></div>
+                }
+            }
+            else
+            {
+                <p>If the business keeps a share of its horses, choose the client that holds it. That's usually the business itself, with its own email address.</p>
+                <p class="text-small text-text-muted">It gets a copy of everything the owners get, but is never invited to the portal.</p>
+                <ClientPicker Label="Who holds it" Chosen="_client" ChosenChanged="c => _client = c" />
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" class="btn-primary" disabled="@(_busy || _client is null)" @onclick="SaveHouseAsync">Save house share</button>
+                    @if (_choosing)
+                    {
+                        <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => _choosing = false">Cancel</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (_error is null)
+    {
+        <p class="text-text-muted" role="status">Loading…</p>
+    }
+</section>
+
+@code {
+    private OwnerSettings? _settings;
+    private ClientRow? _client;
+    private string? _error, _notice;
+    private bool _busy, _confirming, _choosing;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Api.OwnerSettingsAsync();
+        if (result.Succeeded) _settings = result.Value;
+        else _error ??= result.Error;
+    }
+
+    private Task HoldAsync() => Run(async () => (await Api.HoldInvitationsAsync()).Error, "Invitations are on hold.");
+
+    private Task InviteAsync()
+    {
+        var count = _settings!.Waiting;
+        return Run(async () => (await Api.InviteOwnersAsync(count)).Error,
+            count switch { 0 => "Invitations are no longer on hold.", 1 => "1 invitation is on its way.", _ => $"{count:N0} invitations are on their way." });
+    }
+
+    private Task SaveHouseAsync()
+    {
+        var client = _client!;
+        return Run(async () =>
+        {
+            var error = (await Api.SetHouseShareAsync(client.Id)).Error;
+            if (error is null) (_choosing, _client) = (false, null);
+            return error;
+        }, $"{client.Name} now holds the house share. You can give it a share when you add a horse, or on a horse's own page.");
+    }
+
+    /// <summary>The page is read again either way: a refusal usually means the numbers have changed.</summary>
+    private async Task Run(Func<Task<string?>> change, string done)
+    {
+        (_busy, _error, _notice) = (true, null, null);
+        var error = await change();
+        if (error is null) _notice = done;
+        else _error = error;
+        _confirming = false;
+        await LoadAsync();
+        _busy = false;
+    }
+}

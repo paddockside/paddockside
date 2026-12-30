@@ -27,7 +27,8 @@ public static class OperatorEndpoints
 
     public sealed record OperatorsPage(IReadOnlyList<OperatorRow> Operators, IReadOnlyList<string> Invited);
 
-    public sealed record NewTenant(string Name, string? Slug, string AdminEmail, Guid? LeadId = null);
+    /// <param name="HoldInvitations">Owners aren't invited to the portal until an admin says so: it's being set up by hand.</param>
+    public sealed record NewTenant(string Name, string? Slug, string AdminEmail, Guid? LeadId = null, bool HoldInvitations = false);
 
     public sealed record TenantCreated(Guid Id, string Slug, bool InvitationSent, string? Problem);
 
@@ -89,7 +90,7 @@ public static class OperatorEndpoints
         Tenant tenant;
         try
         {
-            tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug);
+            tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug) { InviteOwnersOnFirstInterest = !request.HoldInvitations };
         }
         catch (DomainException ex)
         {

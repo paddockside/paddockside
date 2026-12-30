@@ -130,7 +130,15 @@
                     <label class="field"><span class="field-label">Business name</span><input class="input" maxlength="200" @bind="_business" /></label>
                     <label class="field"><span class="field-label">Short name</span><input class="input" @bind="_slug" placeholder="e.g. laureloak" />
                         <span class="field-hint">Letters and digits; their email addresses end in this. Leave it empty to make one from the name.</span></label>
-                    <label class="field sm:col-span-2"><span class="field-label">Their admin's email</span><input class="input" type="email" @bind="_admin" /></label>
+                    <label class="field sm:col-span-2"><span class="field-label">Their admin's email</span><input class="input" type="email" @bind="_admin" />
+                        <span class="field-hint">Setting it up for them? Use your own email, then invite them from Staff when they're ready.</span></label>
+                    <label class="flex items-start gap-3 sm:col-span-2">
+                        <input type="checkbox" class="mt-1 size-5" @bind="_hold" />
+                        <span class="grid">
+                            <span class="font-strong">Hold owners' invitations</span>
+                            <span class="text-small text-text-muted">For setting them up by hand. No owner is invited to the portal until an admin sends the invitations from Account.</span>
+                        </span>
+                    </label>
                     <button type="submit" class="btn-primary justify-self-start" disabled="@_busy">Create and send the invitation</button>
                 </form>
             </section>
@@ -178,7 +186,7 @@
     private NewLead _edit = new();
     private string? _error, _notice, _next, _note, _reason, _business, _slug, _admin;
     private DateOnly? _nextOn;
-    private bool _busy, _editing, _losing;
+    private bool _busy, _editing, _losing, _hold = true;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -227,7 +235,7 @@
         TenantCreated? made = null;
         await Run(async () =>
         {
-            var result = await Api.CreateTenantAsync(_business ?? "", _slug, _admin ?? "", Id);
+            var result = await Api.CreateTenantAsync(_business ?? "", _slug, _admin ?? "", _hold, Id);
             made = result.Value;
             return new ApiResult<object>(null, result.Error, result.Status);
         }, null);

@@ -118,7 +118,7 @@
 
                         @if (_changing is { } changing && owners.Owners.FirstOrDefault(o => o.PartyId == changing) is { } changed)
                         {
-                            <OwnershipChange HorseId="Id" Owner="changed" HouseId="owners.HouseId" HouseHolds="@owners.Owners.Any(o => o.IsHouse)" OnDone="OwnershipChangedAsync" OnCancel="() => _changing = null" />
+                            <OwnershipChange HorseId="Id" Owner="changed" HouseId="owners.HouseId" InvitesHeld="owners.InvitesHeld" HouseHolds="@owners.Owners.Any(o => o.IsHouse)" OnDone="OwnershipChangedAsync" OnCancel="() => _changing = null" />
                         }
 
                         @if (CanManage && _horse.Managed)
@@ -144,7 +144,7 @@
                                             <input id="owner-since" class="input" type="date" @bind="_ownerSince" />
                                         </div>
                                     </div>
-                                    <p class="field-hint">With their first share they're sent their invitation to the owners' portal.</p>
+                                    <p class="field-hint">@(owners.InvitesHeld ? "Portal invitations are on hold, so they won't be invited yet." : "With their first share they're sent their invitation to the owners' portal.")</p>
                                     @if (_ownerError is not null)
                                     {
                                         <p class="alert-danger" role="alert">@_ownerError</p>
@@ -545,7 +545,7 @@
         {
             var result = await Api.ConfirmShareAsync(Id, owner.PartyId, percent);
             if (!result.Succeeded) { _ownerAdded = null; _ownerError = result.Error; _addingOwner = false; return; }
-            _ownerAdded = $"{owner.Name} now owns {percent:0.#}%. Their invitation to the owners' portal is on its way.";
+            _ownerAdded = $"{owner.Name} now owns {percent:0.#}%.{(_owners?.InvitesHeld == true ? "" : " Their invitation to the owners' portal is on its way.")}";
             _owners = (await Api.HorseOwnersAsync(Id)).Value;
         }
         finally

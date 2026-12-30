@@ -233,7 +233,7 @@
                 <p>@invitation</p>
                 @if (CanEdit && client.CanResend)
                 {
-                    <button type="button" class="btn-secondary justify-self-start" disabled="@_busy" @onclick="ResendAsync">Send the invitation again</button>
+                    <button type="button" class="btn-secondary justify-self-start" disabled="@_busy" @onclick="ResendAsync">@(invitation == "Not invited yet" ? "Send an invitation" : "Send the invitation again")</button>
                     <p class="field-hint">To @client.Email. Check the address above first.</p>
                 }
             </section>
