@@ -107,7 +107,7 @@
                             <tr class="border-b border-border-subtle last:border-0">
                                 <td class="px-4 py-2 font-strong">@b.Name</td>
                                 <td class="px-4 py-2">
-                                    <span class="badge @(b.Status == "Payment failed" ? "bg-status-danger-bg text-status-danger-fg" : b.Status == "Free trial" ? "bg-status-info-bg text-status-info-fg" : b.Status == "Cancelled" ? "bg-status-warning-bg text-status-warning-fg" : "bg-status-success-bg text-status-success-fg")">@b.Status</span>
+                                    <span class="badge @(b.Status == "Payment failed" ? "bg-status-danger-bg text-status-danger-fg" : b.Status == "Free trial" ? "bg-status-info-bg text-status-info-fg" : b.Status is "Cancelled" or "View only" ? "bg-status-warning-bg text-status-warning-fg" : "bg-status-success-bg text-status-success-fg")">@b.Status</span>
                                     @if (b.TrialEnds is { } ends)
                                     {
                                         <span class="ml-1 whitespace-nowrap text-text-muted">until @ends</span>

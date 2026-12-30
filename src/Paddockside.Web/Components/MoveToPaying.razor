@@ -1,0 +1,112 @@
+@inject PaddocksideApi Api
+
+@*
+    An operator moving a business on from its free trial (David, 30 Dec 2026): choose the plan and who gets the email with the
+    card button, or change when the trial ends, or invoice it directly. After sending, the link is there to copy into a text.
+*@
+<div class="grid gap-6">
+    @if (_error is not null)
+    {
+        <Error Message="@_error" />
+    }
+    @if (_options is not { } o)
+    {
+        <p class="text-text-muted" role="status">Loading…</p>
+    }
+    else if (_link is not null)
+    {
+        <div class="grid gap-3" role="status">
+            <p class="font-strong">@(_sent ? $"Sent to {_email}." : "The email didn't go. You can send them this link yourself.")</p>
+            <p class="max-w-2xl">They press one button, type their card details, and they're done. You'll get an email when they have. This link does the same thing, if you'd rather text it:</p>
+            <input class="input max-w-2xl" readonly aria-label="Payment link" value="@_link" />
+            <button type="button" class="btn-secondary justify-self-start" @onclick="OnClose">Close</button>
+        </div>
+    }
+    else
+    {
+        <form class="grid max-w-2xl gap-4 sm:grid-cols-2" @onsubmit="SendAsync" @onsubmit:preventDefault>
+            <div class="grid gap-1 sm:col-span-2">
+                <h3 class="font-strong">Move @Business.Name to paying</h3>
+                <p>They get an email with one button for adding their card. No signing in. @(o.TrialEnds is { } ends ? $"Their first payment is on {ends}, when the trial ends." : "They're charged the first payment when they add it.")</p>
+                @if (o.Asked is { } asked)
+                {
+                    <p class="text-text-muted">Last sent @asked.</p>
+                }
+            </div>
+            <label class="field"><span class="field-label">Plan</span>
+                <select class="input" @bind="_plan">
+                    <option value="Small">Up to 15 horses ($59)</option>
+                    <option value="Medium">16 to 50 horses ($89)</option>
+                    <option value="Large">51 or more horses ($129)</option>
+                </select>
+                <span class="field-hint">@(o.Horses == 1 ? "1 horse" : $"{o.Horses} horses") under management now.</span></label>
+            <label class="field"><span class="field-label">Pays</span>
+                <select class="input" @bind="_billing">
+                    <option value="Monthly">Monthly</option>
+                    <option value="Yearly">Yearly (two months free)</option>
+                </select></label>
+            <label class="field sm:col-span-2"><span class="field-label">Send it to</span><input class="input" type="email" @bind="_email" /></label>
+            <div class="flex flex-wrap gap-3 sm:col-span-2">
+                <button type="submit" class="btn-primary" disabled="@_busy">@(_busy ? "Sending…" : "Send the card email")</button>
+                <button type="button" class="btn-secondary" disabled="@_busy" @onclick="OnClose">Cancel</button>
+            </div>
+        </form>
+
+        <form class="grid gap-3 border-t border-border-subtle pt-4" @onsubmit="() => TrialAsync(false)" @onsubmit:preventDefault>
+            <h3 class="font-strong">Or change the trial</h3>
+            <div class="flex flex-wrap items-end gap-3">
+                <label class="field"><span class="field-label">Last day of the free trial</span><input class="input" type="date" @bind="_endsOn" /></label>
+                <button type="submit" class="btn-secondary" disabled="@(_busy || _endsOn is null)">Save the date</button>
+                @if (Business.Subscription != "None")
+                {
+                    <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => TrialAsync(true)">No trial, I'll invoice them</button>
+                }
+            </div>
+            <p class="text-text-muted">A week after the last day, with no card, their staff can look but not send or change anything. A business you invoice yourself never has that.</p>
+        </form>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TenantRow Business { get; set; } = default!;
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private CardOptions? _options;
+    private string _plan = "Small";
+    private string _billing = "Monthly";
+    private string? _email;
+    private DateOnly? _endsOn;
+    private string? _link;
+    private bool _sent;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Api.CardOptionsAsync(Business.Id);
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _options = result.Value!;
+        (_plan, _billing, _email) = (_options.Plan, _options.Billing, _options.Email);
+    }
+
+    private async Task SendAsync()
+    {
+        (_busy, _error) = (true, null);
+        var result = await Api.AskForCardAsync(Business.Id, _plan, _billing, _email ?? "");
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        (_sent, _error, _link) = (result.Value!.Sent, result.Value.Problem, result.Value.Link);
+        await OnSaved.InvokeAsync();
+    }
+
+    private async Task TrialAsync(bool direct)
+    {
+        (_busy, _error) = (true, null);
+        var result = await Api.SetTrialAsync(Business.Id, direct ? null : _endsOn, direct);
+        _busy = false;
+        if (!result.Succeeded) { _error = result.Error; return; }
+        await OnSaved.InvokeAsync();
+        await OnClose.InvokeAsync();
+    }
+}

@@ -21,7 +21,8 @@ public static class OperatorEndpoints
     public sealed record TenantRow(
         Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
         int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
-        Billing.UsageEndpoints.PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription, string? TrialEnds);
+        Billing.UsageEndpoints.PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription, string? TrialEnds,
+        bool HasCard, bool ViewOnly, string? ViewOnlyFrom, string? CardAsked);
 
     public sealed record OperatorRow(string Email, bool IsYou);
 
@@ -74,12 +75,14 @@ public static class OperatorEndpoints
             waiting.GetValueOrDefault(t.Id),
             t.EmailsSent, t.EmailsDelivered, t.EmailsBounced, t.EmailsWaiting, t.InboundPending, t.InboundHeld,
             Billing.UsageEndpoints.View(plans[t.Id]), usage[t.Id].CountedHorses, usage[t.Id].EmailCount, plans[t.Id].EmailAllowance(usage[t.Id].CountedHorses),
-            usage[t.Id].Texts.Count, plans[t.Id].Subscription.ToString(), Billing.BillingEndpoints.View(plans[t.Id], now, false).TrialEnds)).ToList());
+            usage[t.Id].Texts.Count, plans[t.Id].Subscription.ToString(), Billing.BillingEndpoints.View(plans[t.Id], now, false).TrialEnds,
+            plans[t.Id].HasLiveSubscription, plans[t.Id].IsViewOnly(now), plans[t.Id].ViewOnlyFrom is { } from ? Billing.BillingEndpoints.Day(from) : null,
+            plans[t.Id].CardAskedAt is { } asked ? Billing.BillingEndpoints.Day(asked) : null)).ToList());
     }
 
     /// <summary>Onboards a tenant: creates it and invites its first tenant admin.</summary>
     private static async Task<IResult> CreateTenant(NewTenant request, ClaimsPrincipal user, TenantScopedDb tenants, StaffInvitations invitations,
-        UserManager<Person> users, Audit.AuditLog audit, Sales.SalesDesk desk, CancellationToken cancellationToken)
+        UserManager<Person> users, Audit.AuditLog audit, Sales.SalesDesk desk, TimeProvider clock, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
         if (name.Length is < 2 or > Tenant.NameLength) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
@@ -91,6 +94,7 @@ public static class OperatorEndpoints
         try
         {
             tenant = new Tenant(name, string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug) { InviteOwnersOnFirstInterest = !request.HoldInvitations };
+            tenant.SetTrial(clock.GetUtcNow().AddDays(Plans.TrialDays)); // every new business (David, 30 Dec 2026)
         }
         catch (DomainException ex)
         {

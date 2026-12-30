@@ -252,9 +252,7 @@ public sealed class SalesTests(IsolationDatabase db, ApiFactoryFixture api) : IC
         using var ops = await OperatorAsync();
         var (texts, email) = (Api.Texts.Sent.Count, Someone());
         await using (var scope = Api.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<StripeNotices>().HandleAsync(new StripeNotice($"evt_{Guid.NewGuid():N}", "checkout.session.completed",
-                CheckoutId: $"cs_{Guid.NewGuid():N}", CustomerId: $"cus_{Guid.NewGuid():N}", Metadata: new Dictionary<string, string>
-                { ["business"] = "Signed Up Stables", ["admin"] = "Pat Example", ["email"] = email, ["plan"] = "Small", ["billing"] = "Monthly" }), CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<SignUps>().StartAsync("Signed Up Stables", "Pat Example", email, PlanSize.Small, BillingCycle.Monthly, CancellationToken.None);
         await RunAsync();
 
         Assert.Equal((LeadStage.Onboarding, LeadSource.SignUp, "Pat Example"), ((await LeadAsync(email)) is var l ? (l.Stage, l.Source, l.Name) : default));

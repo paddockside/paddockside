@@ -1,0 +1,84 @@
+@inject PaddocksideApi Api
+@inject NavigationManager Navigation
+
+@*
+    Choosing a plan and adding a card (David, 30 Dec 2026), at the top of Plan and usage while a business is on its free trial
+    or has stopped paying. Says when the first payment is before anyone leaves for Stripe's page. Plans too small for the
+    horses they manage are shown but can't be chosen, so the prices still make sense.
+*@
+<section id="upgrade" class="card grid gap-4 border-action-primary-bg" aria-labelledby="upgrade-heading">
+    <div class="grid gap-1">
+        <h2 id="upgrade-heading">@Heading</h2>
+        <p class="text-text-muted">@Lead</p>
+    </div>
+
+    <form class="grid max-w-2xl gap-4" @onsubmit="GoAsync" @onsubmit:preventDefault>
+        <fieldset class="grid gap-2">
+            <legend class="mb-2 font-strong">Horses you manage</legend>
+            @foreach (var p in Plans)
+            {
+                <label class="flex min-h-control items-center gap-3 rounded-control border px-4 py-2 @(_plan == p.Plan ? "border-action-primary-bg" : "border-border-strong") @(p.Fits ? "cursor-pointer" : "text-text-muted")">
+                    <input type="radio" name="upgrade-plan" class="size-5 shrink-0" value="@p.Plan" checked="@(_plan == p.Plan)" disabled="@(!p.Fits)" @onchange="() => _plan = p.Plan" />
+                    <span class="min-w-0">@p.Name@(p.Fits ? null : " (you manage more)")</span>
+                    <span class="ml-auto shrink-0 text-right tabular-nums">@Price(p)</span>
+                </label>
+            }
+        </fieldset>
+        <fieldset class="flex flex-wrap gap-x-6 gap-y-2">
+            <legend class="mb-2 font-strong">Pay</legend>
+            <label class="flex min-h-control items-center gap-3"><input type="radio" name="upgrade-cycle" class="size-5" checked="@(!_yearly)" @onchange="() => _yearly = false" />Monthly</label>
+            <label class="flex min-h-control items-center gap-3"><input type="radio" name="upgrade-cycle" class="size-5" checked="@_yearly" @onchange="() => _yearly = true" />Yearly, two months free</label>
+        </fieldset>
+        @if (Chosen is { } c)
+        {
+            <p>@((_yearly ? c.Yearly : c.Monthly).ToString("$#,0")) a @(_yearly ? "year" : "month") plus GST, @(((_yearly ? c.Yearly : c.Monthly) * 1.1m).ToString("$#,0.00")) in all. <span class="font-strong">@FirstPayment</span></p>
+        }
+        @if (_error is not null)
+        {
+            <Error Message="@_error" />
+        }
+        <button type="submit" class="btn-primary justify-self-start" disabled="@(_busy || Chosen is null)">@(_busy ? "Opening…" : "Add your card")</button>
+        <p class="text-small text-text-muted">You add it on Stripe's secure page. Paddockside never sees your card number. Cancel any time.</p>
+    </form>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BillingView Billing { get; set; } = default!;
+    [Parameter, EditorRequired] public List<PlanChoice> Plans { get; set; } = default!;
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public string? Cycle { get; set; }
+
+    private string? _plan;
+    private bool _yearly;
+    private bool _busy;
+    private string? _error;
+
+    private PlanChoice? Chosen => Plans.FirstOrDefault(p => p.Plan == _plan && p.Fits);
+
+    private bool InTrial => Billing is { Status: "Trialing", DaysLeft: > 0 };
+
+    private string Heading => Billing.ViewOnly ? "Add a card to start again" : InTrial ? "Carry on after your free trial" : Billing.Status == "Cancelled" ? "Start your plan again" : "Your free trial has ended";
+
+    private string Lead => Billing.ViewOnly ? "Your team can look but not send or change anything. Nothing has been deleted, and it all works again once a card is added."
+        : InTrial ? $"Your trial runs until {Billing.TrialEnds}, {Billing.DaysLeft} day{(Billing.DaysLeft == 1 ? "" : "s")} from now. Add a card any time before then and you keep every free day."
+        : Billing.Status == "Cancelled" ? "Your plan was cancelled. Choose one and add a card to start it again."
+        : $"Everything still works until {Billing.ViewOnlyFrom}. After that your team can look but not send or change anything until you add a card.";
+
+    private string FirstPayment => InTrial ? $"First payment {Billing.TrialEnds}." : "First payment today.";
+
+    protected override void OnInitialized()
+    {
+        _plan = Plans.FirstOrDefault(p => p.Plan == Current && p.Fits)?.Plan ?? Plans.FirstOrDefault(p => p.Fits)?.Plan;
+        _yearly = Cycle == "Yearly";
+    }
+
+    private string Price(PlanChoice p) => _yearly ? $"{p.Yearly:$#,0} a year" : $"{p.Monthly:$#,0} a month";
+
+    private async Task GoAsync()
+    {
+        (_busy, _error) = (true, null);
+        var result = await Api.UpgradeAsync(_plan!, _yearly ? "Yearly" : "Monthly");
+        if (result.Succeeded) { Navigation.NavigateTo(result.Value!.Url, forceLoad: true); return; }
+        (_busy, _error) = (false, result.Error);
+    }
+}

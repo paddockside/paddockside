@@ -150,6 +150,63 @@ public sealed class Tenant
         TrialEndsAt = trialEndsAt ?? TrialEndsAt;
     }
 
+    /// <summary>
+    /// Every new business starts on a free trial with no card (David, 30 Dec 2026), and an operator can move its end. Once it's
+    /// paying through Stripe, Stripe says when things end.
+    /// </summary>
+    public void SetTrial(DateTimeOffset endsAt)
+    {
+        if (HasLiveSubscription) throw new DomainException("They've already added their card, so there's no trial to change.");
+        (Subscription, TrialEndsAt, TrialReminder) = (SubscriptionStatus.Trialing, endsAt, TrialReminder.None);
+    }
+
+    /// <summary>No trial and nothing through Stripe: Paddockside invoices them, as for a business on a quote.</summary>
+    public void BillDirectly()
+    {
+        if (HasLiveSubscription) throw new DomainException("They're paying by card. Cancel that in Stripe first.");
+        (Subscription, TrialEndsAt, TrialReminder) = (SubscriptionStatus.None, null, TrialReminder.None);
+    }
+
+    /// <summary>A Stripe subscription is running, paid or in what's left of the trial: a card has been added.</summary>
+    public bool HasLiveSubscription => StripeSubscriptionId is not null
+        && Subscription is SubscriptionStatus.Trialing or SubscriptionStatus.Active or SubscriptionStatus.PastDue;
+
+    /// <summary>On the free trial, or past it, with no card yet.</summary>
+    public bool TrialWithoutCard => Subscription == SubscriptionStatus.Trialing && StripeSubscriptionId is null && TrialEndsAt is not null;
+
+    /// <summary>
+    /// When its staff can look but not send or change anything: a week after a trial ends with no card (David, 30 Dec 2026).
+    /// Null while that isn't coming. Nothing is ever deleted.
+    /// </summary>
+    public DateTimeOffset? ViewOnlyFrom => TrialWithoutCard ? TrialEndsAt!.Value.AddDays(Plans.GraceDays) : null;
+
+    public bool IsViewOnly(DateTimeOffset now) => ViewOnlyFrom is { } from && now >= from;
+
+    /// <summary>The last reminder sent about the trial ending.</summary>
+    public TrialReminder TrialReminder { get; private set; }
+
+    public void Reminded(TrialReminder reminder) => TrialReminder = reminder;
+
+    /// <summary>The link emailed for adding a card without signing in. Every email uses the same one until a card is added; all it can do is pay for the business.</summary>
+    public string? CardLinkToken { get; private set; }
+
+    public DateTimeOffset? CardAskedAt { get; private set; }
+
+    /// <summary>Where it was emailed.</summary>
+    public string? CardAskedTo { get; private set; }
+
+    public void AskForCard(string linkToken, string? to, DateTimeOffset? at) => (CardLinkToken, CardAskedTo, CardAskedAt) = (linkToken, to, at);
+
+    /// <summary>
+    /// A card was added at Stripe's checkout. The link stops working. With no trial before it, paying (and so charging for
+    /// extra emails and texts) starts now.
+    /// </summary>
+    public void CardAdded(string checkoutId, string customerId, string subscriptionId, SubscriptionStatus status, DateTimeOffset? trialEndsAt, DateTimeOffset now)
+    {
+        SignedUp(checkoutId, customerId, subscriptionId);
+        (Subscription, TrialEndsAt, CardLinkToken) = (status, trialEndsAt ?? TrialEndsAt ?? now, null);
+    }
+
     public void ExtrasBilled(string month) => ExtrasBilledThrough = month;
 
     /// <summary>The version of Paddockside's terms the business accepted, by its admin (4 Dec 2026); null until then.</summary>

@@ -157,6 +157,8 @@ public static class UsageEndpoints
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose a plan and how they pay.");
         await using var db = tenants.For(id);
         if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant) return Results.NotFound();
+        if (tenant.HasLiveSubscription && (plan != tenant.Plan || billing != tenant.Billing))
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "They pay by card, so change the plan on their subscription in Stripe. It updates here by itself.");
         var before = Describe(tenant);
         try
         {

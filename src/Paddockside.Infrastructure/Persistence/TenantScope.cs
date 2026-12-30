@@ -173,6 +173,13 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
         return await query.Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>The business a card link was emailed to, by the link's token (30 Dec 2026).</summary>
+    public async Task<Guid?> TenantIdForCardLinkAsync(string token, CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        return await db.Tenants.IgnoreQueryFilters().Where(t => t.CardLinkToken == token).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
+    }
+
     /// <summary>Inbound messages stored but not yet processed, e.g. queued in memory before a restart.</summary>
     public async Task<IReadOnlyList<(Guid TenantId, Guid Id)>> UnprocessedInboundAsync(int limit, CancellationToken cancellationToken)
     {

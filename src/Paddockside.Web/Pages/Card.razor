@@ -1,0 +1,36 @@
+@page "/card"
+
+@*
+    Where the button in the "add your card" email comes back to (David, 30 Dec 2026). No sign-in: whoever pays may not be
+    whoever uses Paddockside.
+*@
+<PageTitle>Your card · Paddockside</PageTitle>
+
+<div class="mx-auto grid w-full max-w-md gap-4">
+    @switch (State)
+    {
+        case "added":
+            <h1>Thank you, your card is added</h1>
+            <p>That's everything. Stripe will email a tax invoice each time you're charged, and you can close this page.</p>
+            <a href="" class="btn-secondary justify-self-start">Go to Paddockside</a>
+            break;
+        case "stopped":
+            <h1>Your card hasn't been added</h1>
+            <p>Nothing has been charged. When you're ready, press the button in the email again.</p>
+            <p>Need a hand? Reply to that email and we'll help.</p>
+            break;
+        case "problem":
+            <h1>The payment page didn't open</h1>
+            <p>Nothing has been charged. Wait a minute, then press the button in the email again. If it still doesn't open, reply to that email and we'll sort it out.</p>
+            break;
+        default:
+            <h1>This link has finished its job</h1>
+            <p>If you've already added your card, you're all set and there's nothing more to do.</p>
+            <p>If you haven't, reply to the email it came from and we'll send you a new one.</p>
+            break;
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? State { get; set; }
+}

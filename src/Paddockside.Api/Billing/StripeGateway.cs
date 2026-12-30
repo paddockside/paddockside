@@ -4,9 +4,11 @@ using Stripe.Checkout;
 
 namespace Paddockside.Api.Billing;
 
-/// <summary>What a sign-up asks Stripe's checkout for.</summary>
-public sealed record CheckoutRequest(PlanSize Plan, BillingCycle Billing, string Email, string BusinessName, string AdminName, bool AskTerms,
-    string SuccessUrl, string CancelUrl);
+/// <summary>What a business adding its card asks Stripe's checkout for (30 Dec 2026).</summary>
+/// <param name="CustomerId">Its Stripe customer, when it has paid by card before.</param>
+/// <param name="TrialEndsAt">When its free trial ends: the first payment is then, or straight away once that's past.</param>
+public sealed record CheckoutRequest(Guid TenantId, PlanSize Plan, BillingCycle Billing, string Email, string BusinessName, string? CustomerId, DateTimeOffset? TrialEndsAt,
+    bool AskTerms, string SuccessUrl, string CancelUrl);
 
 /// <summary>A notice from Stripe, as much of it as Paddockside uses.</summary>
 /// <param name="Status">A subscription's status in Stripe's words: trialing, active, past_due, unpaid, canceled, incomplete…</param>
@@ -34,13 +36,16 @@ public interface IStripeGateway
 {
     bool IsConfigured { get; }
 
-    /// <summary>Starts a checkout for a new business; returns the address of Stripe's checkout page.</summary>
+    /// <summary>Starts a checkout for a business to add its card and pay for its plan; returns the address of Stripe's checkout page.</summary>
     Task<string> CheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken);
 
     /// <summary>Opens Stripe's billing page for a customer; returns its address.</summary>
     Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken);
 
     Task<StripeSubscription?> SubscriptionAsync(string subscriptionId, CancellationToken cancellationToken);
+
+    /// <summary>Ends a subscription now: one made twice by mistake.</summary>
+    Task CancelAsync(string subscriptionId, CancellationToken cancellationToken);
 
     /// <summary>Bills a month's extra emails and texts on their own invoice, charged to the card; returns the invoice's id.</summary>
     Task<string> ExtrasInvoiceAsync(string customerId, string month, string monthName, int extraThousands, int texts, CancellationToken cancellationToken);
@@ -84,20 +89,24 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
         var gst = await GstAsync(client, create: false, cancellationToken);
         var metadata = new Dictionary<string, string>
         {
-            ["business"] = request.BusinessName, ["admin"] = request.AdminName, ["email"] = request.Email,
+            ["tenant"] = request.TenantId.ToString(), ["business"] = request.BusinessName,
             ["plan"] = request.Plan.ToString(), ["billing"] = request.Billing.ToString(),
         };
+        var (trialEnd, trialDays) = TrialTerms(request.TrialEndsAt, DateTimeOffset.UtcNow);
         var options = new SessionCreateOptions
         {
             Mode = "subscription",
-            CustomerEmail = request.Email,
+            Customer = request.CustomerId,
+            CustomerEmail = request.CustomerId is null && request.Email.Length > 0 ? request.Email : null,
+            CustomerUpdate = request.CustomerId is null ? null : new SessionCustomerUpdateOptions { Name = "auto", Address = "auto" }, // needed to collect an ABN again
             LineItems = [new SessionLineItemOptions { Price = price.Id, Quantity = 1 }],
             PaymentMethodCollection = "always",
             BillingAddressCollection = "required",
             TaxIdCollection = new SessionTaxIdCollectionOptions { Enabled = true },
             SubscriptionData = new SessionSubscriptionDataOptions
             {
-                TrialPeriodDays = Plans.TrialDays,
+                TrialEnd = trialEnd,
+                TrialPeriodDays = trialDays,
                 DefaultTaxRates = gst is null ? null : [gst.Id],
                 Metadata = metadata,
                 Description = $"Paddockside for {request.BusinessName}",
@@ -110,6 +119,18 @@ public sealed class StripeGateway(IConfiguration configuration, ILogger<StripeGa
         var session = await new SessionService(client).CreateAsync(options, cancellationToken: cancellationToken);
         return session.Url;
     }
+
+    /// <summary>
+    /// What's left of the trial, in Stripe's terms: its end, or in its last three days a number of whole days, because Stripe
+    /// refuses an end less than 48 hours away (and a checkout can stay open for a day). Neither once it's over: charged now.
+    /// </summary>
+    public static (DateTime? End, long? Days) TrialTerms(DateTimeOffset? endsAt, DateTimeOffset now) =>
+        endsAt is not { } end || end <= now ? (null, null)
+        : end - now > TimeSpan.FromHours(72) ? (end.UtcDateTime, null)
+        : (null, (long)Math.Ceiling((end - now).TotalDays));
+
+    public Task CancelAsync(string subscriptionId, CancellationToken cancellationToken) =>
+        new SubscriptionService(Client).CancelAsync(subscriptionId, cancellationToken: cancellationToken);
 
     public async Task<string> PortalAsync(string customerId, string returnUrl, CancellationToken cancellationToken)
     {

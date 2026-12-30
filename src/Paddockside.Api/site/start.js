@@ -1,4 +1,4 @@
-// Paddockside sign-up (4 Dec 2026): choose a plan, then on to Stripe's checkout for the card. /api/signup returns its address.
+// Paddockside sign-up (4 Dec 2026): starts a free trial with no card (30 Dec 2026). /api/signup makes the business and emails the invitation.
 (function () {
   var form = document.getElementById('signup');
   if (!form) return;
@@ -17,7 +17,7 @@
     form.querySelectorAll('.choice__price[data-monthly]').forEach(function (el) { el.textContent = yearly ? el.dataset.yearly : el.dataset.monthly; });
     var trialEnds = new Date(Date.now() + 30 * 86400000).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
     var p = prices[form.elements.plan.value];
-    summary.textContent = 'Free until ' + trialEnds + ', then ' + (yearly ? money(p[1]) + ' a year' : money(p[0]) + ' a month') + ', plus GST.';
+    summary.textContent = 'Free until ' + trialEnds + '. After that, if you carry on, ' + (yearly ? money(p[1]) + ' a year' : money(p[0]) + ' a month') + ', plus GST.';
   }
 
   form.addEventListener('change', update);
@@ -38,22 +38,22 @@
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email.trim())) return fail('Type an email address we can send your invitation to.', form.elements.email);
 
     button.disabled = true;
-    button.textContent = 'Opening payment…';
+    button.textContent = 'Starting your trial…';
     fetch('/api/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Paddockside-Request': '1' },
       body: JSON.stringify(data)
     }).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (body) {
-        if (response.ok && body.url) { location.href = body.url; return; }
+        if (response.ok) { location.href = 'welcome'; return; }
         fail(body.title || 'Signing up didn\'t start. Try again in a minute.');
         button.disabled = false;
-        button.textContent = 'Continue to payment';
+        button.textContent = 'Start your free trial';
       });
     }).catch(function () {
       fail('Signing up didn\'t start. Check your connection and try again.');
       button.disabled = false;
-      button.textContent = 'Continue to payment';
+      button.textContent = 'Start your free trial';
     });
   });
 })();

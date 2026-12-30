@@ -36,8 +36,11 @@ public static class Plans
     /// <summary>What each text costs, AUD plus GST (David, 4 Dec 2026).</summary>
     public const decimal TextPrice = 0.15m;
 
-    /// <summary>The free trial on signing up online, card required (David, 4 Dec 2026). Nothing is charged during it.</summary>
+    /// <summary>The free trial every new business starts on, with no card (David, 30 Dec 2026). Nothing is charged during it.</summary>
     public const int TrialDays = 30;
+
+    /// <summary>After a trial ends without a card: days of full use before staff can only look (David, 30 Dec 2026).</summary>
+    public const int GraceDays = 7;
 
     public static readonly IReadOnlyList<PlanTerms> All =
     [

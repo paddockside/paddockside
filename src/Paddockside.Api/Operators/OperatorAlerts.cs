@@ -26,7 +26,7 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
 
     private static readonly HashSet<OperatorAlertKind> Conditions =
         [OperatorAlertKind.HeadingOver, OperatorAlertKind.Over, OperatorAlertKind.HorsesOverPlan, OperatorAlertKind.SenderRefused, OperatorAlertKind.Stuck,
-         OperatorAlertKind.TermsNotAccepted];
+         OperatorAlertKind.TermsNotAccepted, OperatorAlertKind.TrialEnding];
 
     private sealed record Found(OperatorAlertKind Kind, string Key, string Title, string Detail);
 
@@ -136,6 +136,17 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
         if (askTerms && business.TermsVersion != Legal.LegalEndpoints.Version)
             found.Add(new(OperatorAlertKind.TermsNotAccepted, $"Terms:{Legal.LegalEndpoints.Version}", "Hasn't accepted the terms",
                 $"Their admin hasn't accepted the terms ({Legal.LegalEndpoints.VersionLabel}) for the business yet; they're asked when they next sign in."));
+
+        // The trial's last week, its end, and view only: each a new warning, cleared when a card is added or the trial is moved.
+        if (business.TrialWithoutCard && business.TrialEndsAt is { } trialEnds && trialEnds <= now.AddDays(BillingEndpoints.RemindDays))
+        {
+            var (stage, title, detail) = business.IsViewOnly(now)
+                ? ("ViewOnly", "Now view only: no card added", $"The trial ended {BillingEndpoints.Day(trialEnds)}. Their staff can look but not send or change anything until a card is added or you extend the trial.")
+                : trialEnds <= now
+                ? ("Ended", "Free trial over, no card added", $"The trial ended {BillingEndpoints.Day(trialEnds)}. They have full use until {BillingEndpoints.Day(business.ViewOnlyFrom!.Value)}, then view only.")
+                : ("Ending", "Free trial ending, no card added", $"The trial ends {BillingEndpoints.Day(trialEnds)}. Send them the card email, or extend the trial.");
+            found.Add(new(OperatorAlertKind.TrialEnding, $"Trial{stage}:{trialEnds:yyyy-MM-dd}", title, detail));
+        }
 
         if (stuck > 0)
             found.Add(new(OperatorAlertKind.Stuck, $"Stuck:{startOfToday:yyyy-MM-dd}", "Emails stuck waiting to go",

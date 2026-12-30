@@ -19,6 +19,17 @@
         }
     </header>
 
+    @if (_added)
+    {
+        <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">
+            Thank you, your card is added.@(_billing is { HasCard: true, Status: "Trialing" } ? $" Your first payment is on {_billing.TrialEnds}, when your free trial ends." : _billing is { HasCard: true } ? null : " It can take a minute to show here.")
+        </p>
+    }
+    @if (_billing is { CanUpgrade: true, Plans: { } plans } trial && !_added)
+    {
+        <UpgradeCard Billing="trial" Plans="plans" Current="@_usage?.Plan" Cycle="@_usage?.Billing" />
+    }
+
     @if (_error is not null)
     {
         <Error Message="@_error" />
@@ -183,6 +194,11 @@
     private bool _opening;
     private string? _billingError;
 
+    /// <summary>Back from Stripe with a card added; its notice can arrive a moment after they do.</summary>
+    [SupplyParameterFromQuery(Name = "card")] public string? Card { get; set; }
+
+    private bool _added;
+
     protected override async Task OnInitializedAsync()
     {
         if (Session.Current is null && await Session.RefreshAsync() is null)
@@ -196,6 +212,13 @@
         else _error = result.Error;
         var billing = await Api.BillingAsync();
         if (billing.Succeeded) _billing = billing.Value;
+        _added = Card == "added";
+        for (var i = 0; _added && _billing is { HasCard: false } && i < 10; i++)
+        {
+            StateHasChanged();
+            await Task.Delay(2000);
+            if (await Api.BillingAsync() is { Succeeded: true } again) _billing = again.Value;
+        }
     }
 
     private async Task AskAsync()
@@ -221,6 +244,7 @@
 
     private static string BillingWords(BillingView b) => b.Status switch
     {
+        "Trialing" when !b.HasCard && b.DaysLeft == 0 => $"Free trial ended {b.TrialEnds}. " + (b.ViewOnly ? "View only until a card is added." : $"View only from {b.ViewOnlyFrom} unless a card is added."),
         "Trialing" => $"Free trial until {b.TrialEnds}" + (b.DaysLeft is { } d ? $" ({d} day{(d == 1 ? "" : "s")} left)" : ""),
         "Active" => "Paid by card",
         "PastDue" => "A payment didn't go through. Update your card.",

@@ -265,6 +265,18 @@ public sealed class OwnerEmailRenderer(IOptions<EmailOptions>? options = null)
             TextFrame(body + "\n\n", null, Senders.Product, null, why));
     }
 
+    /// <summary>A notice from Paddockside with one thing to do, as a button (adding a card, David, 30 Dec 2026).</summary>
+    public RenderedEmail RenderAction(string subject, string before, string label, string link, string after, string why)
+    {
+        var html = new StringBuilder();
+        foreach (var paragraph in Paragraphs(before)) html.Append(Paragraph(paragraph));
+        html.Append(Button(link, label, Default)).Append(Destination(link));
+        foreach (var paragraph in Paragraphs(after)) html.Append(Paragraph(paragraph));
+        return new RenderedEmail(subject,
+            Frame(EmailBrand.Product, subject, Preview(before), subject, null, html.ToString(), null, why),
+            TextFrame($"{before}\n\n{label}: {link}\n\n{after}\n\n", null, Senders.Product, null, why));
+    }
+
     /// <summary>An operator's answer to support@: a notice from Paddockside, with its formatting when it has some.</summary>
     public RenderedEmail RenderSupportReply(string subject, string plain, string? html)
     {

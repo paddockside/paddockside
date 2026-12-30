@@ -15,6 +15,14 @@ public sealed class FakeStripe : IStripeGateway
 
     public ConcurrentDictionary<string, StripeSubscription> Subscriptions { get; } = new();
 
+    public ConcurrentQueue<string> Cancelled { get; } = new();
+
+    public Task CancelAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        Cancelled.Enqueue(subscriptionId);
+        return Task.CompletedTask;
+    }
+
     public bool IsConfigured => true;
 
     public Task<string> CheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken)

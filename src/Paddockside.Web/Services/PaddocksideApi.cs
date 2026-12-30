@@ -397,7 +397,13 @@ public sealed record TenantRenamed(string Name);
 public sealed record TenantRow(
     Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
     int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
-    PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription = "None", string? TrialEnds = null);
+    PlanView Plan, int CountedHorses, int EmailsThisMonth, int Allowance, int TextsThisMonth, string Subscription = "None", string? TrialEnds = null,
+    bool HasCard = false, bool ViewOnly = false, string? ViewOnlyFrom = null, string? CardAsked = null);
+
+/// <summary>What to suggest when moving a business to paying: who to email, and the plan that holds its horses.</summary>
+public sealed record CardOptions(string? Email, string FitsPlan, int Horses, string Plan, string Billing, string? TrialEnds, string? Asked);
+
+public sealed record CardAsked(bool Sent, string? Problem, string? Link);
 
 public sealed record StripeSetUp(List<string> Done);
 
@@ -459,7 +465,10 @@ public sealed record UsageView(
 public sealed record UsageNotice(int Percent, int Used, int Allowance);
 
 /// <summary>A business's subscription: None (billed by Paddockside directly), Trialing, Active, PastDue or Cancelled.</summary>
-public sealed record BillingView(string Status, string? TrialEnds, int? DaysLeft, decimal MonthlyPrice, bool CanManage);
+public sealed record BillingView(string Status, string? TrialEnds, int? DaysLeft, decimal MonthlyPrice, bool CanManage,
+    bool HasCard = false, string? ViewOnlyFrom = null, bool ViewOnly = false, bool CanUpgrade = false, List<PlanChoice>? Plans = null);
+
+public sealed record PlanChoice(string Plan, string Name, decimal Monthly, decimal Yearly, bool Fits);
 
 public sealed record PortalStarted(string Url);
 
@@ -832,6 +841,9 @@ public sealed class PaddocksideApi(HttpClient http)
     /// <summary>Opens Stripe's billing page for the business: its address to go to.</summary>
     public Task<ApiResult<PortalStarted>> BillingPortalAsync() => PostAsync<PortalStarted>("api/account/billing/portal", new { });
 
+    /// <summary>Starts adding a card for a plan: Stripe's page to go to.</summary>
+    public Task<ApiResult<PortalStarted>> UpgradeAsync(string plan, string billing) => PostAsync<PortalStarted>("api/account/billing/upgrade", new { plan, billing });
+
     public Task<ApiResult<LegalStatus>> StaffTermsAsync() => GetAsync<LegalStatus>("api/legal/staff");
 
     public Task<ApiResult<object>> AcceptStaffTermsAsync(string version, bool forBusiness) => PostAsync<object>("api/legal/staff", new { version, forBusiness });
@@ -1144,6 +1156,14 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<PlanView>> SetPlanAsync(Guid id, string plan, string billing, int? customEmailAllowance, decimal? customMonthlyPrice, string? note) =>
         PutAsync<PlanView>($"api/ops/tenants/{id}/plan", new { plan, billing, customEmailAllowance, customMonthlyPrice, note });
+
+    public Task<ApiResult<CardOptions>> CardOptionsAsync(Guid id) => GetAsync<CardOptions>($"api/ops/tenants/{id}/card");
+
+    public Task<ApiResult<CardAsked>> AskForCardAsync(Guid id, string plan, string billing, string email) =>
+        PostAsync<CardAsked>($"api/ops/tenants/{id}/card", new { plan, billing, email });
+
+    public Task<ApiResult<object>> SetTrialAsync(Guid id, DateOnly? endsOn, bool direct = false) =>
+        PutAsync<object>($"api/ops/tenants/{id}/trial", new { endsOn, direct });
 
     public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
         PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });

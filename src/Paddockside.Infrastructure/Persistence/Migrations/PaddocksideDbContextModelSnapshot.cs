@@ -2010,6 +2010,18 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(7)");
 
+                    b.Property<DateTimeOffset?>("CardAskedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CardAskedTo")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
+                    b.Property<string>("CardLinkToken")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<int?>("CustomEmailAllowance")
                         .HasColumnType("int");
 
@@ -2132,7 +2144,18 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("TrialEndsAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("TrialReminder")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("None");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("CardLinkToken")
+                        .IsUnique()
+                        .HasFilter("[CardLinkToken] IS NOT NULL");
 
                     b.HasIndex("Slug")
                         .IsUnique()

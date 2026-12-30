@@ -103,6 +103,11 @@ builder.Services.AddSingleton<Paddockside.Api.Health.Presence>();
 builder.Services.AddHostedService<Paddockside.Api.Operators.OperatorAlertService>();
 builder.Services.AddSingleton<Paddockside.Api.Billing.IStripeGateway, Paddockside.Api.Billing.StripeGateway>();
 builder.Services.AddScoped<Paddockside.Api.Billing.StripeNotices>();
+builder.Services.AddScoped<Paddockside.Api.Billing.OperatorNotices>();
+builder.Services.AddScoped<Paddockside.Api.Billing.Upgrades>();
+builder.Services.AddScoped<Paddockside.Api.Billing.SignUps>();
+builder.Services.AddScoped<Paddockside.Api.Billing.TrialReminders>();
+builder.Services.AddHostedService<Paddockside.Api.Billing.TrialReminderService>();
 builder.Services.AddScoped<Paddockside.Api.Billing.ExtrasBilling>();
 builder.Services.AddHostedService<Paddockside.Api.Billing.ExtrasBillingService>();
 
@@ -210,6 +215,7 @@ app.UseAuthorization();
 app.UseMiddleware<Paddockside.Api.Health.PresenceMiddleware>();
 app.UseMiddleware<RequireApiRequestHeader>();
 app.UseMiddleware<SupportSessionGuard>();
+app.UseMiddleware<Paddockside.Api.Billing.ViewOnlyGuard>();
 
 app.MapAuthEndpoints();
 app.MapHorseEndpoints();
@@ -249,6 +255,7 @@ app.MapOwnerSettingsEndpoints();
 app.MapEmailPictures();
 app.MapMemberEndpoints();
 app.MapOperatorEndpoints();
+app.MapOperatorBillingEndpoints();
 Paddockside.Api.Billing.UsageEndpoints.MapUsageEndpoints(app);
 Paddockside.Api.Operators.OperatorAlertEndpoints.MapOperatorAlertEndpoints(app);
 Paddockside.Api.Health.HealthEndpoints.MapHealthEndpoints(app);

@@ -78,7 +78,7 @@ public static class HealthEndpoints
             {
                 var here = members.Where(m => m.TenantId == b.Id).ToList();
                 var last = here.Max(m => m.LastActiveAt);
-                return new BusinessRow(b.Id, b.Name, StatusOf(b), b.TrialEndsAt is { } t && b.Subscription == SubscriptionStatus.Trialing ? Words.Day(t, now) : null,
+                return new BusinessRow(b.Id, b.Name, b.IsViewOnly(now) ? "View only" : StatusOf(b), b.TrialEndsAt is { } t && b.Subscription == SubscriptionStatus.Trialing ? Words.Day(t, now) : null,
                     here.Count(m => IsStaff(m.Role)), here.Count(m => !IsStaff(m.Role)), online.Count(o => o.TenantId == b.Id),
                     last is { } l ? Words.Recently(l, now) : null);
             })

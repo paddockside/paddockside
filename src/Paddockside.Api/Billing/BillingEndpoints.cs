@@ -14,21 +14,29 @@ using Paddockside.Infrastructure.Persistence;
 namespace Paddockside.Api.Billing;
 
 /// <summary>
-/// Signing up and paying online (David, 4 Dec 2026). Anyone can sign up from the website: they choose a plan, Stripe's checkout
-/// takes their card for a 30-day free trial, and when Stripe confirms it the business is made and its admin invited. Stripe
-/// then tells us when the trial ends, payments succeed or fail, and subscriptions change or end. Admins manage their card,
-/// invoices and plan on Stripe's billing page. Businesses set up by Paddockside (on a quote) aren't billed through Stripe.
+/// Signing up and paying online (David, 4 and 30 Dec 2026). Every new business, from the website or set up by an operator, starts
+/// on a 30-day free trial with no card. It moves to paying when its admin adds a card on Plan and usage, or from the link an
+/// operator emails them (<see cref="Upgrades"/>); the first payment is when the trial ends. Stripe then tells us when payments
+/// succeed or fail and subscriptions change or end. Admins manage their card, invoices and plan on Stripe's billing page.
 /// </summary>
 public static class BillingEndpoints
 {
     public sealed record SignUpRequest(string? Business, string? Name, string? Email, string? Plan, string? Billing, string? Website);
 
-    public sealed record SignUpStarted(string Url);
-
     /// <param name="Status">None (not billed online), Trialing, Active, PastDue or Cancelled.</param>
     /// <param name="TrialEnds">"4 Jan 2027", while trialing.</param>
     /// <param name="DaysLeft">Days of the trial left, while trialing.</param>
-    public sealed record BillingView(string Status, string? TrialEnds, int? DaysLeft, decimal MonthlyPrice, bool CanManage);
+    /// <param name="HasCard">A card has been added at Stripe.</param>
+    /// <param name="ViewOnlyFrom">"11 Jan 2027": when staff can only look, if no card is added.</param>
+    /// <param name="CanUpgrade">This person can add a card now.</param>
+    /// <param name="Plans">What they can choose, when they can upgrade.</param>
+    public sealed record BillingView(string Status, string? TrialEnds, int? DaysLeft, decimal MonthlyPrice, bool CanManage,
+        bool HasCard = false, string? ViewOnlyFrom = null, bool ViewOnly = false, bool CanUpgrade = false, IReadOnlyList<PlanChoice>? Plans = null);
+
+    /// <param name="Fits">It includes as many horses as they manage now.</param>
+    public sealed record PlanChoice(string Plan, string Name, decimal Monthly, decimal Yearly, bool Fits);
+
+    public sealed record UpgradeRequest(string? Plan, string? Billing);
 
     public sealed record PortalStarted(string Url);
 
@@ -48,6 +56,8 @@ public static class BillingEndpoints
         var account = app.MapGroup("/api/account/billing").RequireAuthorization(StaffPolicy.Name);
         account.MapGet("/", Get);
         account.MapPost("/portal", Portal);
+        account.MapPost("/upgrade", Upgrade);
+        app.MapGet("/pay/{token}", Pay).AllowAnonymous().RequireRateLimiting(AuthEndpoints.RateLimitPolicy);
 
         var ops = app.MapGroup("/api/ops/billing").RequireAuthorization(OperatorPolicy.Name);
         ops.MapPost("/setup", SetUp);
@@ -55,8 +65,7 @@ public static class BillingEndpoints
     }
 
     /// <summary>
-    /// Signup:Open: "true" shows Start your free trial on the website; "test" lets /start work without showing it (for trying
-    /// Stripe in test mode); anything else, signing up online is closed.
+    /// Signup:Open: "true" shows Start your free trial on the website; "test" lets /start work without showing it; anything else, signing up online is closed.
     /// </summary>
     public static string Opening(IConfiguration configuration) => configuration["Signup:Open"]?.Trim().ToLowerInvariant() ?? "false";
 
@@ -65,7 +74,8 @@ public static class BillingEndpoints
 
     private static string? Clean(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > max ? s.Trim()[..max] : s.Trim();
 
-    private static async Task<IResult> SignUp(SignUpRequest request, IStripeGateway stripe, IConfiguration configuration, ILogger<SignUpRequest> logger,
+    /// <summary>Makes the business on a free trial and invites its admin. Nothing is asked about paying.</summary>
+    private static async Task<IResult> SignUp(SignUpRequest request, SignUps signUps, IConfiguration configuration, ILogger<SignUpRequest> logger,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrEmpty(request.Website)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Something went wrong. Try again.");
@@ -79,25 +89,14 @@ public static class BillingEndpoints
         if (!Enum.TryParse<PlanSize>(request.Plan, true, out var plan) || !Enum.IsDefined(plan)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose how many horses you manage.");
         if (!Enum.TryParse<BillingCycle>(request.Billing, true, out var billing) || !Enum.IsDefined(billing)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose monthly or yearly.");
 
-        if (!stripe.IsConfigured || Opening(configuration) is not ("true" or "test"))
+        if (Opening(configuration) is not ("true" or "test"))
         {
-            logger.LogWarning("A sign-up from {Business} couldn't start: signing up online is closed or Stripe isn't set up.", business);
+            logger.LogWarning("A sign-up from {Business} couldn't start: signing up online is closed.", business);
             return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Signing up online isn't open yet. Use the enquiry form and we'll set you up.");
         }
 
-        var site = SiteUrl(configuration);
-        try
-        {
-            var url = await stripe.CheckoutAsync(new CheckoutRequest(plan, billing, email, business, name, Legal.LegalEndpoints.Ask(configuration),
-                $"{site}/welcome", $"{site}/start?plan={plan.ToString().ToLowerInvariant()}"), cancellationToken);
-            logger.LogInformation("Sign-up started for {Business} on {Plan} {Billing}.", business, plan, billing);
-            return Results.Ok(new SignUpStarted(url));
-        }
-        catch (Exception ex) when (ex is Stripe.StripeException or InvalidOperationException)
-        {
-            logger.LogError(ex, "A sign-up from {Business} couldn't start at Stripe.", business);
-            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Signing up didn't start. Try again in a minute.");
-        }
+        await signUps.StartAsync(business, name, email, plan, billing, cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Webhook(HttpContext http, IStripeGateway stripe, StripeNotices notices, CancellationToken cancellationToken)
@@ -110,21 +109,61 @@ public static class BillingEndpoints
         return Results.Ok();
     }
 
-    public static BillingView View(Tenant tenant, DateTimeOffset now, bool canManage)
+    public static BillingView View(Tenant tenant, DateTimeOffset now, bool canManage, int? horses = null)
     {
         int? daysLeft = tenant.Subscription == SubscriptionStatus.Trialing && tenant.TrialEndsAt is { } end ? Math.Max(0, (int)Math.Ceiling((end - now).TotalDays)) : null;
-        var trialEnds = tenant.Subscription == SubscriptionStatus.Trialing && tenant.TrialEndsAt is { } at
-            ? TimeZoneInfo.ConvertTime(at, Sydney).ToString("d MMM yyyy", CultureInfo.InvariantCulture) : null;
-        return new BillingView(tenant.Subscription.ToString(), trialEnds, daysLeft, tenant.MonthlyPrice, canManage && tenant.StripeCustomerId is not null);
+        var canUpgrade = canManage && !tenant.HasLiveSubscription && tenant.CustomMonthlyPrice is null && horses is not null && tenant.Subscription != SubscriptionStatus.None;
+        return new BillingView(tenant.Subscription.ToString(), tenant.Subscription == SubscriptionStatus.Trialing && tenant.TrialEndsAt is { } at ? Day(at) : null, daysLeft,
+            tenant.MonthlyPrice, canManage && tenant.StripeCustomerId is not null, tenant.HasLiveSubscription,
+            tenant.ViewOnlyFrom is { } from ? Day(from) : null, tenant.IsViewOnly(now), canUpgrade,
+            canUpgrade ? Plans.All.Select(p => new PlanChoice(p.Size.ToString(), p.Name, p.Monthly, p.Yearly, p.HorseLimit is null || horses <= p.HorseLimit)).ToList() : null);
     }
+
+    /// <summary>"4 Jan 2027", in Sydney.</summary>
+    public static string Day(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Sydney).ToString("d MMM yyyy", CultureInfo.InvariantCulture);
 
     private static bool IsAdmin(ClaimsPrincipal user) => user.FindFirstValue(SessionClaims.Role) == nameof(MemberRole.TenantAdmin);
 
-    private static async Task<IResult> Get(ClaimsPrincipal user, PaddocksideDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    private static async Task<IResult> Get(ClaimsPrincipal user, PaddocksideDbContext db, UsageReader reader, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue(SessionClaims.Role) is not (nameof(MemberRole.TenantAdmin) or nameof(MemberRole.Manager))) return Results.Forbid();
         var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        return tenant is null ? Results.Forbid() : Results.Ok(View(tenant, clock.GetUtcNow(), IsAdmin(user) && !user.HasClaim(c => c.Type == SessionClaims.SupportSession)));
+        if (tenant is null) return Results.Forbid();
+        var now = clock.GetUtcNow();
+        if (user.FindFirstValue(SessionClaims.Role) is not (nameof(MemberRole.TenantAdmin) or nameof(MemberRole.Manager))) // only whether they can work
+            return tenant.IsViewOnly(now) ? Results.Ok(new BillingView("Trialing", null, null, 0, false, ViewOnly: true)) : Results.Forbid();
+        var admin = IsAdmin(user) && !user.HasClaim(c => c.Type == SessionClaims.SupportSession);
+        return Results.Ok(View(tenant, now, admin, admin && !tenant.HasLiveSubscription ? await Upgrades.HorsesAsync(reader, tenant.Id, now, cancellationToken) : null));
+    }
+
+    /// <summary>An admin chooses a plan and goes to Stripe's page to add their card.</summary>
+    private static async Task<IResult> Upgrade(UpgradeRequest request, HttpContext http, PaddocksideDbContext db, Upgrades upgrades, AuditLog audit, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin(http.User) || http.User.HasClaim(c => c.Type == SessionClaims.SupportSession)) return Results.Forbid();
+        if (!Enum.TryParse<PlanSize>(request.Plan, true, out var plan) || !Enum.IsDefined(plan) || !Enum.TryParse<BillingCycle>(request.Billing, true, out var billing) || !Enum.IsDefined(billing))
+            return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose a plan, and monthly or yearly.");
+        var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        var app = $"{http.Request.Scheme}://{http.Request.Host}";
+        var (url, problem) = await upgrades.CheckoutAsync(tenant, plan, billing, http.User.FindFirstValue(ClaimTypes.Email)!, $"{app}/usage?card=added", $"{app}/usage", cancellationToken);
+        if (url is null) return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: problem);
+        await audit.RecordAsync(tenant.Id, "billing.upgrade-started", $"Went to add a card for {Plans.Of(plan).Name}, {billing.ToString().ToLowerInvariant()}", "Tenant", tenant.Id, cancellationToken: cancellationToken);
+        return Results.Ok(new PortalStarted(url));
+    }
+
+    /// <summary>
+    /// The button in the "add your card" email: straight on to Stripe's page, with no signing in. The token can only do this;
+    /// a used or unknown one goes to a page that says so.
+    /// </summary>
+    private static async Task<IResult> Pay(string token, HttpContext http, TenantScopedDb tenants, Upgrades upgrades, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (token.Length is < 20 or > 100 || await tenants.TenantIdForCardLinkAsync(token, cancellationToken) is not { } id) return Results.Redirect("/card?state=used");
+        await using var db = tenants.For(id);
+        var tenant = await db.Tenants.AsNoTracking().SingleAsync(cancellationToken);
+        if (tenant.HasLiveSubscription) return Results.Redirect("/card?state=used");
+        var app = $"{http.Request.Scheme}://{http.Request.Host}";
+        var (url, _) = await upgrades.CheckoutAsync(tenant, tenant.Plan, tenant.Billing, tenant.CardAskedTo ?? "", $"{app}/card?state=added", $"{app}/card?state=stopped", cancellationToken, checkFit: false);
+        return Results.Redirect(url ?? "/card?state=problem");
     }
 
     private static async Task<IResult> Portal(HttpContext http, PaddocksideDbContext db, IStripeGateway stripe, IConfiguration configuration, AuditLog audit,
@@ -177,15 +216,14 @@ public static class BillingEndpoints
 }
 
 /// <summary>What Paddockside does with each notice from Stripe. Every notice can arrive twice, or out of order.</summary>
-public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe, StaffInvitations invitations, OperatorMail mail, AuditLog audit,
-    Sales.SalesDesk desk, TimeProvider clock, ILogger<StripeNotices> logger)
+public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe, OperatorNotices notices, AuditLog audit, TimeProvider clock, ILogger<StripeNotices> logger)
 {
     public async Task HandleAsync(StripeNotice notice, CancellationToken cancellationToken)
     {
         switch (notice.Type)
         {
             case "checkout.session.completed":
-                await SignedUpAsync(notice, cancellationToken);
+                await CardAddedAsync(notice, cancellationToken);
                 break;
             case "customer.subscription.created" or "customer.subscription.updated" or "customer.subscription.deleted":
                 await SubscriptionAsync(notice, cancellationToken);
@@ -208,59 +246,48 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         _ => SubscriptionStatus.PastDue,
     };
 
-    private async Task SignedUpAsync(StripeNotice notice, CancellationToken cancellationToken)
+    /// <summary>A business finished Stripe's checkout: it has a card, on the plan it chose there.</summary>
+    private async Task CardAddedAsync(StripeNotice notice, CancellationToken cancellationToken)
     {
-        if (notice.CheckoutId is not { } checkoutId || notice.CustomerId is not { } customerId || notice.Metadata is not { } meta
-            || meta.GetValueOrDefault("business") is not { Length: > 0 } business || meta.GetValueOrDefault("email") is not { Length: > 0 } email)
+        if (notice.CheckoutId is not { } checkoutId || notice.CustomerId is not { } customerId || notice.SubscriptionId is not { } subscriptionId
+            || !Guid.TryParse(notice.Metadata?.GetValueOrDefault("tenant"), out var tenantId))
         {
-            logger.LogWarning("A Stripe checkout ({Id}) isn't one of Paddockside's sign-ups; ignored.", notice.CheckoutId);
+            logger.LogWarning("A Stripe checkout ({Id}) isn't one of Paddockside's; ignored.", notice.CheckoutId);
             return;
         }
 
-        if (await tenants.TenantIdForStripeAsync(checkoutId: checkoutId, customerId: null, cancellationToken) is not null) return; // already made
-
-        var tenant = new Tenant(business, await BillingEndpoints.FreeSlugAsync(tenants, business, cancellationToken));
-        var plan = Enum.TryParse<PlanSize>(meta.GetValueOrDefault("plan"), out var p) ? p : PlanSize.Small;
-        var billing = Enum.TryParse<BillingCycle>(meta.GetValueOrDefault("billing"), out var b) ? b : BillingCycle.Monthly;
-        tenant.SetPlan(plan, billing, null, null, $"Signed up online {clock.GetUtcNow():d MMM yyyy}");
-        tenant.SignedUp(checkoutId, customerId, notice.SubscriptionId);
-        var subscription = notice.SubscriptionId is { } subscriptionId ? await stripe.SubscriptionAsync(subscriptionId, cancellationToken) : null;
-        tenant.SubscriptionChanged(notice.SubscriptionId, subscription is null ? SubscriptionStatus.Trialing : StatusFrom(subscription.Status),
-            subscription?.TrialEnd ?? clock.GetUtcNow().AddDays(Plans.TrialDays));
-
-        await using (var db = tenants.For(tenant.Id))
+        await using var db = tenants.For(tenantId);
+        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant)
         {
-            db.Tenants.Add(tenant);
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException)
-            {
-                if (await tenants.TenantIdForStripeAsync(checkoutId, null, cancellationToken) is not null) return; // the same notice, handled at the same moment
-                throw;
-            }
+            logger.LogError("Stripe checkout {Id} is for {Tenant}, which isn't a business here.", checkoutId, tenantId);
+            return;
         }
 
-        var admin = meta.GetValueOrDefault("admin");
-        var sent = await invitations.SendAsync(tenant.Id, tenant.Name, email, MemberRole.TenantAdmin, Guid.Empty, "Paddockside", cancellationToken, name: admin);
-        await audit.RecordAsync(tenant.Id, "tenant.signed-up",
-            $"{tenant.Name} signed up online for {Plans.Of(plan).Name}, {billing.ToString().ToLowerInvariant()}, with a {Plans.TrialDays}-day free trial; {email} invited as its admin",
-            "Tenant", tenant.Id, actor: (null, "Stripe"), kind: AuditActorKind.System, cancellationToken: cancellationToken);
-        logger.LogInformation("Signed up online: {Business} ({Slug}); invitation sent: {Sent}.", tenant.Name, tenant.Slug, sent.Sent);
-
-        await RaiseAsync(tenant, OperatorAlertKind.SignedUp, $"SignedUp:{checkoutId}", "Signed up online",
-            $"{tenant.Name} signed up for {Plans.Of(plan).Name} ({billing.ToString().ToLowerInvariant()}). {admin} <{email}> is invited as its admin." +
-            (sent.Sent ? "" : $" The invitation didn't send: {sent.Problem}"), cancellationToken);
-
-        try
+        if (tenant.StripeCheckoutId == checkoutId) return; // the same notice again
+        if (tenant.HasLiveSubscription && tenant.StripeSubscriptionId != subscriptionId)
         {
-            await desk.SetUpAsync(tenant.Id, tenant.Name, admin, email, null, LeadSource.SignUp, "Stripe", cancellationToken);
+            // Two checkouts finished (the email's button and the app, say): keep the first, so they're never charged twice.
+            await stripe.CancelAsync(subscriptionId, cancellationToken);
+            await notices.RaiseAsync(tenant, OperatorAlertKind.CardAdded, $"CardTwice:{subscriptionId}", "Added their card twice",
+                $"{tenant.Name} went through Stripe's checkout twice. The second subscription ({subscriptionId}) has been cancelled; if it charged them, refund it in Stripe.", cancellationToken);
+            return;
         }
-        catch (DbUpdateException ex)
-        {
-            logger.LogError(ex, "{Business} signed up, but couldn't be added to Sales.", tenant.Name); // the sign-up itself stands
-        }
+
+        var now = clock.GetUtcNow();
+        var subscription = await stripe.SubscriptionAsync(subscriptionId, cancellationToken);
+        var status = subscription is not null ? StatusFrom(subscription.Status) : tenant.TrialEndsAt > now ? SubscriptionStatus.Trialing : SubscriptionStatus.Active;
+        tenant.CardAdded(checkoutId, customerId, subscriptionId, status, subscription?.TrialEnd, now);
+        var (plan, billing) = StripeGateway.FromPriceKey(subscription?.PriceKey)
+            ?? (Enum.TryParse<PlanSize>(notice.Metadata!.GetValueOrDefault("plan"), out var p) ? p : tenant.Plan,
+                Enum.TryParse<BillingCycle>(notice.Metadata!.GetValueOrDefault("billing"), out var b) ? b : tenant.Billing);
+        tenant.SetPlan(plan, billing, tenant.CustomEmailAllowance, tenant.CustomMonthlyPrice, tenant.PlanNote);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var from = status == SubscriptionStatus.Trialing ? $"first payment {BillingEndpoints.Day(tenant.TrialEndsAt!.Value)}, when the free trial ends" : "paying from today";
+        await audit.RecordAsync(tenant.Id, "billing.card-added", $"Card added for {Plans.Of(plan).Name}, {billing.ToString().ToLowerInvariant()}; {from}", "Tenant", tenant.Id,
+            actor: (null, "Stripe"), kind: AuditActorKind.System, cancellationToken: cancellationToken);
+        await notices.RaiseAsync(tenant, OperatorAlertKind.CardAdded, $"CardAdded:{subscriptionId}", "Added their card",
+            $"{tenant.Name} is on {Plans.Of(plan).Name}, {billing.ToString().ToLowerInvariant()}: {from}.", cancellationToken);
     }
 
     private async Task SubscriptionAsync(StripeNotice notice, CancellationToken cancellationToken)
@@ -287,7 +314,7 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
             await audit.RecordAsync(tenant.Id, "billing.status", $"Subscription is now {Words(status)} (was {Words(before)})", "Tenant", tenant.Id,
                 actor: (null, "Stripe"), kind: AuditActorKind.System, cancellationToken: cancellationToken);
             if (status == SubscriptionStatus.Cancelled)
-                await RaiseAsync(tenant, OperatorAlertKind.Cancelled, $"Cancelled:{notice.SubscriptionId}", "Cancelled their subscription",
+                await notices.RaiseAsync(tenant, OperatorAlertKind.Cancelled, $"Cancelled:{notice.SubscriptionId}", "Cancelled their subscription",
                     $"{tenant.Name}'s subscription has ended. They still have access until you decide otherwise.", cancellationToken);
         }
     }
@@ -303,7 +330,7 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        await RaiseAsync(tenant, OperatorAlertKind.PaymentFailed, $"PaymentFailed:{notice.InvoiceId}", "A card payment failed",
+        await notices.RaiseAsync(tenant, OperatorAlertKind.PaymentFailed, $"PaymentFailed:{notice.InvoiceId}", "A card payment failed",
             $"{tenant.Name}'s payment of ${notice.AmountDue:0.00} didn't go through. Stripe will try again, and their admins see a notice to update their card.",
             cancellationToken);
     }
@@ -316,20 +343,4 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         SubscriptionStatus.Cancelled => "cancelled",
         _ => "not billed online",
     };
-
-    /// <summary>An operator warning straight away (not at the hourly check), emailed to Paddockside once.</summary>
-    private async Task RaiseAsync(Tenant tenant, OperatorAlertKind kind, string key, string title, string detail, CancellationToken cancellationToken)
-    {
-        var now = clock.GetUtcNow();
-        await using var db = tenants.For(tenant.Id);
-        if (await db.OperatorAlerts.AnyAsync(a => a.Key == key, cancellationToken)) return;
-        var alert = new OperatorAlert(tenant.Id, kind, key, title, detail, now);
-        db.OperatorAlerts.Add(alert);
-        await db.SaveChangesAsync(cancellationToken);
-        if (mail.CanSend && await mail.SendAsync($"Paddockside: {tenant.Name}, {title.ToLowerInvariant()}", $"{tenant.Name}: {title}\n{detail}", "operator-alert", null, null, cancellationToken))
-        {
-            alert.Emailed(now);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-    }
 }

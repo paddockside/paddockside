@@ -129,6 +129,10 @@ public static class SalesEndpoints
             steps.Add(new("Horses added", t.Horses > 0, t.Horses switch { 0 => "None yet", 1 => "1 horse", var n => $"{n:N0} horses" }));
             steps.Add(new("First email to owners", t.EmailsSent > 0, t.EmailsSent switch { 0 => "None sent yet", 1 => "1 sent", var n => $"{n:N0} sent" }));
             steps.Add(new("First owner signed in", owners > 0, owners switch { 0 => accounts[id].InviteOwnersOnFirstInterest ? "None yet" : "Invitations on hold", 1 => "1 owner", var n => $"{n:N0} owners" }));
+            if (accounts[id] is { Subscription: not SubscriptionStatus.None } account)
+                steps.Add(new("Card added", account.HasLiveSubscription, account.HasLiveSubscription ? "Paying by card" : account.Subscription == SubscriptionStatus.Cancelled ? "Cancelled"
+                    : account.IsViewOnly(now) ? "Trial over: view only" : $"Free trial {(account.TrialEndsAt > now ? "until" : "ended")} {Billing.BillingEndpoints.Day(account.TrialEndsAt!.Value)}"
+                        + (account.CardAskedAt is { } asked ? $"; asked {Billing.BillingEndpoints.Day(asked)}" : "")));
             result[id] = steps;
         }
 

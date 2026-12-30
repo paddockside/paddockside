@@ -11,8 +11,8 @@ using Paddockside.Infrastructure.Persistence;
 namespace Paddockside.Isolation.Tests.Api;
 
 /// <summary>
-/// Signing up and paying online (David, 4 Dec 2026): closed until Signup:Open; a sign-up goes to Stripe's checkout; Stripe's
-/// confirmation makes the business once and invites its admin; Stripe's later notices keep its status; admins open Stripe's
+/// Signing up and paying online (David, 4 Dec 2026): closed until Signup:Open; a sign-up starts a free trial with no card
+/// (TrialTests has the move to paying); Stripe's later notices keep its status; admins open Stripe's
 /// billing page; extras are billed once a month, never for the free trial.
 /// </summary>
 public sealed partial class OwnerSignInTests
@@ -44,17 +44,8 @@ public sealed partial class OwnerSignInTests
         return await stripe.SendAsync(request);
     }
 
-    private async Task<Tenant?> TenantForAsync(string checkoutId)
-    {
-        using var scope = Api.Services.CreateScope();
-        var tenants = scope.ServiceProvider.GetRequiredService<TenantScopedDb>();
-        if (await tenants.TenantIdForStripeAsync(checkoutId, null, CancellationToken.None) is not { } id) return null;
-        await using var context = db.ContextFor(id);
-        return await context.Tenants.SingleAsync();
-    }
-
     [Fact]
-    public async Task A_sign_up_goes_to_Stripe_and_Stripe_confirming_it_makes_the_business_once()
+    public async Task A_sign_up_starts_a_free_trial_with_no_card_and_only_one_business()
     {
         using var visitor = Api.Browser();
         var form = new { business = "Example Bloodstock", name = "Sam Example", email = $"sam-{Guid.NewGuid():N}@example.test", plan = "medium", billing = "yearly" };
@@ -62,52 +53,27 @@ public sealed partial class OwnerSignInTests
         // Closed until it's opened.
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await visitor.PostApiAsync("/api/signup", form)).StatusCode);
         Assert.False((await visitor.GetFromJsonAsync<OpenSeen>("/api/signup/open"))!.Open);
+        using var open = new Setting(Api.Services, "Signup:Open", "test");
+        Assert.False((await visitor.GetFromJsonAsync<OpenSeen>("/api/signup/open"))!.Open); // works, but not shown on the website
+        Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostApiAsync("/api/signup", form with { email = "not an address" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostApiAsync("/api/signup", form with { plan = "huge" })).StatusCode);
 
-        using (new Setting(Api.Services, "Signup:Open", "test"))
-        {
-            Assert.False((await visitor.GetFromJsonAsync<OpenSeen>("/api/signup/open"))!.Open); // works, but not shown on the website
-            Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostApiAsync("/api/signup", form with { email = "not an address" })).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await visitor.PostApiAsync("/api/signup", form with { plan = "huge" })).StatusCode);
-            var started = await visitor.PostApiAsync("/api/signup", form);
-            Assert.Equal(HttpStatusCode.OK, started.StatusCode);
-            Assert.StartsWith("https://checkout.stripe.test/", (await started.Content.ReadFromJsonAsync<Started>())!.Url);
-            var asked = Api.Stripe.Checkouts.Last();
-            Assert.Equal((PlanSize.Medium, BillingCycle.Yearly, "Example Bloodstock", form.email), (asked.Plan, asked.Billing, asked.BusinessName, asked.Email));
-        }
-
-        // Stripe confirms: the business is made, on the plan chosen, trialing, and its admin invited.
-        var checkout = $"cs_test_{Guid.NewGuid():N}";
-        var customer = $"cus_{Guid.NewGuid():N}";
-        var subscription = $"sub_{Guid.NewGuid():N}";
-        var trialEnd = DateTimeOffset.UtcNow.AddDays(30);
-        Api.Stripe.Subscriptions[subscription] = new StripeSubscription(subscription, "trialing", trialEnd, StripeGateway.PriceKey(PlanSize.Medium, BillingCycle.Yearly));
-        var completed = new StripeNotice($"evt_{Guid.NewGuid():N}", "checkout.session.completed", CheckoutId: checkout, CustomerId: customer, SubscriptionId: subscription,
-            Metadata: new Dictionary<string, string> { ["business"] = "Example Bloodstock", ["admin"] = "Sam Example", ["email"] = form.email, ["plan"] = "Medium", ["billing"] = "Yearly" });
-
-        Assert.Equal(HttpStatusCode.BadRequest, (await NoticeAsync(completed, signature: "forged")).StatusCode);
-        Assert.Null(await TenantForAsync(checkout));
-
-        Assert.Equal(HttpStatusCode.OK, (await NoticeAsync(completed)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await NoticeAsync(completed)).StatusCode); // Stripe sends it again
-        var tenant = (await TenantForAsync(checkout))!;
-        Assert.Equal(("Example Bloodstock", PlanSize.Medium, BillingCycle.Yearly, SubscriptionStatus.Trialing, customer),
-            (tenant.Name, tenant.Plan, tenant.Billing, tenant.Subscription, tenant.StripeCustomerId));
-        Assert.Equal(trialEnd.ToUnixTimeSeconds(), tenant.TrialEndsAt!.Value.ToUnixTimeSeconds());
-        Assert.StartsWith("examplebloodstock", tenant.Slug);
+        var checkouts = Api.Stripe.Checkouts.Count;
+        Assert.Equal(HttpStatusCode.NoContent, (await visitor.PostApiAsync("/api/signup", form)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await visitor.PostApiAsync("/api/signup", form)).StatusCode); // pressed twice
+        Assert.Equal(checkouts, Api.Stripe.Checkouts.Count); // Stripe isn't involved
         Assert.Single(Api.Emails.Sent, e => e.Email.ToAddress == form.email);
-        using (var scope = Api.Services.CreateScope())
-        {
-            var identity = scope.ServiceProvider.GetRequiredService<PaddocksideIdentityDbContext>();
-            Assert.Single(await identity.StaffInvitations.Where(i => i.TenantId == tenant.Id && i.Email == form.email && i.Role == MemberRole.TenantAdmin).ToListAsync());
-        }
 
-        await using (var context = db.ContextFor(tenant.Id))
-            Assert.Single(await context.OperatorAlerts.ToListAsync(), a => a.Kind == OperatorAlertKind.SignedUp);
-
-        // A second business from the same name gets its own short name.
-        var again = completed with { Id = "evt_again", CheckoutId = $"cs_test_{Guid.NewGuid():N}", CustomerId = $"cus_{Guid.NewGuid():N}", SubscriptionId = null };
-        await NoticeAsync(again);
-        Assert.NotEqual(tenant.Slug, (await TenantForAsync(again.CheckoutId!))!.Slug);
+        using var scope = Api.Services.CreateScope();
+        var identity = scope.ServiceProvider.GetRequiredService<PaddocksideIdentityDbContext>();
+        var invited = Assert.Single(await identity.StaffInvitations.Where(i => i.Email == form.email).ToListAsync());
+        Assert.Equal(MemberRole.TenantAdmin, invited.Role);
+        await using var context = db.ContextFor(invited.TenantId!.Value);
+        var tenant = await context.Tenants.SingleAsync();
+        Assert.Equal(("Example Bloodstock", PlanSize.Medium, BillingCycle.Yearly, SubscriptionStatus.Trialing, null), (tenant.Name, tenant.Plan, tenant.Billing, tenant.Subscription, tenant.StripeCustomerId));
+        Assert.InRange((tenant.TrialEndsAt!.Value - DateTimeOffset.UtcNow).TotalDays, 29.9, 30);
+        Assert.StartsWith("examplebloodstock", tenant.Slug);
+        Assert.Single(await context.OperatorAlerts.ToListAsync(), a => a.Kind == OperatorAlertKind.SignedUp);
     }
 
     private sealed record OpenSeen(bool Open);

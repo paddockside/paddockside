@@ -18,7 +18,7 @@ public static class DefaultFactSheet
         - No lock-in. Businesses sending far more email than most (for example monthly reports to every client) should talk to us for a quote.
 
         The free trial
-        - 30 days free, every feature. Sign up at www.paddockside.com.au (Start your free trial): the card is added on Stripe's secure page, nothing is charged for 30 days, cancel any time before then, and we email a reminder a week before the trial ends.
+        - 30 days free, every feature. No card is needed to start. To carry on, add a card under Plan and usage, or from the link we email; the first payment is when the trial ends. We email a reminder a week before. With no card, a week after the trial ends the account becomes view only: nothing is deleted, and adding a card brings it all back.
 
         Signing in
         - Staff sign in at app.paddockside.com.au with their email and password, plus a code from an authenticator app on each new device; devices they trust are remembered for 12 months.
