@@ -49,6 +49,9 @@ public sealed class IsolationDatabase : IAsyncLifetime
         await context.Database.EnsureDeletedAsync();
     }
 
+    /// <summary>Another business with one of everything, for a test that destroys it.</summary>
+    public Task<SeededTenant> SeedAnotherAsync(string name) => SeedAsync(name);
+
     /// <summary>One of everything, including a transfer (so derived interests exist) and a named-parties item.</summary>
     private async Task<SeededTenant> SeedAsync(string name)
     {

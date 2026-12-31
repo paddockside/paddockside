@@ -67,7 +67,7 @@ public static class OperatorBillingEndpoints
         var address = request.Email?.Trim() ?? "";
         if (!MailAddress.TryCreate(address, out _) || address.Length > 320) return Problem(StatusCodes.Status400BadRequest, "Type the email address to send it to.");
         await using (var db = tenants.For(id))
-            if (!await db.Tenants.AnyAsync(cancellationToken)) return Results.NotFound();
+            if (!await db.Tenants.AnyAsync(t => t.ClosedAt == null, cancellationToken)) return Results.NotFound();
 
         var asked = await upgrades.AskAsync(id, plan, billing, address, cancellationToken);
         if (asked.Link is null) return Problem(StatusCodes.Status409Conflict, asked.Problem!);
@@ -79,7 +79,7 @@ public static class OperatorBillingEndpoints
     private static async Task<IResult> SetTrial(Guid id, TrialRequest request, ClaimsPrincipal user, TenantScopedDb tenants, AuditLog audit, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var db = tenants.For(id);
-        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant) return Results.NotFound();
+        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { IsClosed: false } tenant) return Results.NotFound();
         string what;
         try
         {

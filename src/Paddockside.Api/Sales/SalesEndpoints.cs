@@ -115,7 +115,7 @@ public static class SalesEndpoints
         var result = new Dictionary<Guid, IReadOnlyList<OnboardingStep>>();
         foreach (var id in ids.Distinct())
         {
-            if (!overviews.TryGetValue(id, out var t)) continue; // the business has been removed
+            if (!overviews.TryGetValue(id, out var t) || accounts[id].IsClosed) continue; // the business has left
             var admin = members.Any(m => m.TenantId == id && m.Role == MemberRole.TenantAdmin);
             var owners = members.Count(m => m.TenantId == id && m.Role is MemberRole.Owner or MemberRole.OwnerDelegate);
             var invited = invitations.FirstOrDefault(i => i.TenantId == id);

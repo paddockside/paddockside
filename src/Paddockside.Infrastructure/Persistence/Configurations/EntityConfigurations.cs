@@ -55,6 +55,10 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         b.Ignore(x => x.ViewOnlyFrom);
         b.Ignore(x => x.HasLiveSubscription);
         b.Ignore(x => x.TrialWithoutCard);
+        b.Property(x => x.ClosedAt);
+        b.Property(x => x.ClosedBy).HasMaxLength(320);
+        b.Property(x => x.EraseAfter);
+        b.Ignore(x => x.IsClosed);
         b.Property(x => x.TermsVersion).HasMaxLength(20).IsUnicode(false);
         b.Property(x => x.TermsAcceptedBy).HasMaxLength(320);
         // Slugs form reply addresses, so two tenants can never share one. (Empty = set before slugs existed.)

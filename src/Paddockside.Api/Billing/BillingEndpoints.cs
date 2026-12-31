@@ -263,14 +263,16 @@ public static class BillingEndpoints
     }
 
     /// <summary>A short name for a new business's email addresses, from its name, that no other business has.</summary>
-    public static async Task<string> FreeSlugAsync(TenantScopedDb tenants, string name, CancellationToken cancellationToken)
+    public static async Task<string> FreeSlugAsync(TenantScopedDb tenants, PaddocksideIdentityDbContext identity, string name, CancellationToken cancellationToken)
     {
+        // Nor one that has left: someone answering an old email of its must never reach another business.
+        async Task<bool> FreeAsync(string slug) => await tenants.TenantIdForSlugAsync(slug, cancellationToken) is null && !await identity.ErasedBusinesses.AnyAsync(e => e.Slug == slug, cancellationToken);
         var letters = new string(name.ToLowerInvariant().Where(c => c is >= 'a' and <= 'z' or >= '0' and <= '9').ToArray());
         if (letters.Length == 0) letters = "business";
         if (letters.Length > 26) letters = letters[..26];
-        if (!Tenant.IsReservedSlug(letters) && await tenants.TenantIdForSlugAsync(letters, cancellationToken) is null) return letters;
+        if (!Tenant.IsReservedSlug(letters) && await FreeAsync(letters)) return letters;
         for (var n = 2; n < 1000; n++)
-            if (await tenants.TenantIdForSlugAsync($"{letters}{n}", cancellationToken) is null) return $"{letters}{n}";
+            if (await FreeAsync($"{letters}{n}")) return $"{letters}{n}";
         return $"{letters[..Math.Min(20, letters.Length)]}{Guid.NewGuid():N}"[..30];
     }
 }
@@ -327,6 +329,16 @@ public sealed class StripeNotices(TenantScopedDb tenants, IStripeGateway stripe,
         if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant)
         {
             logger.LogError("Stripe checkout {Id} is for {Tenant}, which isn't a business here.", checkoutId, tenantId);
+            return;
+        }
+
+        if (tenant.IsClosed)
+        {
+            // They were still at the checkout when the business was closed: nothing to pay for, and it mustn't be charged.
+            if (await stripe.SubscriptionAsync(subscriptionId, cancellationToken) is not { } late || StatusFrom(late.Status) != SubscriptionStatus.Cancelled)
+                await stripe.CancelAsync(subscriptionId, cancellationToken);
+            await notices.RaiseAsync(tenant, OperatorAlertKind.CardAdded, $"CardClosed:{subscriptionId}", "Added a card after closing",
+                $"{tenant.Name} finished Stripe's checkout after it was closed. The subscription ({subscriptionId}) has been cancelled; if it charged them, refund it in Stripe.", cancellationToken);
             return;
         }
 

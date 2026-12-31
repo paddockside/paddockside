@@ -227,6 +227,37 @@ public sealed class Tenant
         Standing(status, now);
     }
 
+    /// <summary>How long a closed business can still be brought back before everything it has is erased (David, 31 Dec 2026).</summary>
+    public const int EraseWaitDays = 14;
+
+    /// <summary>When Paddockside closed the business because it's leaving; null while it's open. Nobody can sign in to a closed one.</summary>
+    public DateTimeOffset? ClosedAt { get; private set; }
+
+    /// <summary>The operator who closed it.</summary>
+    public string? ClosedBy { get; private set; }
+
+    /// <summary>From then on it can't be brought back, and everything it has is erased for good.</summary>
+    public DateTimeOffset? EraseAfter { get; private set; }
+
+    public bool IsClosed => ClosedAt is not null;
+
+    public bool IsBeingErased(DateTimeOffset now) => EraseAfter is { } after && now >= after;
+
+    public void Close(string by, DateTimeOffset at)
+    {
+        if (HasLiveSubscription) throw new DomainException("They're paying by card. Cancel their subscription in Stripe first.");
+        if (IsClosed) throw new DomainException($"{Name} is already closed.");
+        (ClosedAt, ClosedBy, EraseAfter) = (at, by, at.AddDays(EraseWaitDays));
+    }
+
+    /// <summary>Brings a closed business back as it was. Not once the wait is over: erasing may have started.</summary>
+    public void Reopen(DateTimeOffset now)
+    {
+        if (!IsClosed) throw new DomainException($"{Name} isn't closed.");
+        if (IsBeingErased(now)) throw new DomainException($"The {EraseWaitDays} days are over, so {Name} can't be brought back.");
+        (ClosedAt, ClosedBy, EraseAfter) = (null, null, null);
+    }
+
     public void ExtrasBilled(string month) => ExtrasBilledThrough = month;
 
     /// <summary>The version of Paddockside's terms the business accepted, by its admin (4 Dec 2026); null until then.</summary>

@@ -394,6 +394,13 @@ public sealed record OperatorMe(string Email);
 
 public sealed record TenantRenamed(string Name);
 
+/// <summary>A business Paddockside has closed: until <paramref name="EraseAfter"/> is over it can be brought back.</summary>
+public sealed record ClosedBusiness(Guid Id, string Name, string ClosedOn, string ClosedBy, string EraseAfter, bool CanUndo);
+
+public sealed record ErasedBusiness(string Name, string ClosedOn, string ClosedBy, string? ErasedOn);
+
+public sealed record LeavingPage(List<ClosedBusiness> Closed, List<ErasedBusiness> Erased);
+
 public sealed record TenantRow(
     Guid Id, string Name, string Slug, string Created, int Horses, int Staff, int OwnersSignedIn, int InvitationsWaiting,
     int EmailsSent, int EmailsDelivered, int EmailsBounced, int EmailsWaiting, int InboundPending, int InboundHeld,
@@ -1167,6 +1174,12 @@ public sealed class PaddocksideApi(HttpClient http)
 
     public Task<ApiResult<object>> SetTrialAsync(Guid id, DateOnly? endsOn, bool direct = false) =>
         PutAsync<object>($"api/ops/tenants/{id}/trial", new { endsOn, direct });
+
+    public Task<ApiResult<LeavingPage>> LeavingAsync() => GetAsync<LeavingPage>("api/ops/leaving");
+
+    public Task<ApiResult<object>> CloseBusinessAsync(Guid id, string name) => PostAsync<object>($"api/ops/tenants/{id}/close", new { name });
+
+    public Task<ApiResult<object>> ReopenBusinessAsync(Guid id) => PostAsync<object>($"api/ops/tenants/{id}/reopen", new { });
 
     public Task<ApiResult<TenantRenamed>> RenameTenantAsync(Guid id, string name) =>
         PostAsync<TenantRenamed>($"api/ops/tenants/{id}/name", new { name });

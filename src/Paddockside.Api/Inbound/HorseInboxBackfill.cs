@@ -15,7 +15,7 @@ public sealed class HorseInboxBackfill(IServiceScopeFactory scopes, TimeProvider
         {
             await using var scope = scopes.CreateAsyncScope();
             var tenants = scope.ServiceProvider.GetRequiredService<TenantScopedDb>();
-            foreach (var tenantId in await tenants.AllTenantIdsAsync(stoppingToken))
+            foreach (var tenantId in await tenants.OpenTenantIdsAsync(stoppingToken))
             {
                 await using var db = tenants.For(tenantId);
                 var added = await HorseInboxes.EnsureAsync(db, clock.GetUtcNow(), stoppingToken);

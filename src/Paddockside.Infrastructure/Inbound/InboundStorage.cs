@@ -33,6 +33,9 @@ public sealed class BlobInboundStore(IOptions<StorageOptions> options, TokenCred
         if (!await blob.ExistsAsync(cancellationToken)) return null;
         return (await blob.DownloadContentAsync(cancellationToken)).Value.Content.ToArray();
     }
+
+    public async Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await Media.BusinessFiles.DeleteAsync(await _container.Value, tenantId, cancellationToken);
 }
 
 /// <summary>The Azure Storage Queue. Polled, but polling a queue costs fractions of a cent and never wakes the database.</summary>
@@ -95,6 +98,12 @@ public sealed class FileInboundStore(string root) : IInboundStore
 
     public async Task<byte[]?> ReadAsync(string name, CancellationToken cancellationToken) =>
         File.Exists(PathFor(name)) ? await File.ReadAllBytesAsync(PathFor(name), cancellationToken) : null;
+
+    public Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Media.BusinessFiles.Delete(root, tenantId);
+        return Task.CompletedTask;
+    }
 
     private string PathFor(string name)
     {

@@ -37,7 +37,7 @@ public sealed class DigestRunner(
     {
         if (!sender.IsConfigured) return 0;
         var sentCount = 0;
-        foreach (var tenantId in await tenants.AllTenantIdsAsync(cancellationToken))
+        foreach (var tenantId in await tenants.OpenTenantIdsAsync(cancellationToken))
         {
             try
             {

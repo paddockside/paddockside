@@ -21,13 +21,15 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
 
     /// <summary>
     /// The parties, in any tenant, with this verified-on-receipt contact (identity-access.md §3): a person proving
-    /// they read that inbox or phone is linked to every party holding it.
+    /// they read that inbox or phone is linked to every party holding it. Closed businesses are left out unless asked for.
     /// </summary>
-    public async Task<IReadOnlyList<(Guid TenantId, Guid PartyId, Guid? PersonId)>> PartiesWithContactAsync(Domain.ContactKind kind, string value, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<(Guid TenantId, Guid PartyId, Guid? PersonId)>> PartiesWithContactAsync(Domain.ContactKind kind, string value, CancellationToken cancellationToken,
+        bool closedToo = false)
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         var rows = await db.Parties.IgnoreQueryFilters()
             .Where(p => p.Contacts.Any(c => c.Kind == kind && c.Value == value))
+            .Where(p => closedToo || db.Tenants.IgnoreQueryFilters().Any(t => t.Id == p.TenantId && t.ClosedAt == null))
             .Select(p => new { p.TenantId, p.Id, p.PersonId })
             .ToListAsync(cancellationToken);
         return rows.Select(r => (r.TenantId, r.Id, r.PersonId)).ToList();
@@ -38,7 +40,7 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         return await db.MailoutAnswers.IgnoreQueryFilters()
-            .Where(a => a.Status == Domain.MailoutRecipientStatus.Queued)
+            .Where(a => a.Status == Domain.MailoutRecipientStatus.Queued && db.Tenants.IgnoreQueryFilters().Any(t => t.Id == a.TenantId && t.ClosedAt == null))
             .Select(a => a.TenantId)
             .Distinct()
             .Take(limit)
@@ -50,7 +52,7 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         return await db.MailoutRecipients.IgnoreQueryFilters()
-            .Where(r => r.Status == Domain.MailoutRecipientStatus.Queued)
+            .Where(r => r.Status == Domain.MailoutRecipientStatus.Queued && db.Tenants.IgnoreQueryFilters().Any(t => t.Id == r.TenantId && t.ClosedAt == null))
             .Select(r => r.TenantId)
             .Distinct()
             .Take(limit)
@@ -61,7 +63,7 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         return await db.OwnerInvitations.IgnoreQueryFilters()
-            .Where(i => i.Status == Domain.OwnerInvitationStatus.Queued)
+            .Where(i => i.Status == Domain.OwnerInvitationStatus.Queued && db.Tenants.IgnoreQueryFilters().Any(t => t.Id == i.TenantId && t.ClosedAt == null))
             .Select(i => i.TenantId)
             .Distinct()
             .Take(limit)
@@ -147,14 +149,24 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
         return rows.Select(r => (r.Id, r.Name, r.Session)).ToList();
     }
 
-    /// <summary>Every tenant, for start-up housekeeping that then works one tenant at a time.</summary>
-    public async Task<IReadOnlyList<Guid>> AllTenantIdsAsync(CancellationToken cancellationToken)
+    /// <summary>Every business that hasn't been closed, for work done one business at a time, and for who may come in.</summary>
+    public async Task<IReadOnlyList<Guid>> OpenTenantIdsAsync(CancellationToken cancellationToken)
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
-        return await db.Tenants.IgnoreQueryFilters().Select(t => t.Id).ToListAsync(cancellationToken);
+        return await db.Tenants.IgnoreQueryFilters().Where(t => t.ClosedAt == null).Select(t => t.Id).ToListAsync(cancellationToken);
     }
 
-    /// <summary>Which tenant an inbound subdomain (<c>{slug}.in.…</c>) belongs to.</summary>
+    /// <summary>Which of these people a client record, in any business, is linked to: they still need their sign-in there.</summary>
+    public async Task<IReadOnlyList<Guid>> PeopleStillLinkedAsync(IReadOnlyCollection<Guid> personIds, CancellationToken cancellationToken)
+    {
+        await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
+        return await db.Parties.IgnoreQueryFilters().Where(p => p.PersonId != null && personIds.Contains(p.PersonId.Value)).Select(p => p.PersonId!.Value).Distinct().ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Which tenant an inbound subdomain (<c>{slug}.in.…</c>) belongs to, closed or not: a closed business's mail is still kept
+    /// in case it comes back, unsubscribing always works, and nobody else can take its name.
+    /// </summary>
     public async Task<Guid?> TenantIdForSlugAsync(string slug, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(slug)) return null;
@@ -177,7 +189,7 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     public async Task<Guid?> TenantIdForCardLinkAsync(string token, CancellationToken cancellationToken)
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
-        return await db.Tenants.IgnoreQueryFilters().Where(t => t.CardLinkToken == token).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
+        return await db.Tenants.IgnoreQueryFilters().Where(t => t.CardLinkToken == token && t.ClosedAt == null).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>Inbound messages stored but not yet processed, e.g. queued in memory before a restart.</summary>
@@ -198,7 +210,8 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         return await db.Deliveries.IgnoreQueryFilters()
-            .Where(d => d.Status == Domain.DeliveryStatus.Queued && d.Channel == Domain.DeliveryChannel.Sms && d.Attempts < Domain.Delivery.MaxAttempts)
+            .Where(d => d.Status == Domain.DeliveryStatus.Queued && d.Channel == Domain.DeliveryChannel.Sms && d.Attempts < Domain.Delivery.MaxAttempts
+                && db.Tenants.IgnoreQueryFilters().Any(t => t.Id == d.TenantId && t.ClosedAt == null))
             .Select(d => d.TenantId)
             .Distinct()
             .Take(limit)
@@ -234,7 +247,8 @@ public sealed class TenantScopedDb(DbContextOptions<PaddocksideDbContext> option
     {
         await using var db = new PaddocksideDbContext(options, new FixedTenantContext(null));
         return await db.Deliveries.IgnoreQueryFilters()
-            .Where(d => d.Status == Domain.DeliveryStatus.Queued && d.Channel == Domain.DeliveryChannel.Email && d.Attempts < Domain.Delivery.MaxAttempts)
+            .Where(d => d.Status == Domain.DeliveryStatus.Queued && d.Channel == Domain.DeliveryChannel.Email && d.Attempts < Domain.Delivery.MaxAttempts
+                && db.Tenants.IgnoreQueryFilters().Any(t => t.Id == d.TenantId && t.ClosedAt == null))
             .Select(d => d.TenantId)
             .Distinct()
             .Take(limit)

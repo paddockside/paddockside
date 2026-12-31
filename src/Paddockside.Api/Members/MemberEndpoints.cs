@@ -224,19 +224,22 @@ public static class MemberEndpoints
 
     // ---- accepting --------------------------------------------------------------------------------------------
 
-    private static async Task<StaffInvitation?> OpenInvitationAsync(PaddocksideIdentityDbContext identity, string token, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<StaffInvitation?> OpenInvitationAsync(PaddocksideIdentityDbContext identity, TenantScopedDb tenants, string token, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var hash = SignInToken.Hash(token ?? "");
         var invitation = await identity.StaffInvitations.SingleOrDefaultAsync(i => i.TokenHash == hash, cancellationToken);
-        return invitation is not null && invitation.IsOpen(now) ? invitation : null;
+        if (invitation is null || !invitation.IsOpen(now)) return null;
+        if (invitation.TenantId is not { } tenantId) return invitation;
+        await using var db = tenants.For(tenantId);
+        return await db.Tenants.AnyAsync(t => t.ClosedAt == null, cancellationToken) ? invitation : null;
     }
 
     private static IResult Gone() => Results.Problem(statusCode: StatusCodes.Status410Gone,
         title: "This invitation has been used, cancelled or has expired. Ask the person who invited you to send a new one.");
 
-    private static async Task<IResult> Inspect(JoinRequest request, PaddocksideIdentityDbContext identity, UserManager<Person> users, TimeProvider clock, CancellationToken cancellationToken)
+    private static async Task<IResult> Inspect(JoinRequest request, PaddocksideIdentityDbContext identity, TenantScopedDb tenants, UserManager<Person> users, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (await OpenInvitationAsync(identity, request.Token, clock.GetUtcNow(), cancellationToken) is not { } invitation) return Gone();
+        if (await OpenInvitationAsync(identity, tenants, request.Token, clock.GetUtcNow(), cancellationToken) is not { } invitation) return Gone();
         var person = await users.FindByEmailAsync(invitation.Email);
         var needs = person is not null && await users.HasPasswordAsync(person) ? "existing-password" : "new-password";
         return invitation.ForOperator
@@ -253,13 +256,14 @@ public static class MemberEndpoints
         AcceptRequest request,
         HttpContext http,
         PaddocksideIdentityDbContext identity,
+        TenantScopedDb tenants,
         UserManager<Person> users,
         SignInManager<Person> signIn,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        if (await OpenInvitationAsync(identity, request.Token, now, cancellationToken) is not { } invitation) return Gone();
+        if (await OpenInvitationAsync(identity, tenants, request.Token, now, cancellationToken) is not { } invitation) return Gone();
         var password = request.Password ?? "";
 
         var person = await users.FindByEmailAsync(invitation.Email);

@@ -215,7 +215,8 @@ public sealed class ClientSignIn(
         if (token is { TenantId: { } tid, PartyId: { } pid } && !candidates.Any(c => c.TenantId == tid && c.PartyId == pid))
         {
             await using var linkDb = tenants.For(tid);
-            candidates.Add((tid, pid, await linkDb.Parties.Where(p => p.Id == pid).Select(p => p.PersonId).SingleOrDefaultAsync(cancellationToken)));
+            if (await linkDb.Tenants.AnyAsync(t => t.ClosedAt == null, cancellationToken))
+                candidates.Add((tid, pid, await linkDb.Parties.Where(p => p.Id == pid).Select(p => p.PersonId).SingleOrDefaultAsync(cancellationToken)));
         }
 
         var person = token.Email is { } address ? await FindPersonByEmailAsync(address, cancellationToken) : null;

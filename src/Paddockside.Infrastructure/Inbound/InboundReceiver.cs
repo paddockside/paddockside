@@ -49,6 +49,12 @@ public sealed class InboundReceiver(
         }
 
         await using var db = tenants.For(tenant);
+        if (await db.Tenants.AsNoTracking().SingleOrDefaultAsync(cancellationToken) is not { } business || business.IsBeingErased(clock.GetUtcNow()))
+        {
+            logger.LogWarning("Inbound email {MessageId} is for a business that has left; not stored.", mail.MessageId);
+            return new InboundReceipt(false, null, "Not addressed to a tenant.");
+        }
+
         var existing = await db.InboundMessages.SingleOrDefaultAsync(m => m.Provider == Provider && m.ProviderMessageId == mail.MessageId, cancellationToken);
         if (existing is not null)
         {

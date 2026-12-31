@@ -19,4 +19,7 @@ public interface IMediaStore
 
     /// <summary>The file, and any pieces of it, gone. Nothing happens if there's none.</summary>
     Task DeleteAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>Every file one business has, gone for good: it has left. Safe to run again.</summary>
+    Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken);
 }

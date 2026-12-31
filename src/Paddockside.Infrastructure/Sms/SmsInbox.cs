@@ -23,7 +23,7 @@ public sealed class SmsInbox(TenantScopedDb tenants, TimeProvider clock, ILogger
     public async Task<string?> ReceiveAsync(string from, string to, string body, string messageId, CancellationToken cancellationToken)
     {
         var number = PhoneNumbers.Normalise(from) ?? from;
-        var parties = await tenants.PartiesWithContactAsync(ContactKind.Mobile, number, cancellationToken);
+        var parties = await tenants.PartiesWithContactAsync(ContactKind.Mobile, number, cancellationToken, closedToo: true);
         if (parties.Count == 0)
         {
             logger.LogWarning("A text from a number with no owner ({MessageId}); not kept.", messageId);
@@ -33,6 +33,10 @@ public sealed class SmsInbox(TenantScopedDb tenants, TimeProvider clock, ILogger
         var word = body.Trim().TrimEnd('.', '!').ToUpperInvariant();
         if (StopWords.Contains(word)) return await SwitchTextsAsync(parties, number, on: false, cancellationToken);
         if (StartWords.Contains(word)) return await SwitchTextsAsync(parties, number, on: true, cancellationToken);
+
+        // STOP counts everywhere, closed businesses too, in case one comes back. A message goes to one that's still here.
+        parties = await tenants.PartiesWithContactAsync(ContactKind.Mobile, number, cancellationToken);
+        if (parties.Count == 0) return null;
 
         var now = clock.GetUtcNow();
         var latest = await tenants.LatestTextToAsync(parties.Select(p => p.PartyId).ToList(), now - ReplyWindow, cancellationToken);

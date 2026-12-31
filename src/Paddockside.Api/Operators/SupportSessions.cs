@@ -75,7 +75,7 @@ public static class SupportSessions
         if (string.IsNullOrWhiteSpace(request.Reason)) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Say why you need access; their admin reads it before approving.");
 
         await using var db = tenants.For(tenantId);
-        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { } tenant) return Results.NotFound();
+        if (await db.Tenants.SingleOrDefaultAsync(cancellationToken) is not { IsClosed: false } tenant) return Results.NotFound();
         var session = new SupportSession(tenantId, PersonOf(user), OperatorName(user), request.Reason, TimeSpan.FromHours(hours), clock.GetUtcNow(), request.Emergency);
         db.SupportSessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);

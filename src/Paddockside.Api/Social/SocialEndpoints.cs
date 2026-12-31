@@ -523,6 +523,7 @@ public static class SocialEndpoints
     {
         if (!RoutingToken.IsWellFormed(token) || await tenants.TenantIdForSlugAsync(slug, cancellationToken) is not { } tenantId) return null;
         var db = tenants.For(tenantId);
+        if (await db.Tenants.AnyAsync(t => t.ClosedAt != null, cancellationToken)) { await db.DisposeAsync(); return null; }
         var recipient = await db.MailoutRecipients.SingleOrDefaultAsync(r => r.Token == token, cancellationToken);
         var mailout = recipient is null ? null : await db.Mailouts.SingleAsync(m => m.Id == recipient.MailoutId, cancellationToken);
         var e = mailout?.SocialEventId is { } eventId ? await db.SocialEvents.SingleAsync(x => x.Id == eventId, cancellationToken) : null;

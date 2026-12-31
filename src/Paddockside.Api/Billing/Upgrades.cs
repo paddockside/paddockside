@@ -147,6 +147,7 @@ public sealed class SignUps(TenantScopedDb tenants, PaddocksideIdentityDbContext
         var waiting = await identity.StaffInvitations.AsNoTracking()
             .Where(i => i.TenantId != null && i.Email == address && i.InvitedByPersonId == Guid.Empty && i.Role == MemberRole.TenantAdmin && i.AcceptedAt == null && i.RevokedAt == null)
             .OrderByDescending(i => i.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        if (waiting is not null && !(await tenants.OpenTenantIdsAsync(cancellationToken)).Contains(waiting.TenantId!.Value)) waiting = null; // that one has been closed
         if (waiting is not null)
         {
             if (now - waiting.CreatedAt > TimeSpan.FromMinutes(1))
@@ -154,7 +155,7 @@ public sealed class SignUps(TenantScopedDb tenants, PaddocksideIdentityDbContext
             return;
         }
 
-        var tenant = new Tenant(business, await BillingEndpoints.FreeSlugAsync(tenants, business, cancellationToken));
+        var tenant = new Tenant(business, await BillingEndpoints.FreeSlugAsync(tenants, identity, business, cancellationToken));
         tenant.SetPlan(plan, billing, null, null, $"Signed up online {BillingEndpoints.Day(now)}");
         tenant.SetTrial(now.AddDays(Plans.TrialDays));
         await using (var db = tenants.For(tenant.Id))

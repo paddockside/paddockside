@@ -37,6 +37,9 @@ public enum MembershipStatus
 {
     Active,
     Suspended,
+
+    /// <summary>Was active when their business was closed; active again if it's brought back (David, 31 Dec 2026).</summary>
+    Closed,
 }
 
 /// <summary>A person's role in one tenant (identity-access.md §3, §6).</summary>

@@ -68,7 +68,7 @@ public static class OperatorEndpoints
             .GroupBy(i => i.TenantId!.Value).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 
-        return Results.Ok(overviews.Select(t => new TenantRow(
+        return Results.Ok(overviews.Where(t => plans.TryGetValue(t.Id, out var p) && !p.IsClosed).Select(t => new TenantRow(
             t.Id, t.Name, t.Slug, Words.Day(CreatedAt(t.Id), now), t.Horses,
             memberships.Where(m => m.TenantId == t.Id && !m.Owner).Sum(m => m.Count),
             memberships.Where(m => m.TenantId == t.Id && m.Owner).Sum(m => m.Count),
@@ -82,7 +82,7 @@ public static class OperatorEndpoints
 
     /// <summary>Onboards a tenant: creates it and invites its first tenant admin.</summary>
     private static async Task<IResult> CreateTenant(NewTenant request, ClaimsPrincipal user, TenantScopedDb tenants, StaffInvitations invitations,
-        UserManager<Person> users, Audit.AuditLog audit, Sales.SalesDesk desk, TimeProvider clock, CancellationToken cancellationToken)
+        PaddocksideIdentityDbContext identity, UserManager<Person> users, Audit.AuditLog audit, Sales.SalesDesk desk, TimeProvider clock, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
         if (name.Length is < 2 or > Tenant.NameLength) return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Type the business's name.");
@@ -103,7 +103,7 @@ public static class OperatorEndpoints
 
         if (tenant.Slug.Length == 0)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Choose a short name of letters and digits for their email addresses.");
-        if (await tenants.TenantIdForSlugAsync(tenant.Slug, cancellationToken) is not null)
+        if (await tenants.TenantIdForSlugAsync(tenant.Slug, cancellationToken) is not null || await identity.ErasedBusinesses.AnyAsync(e => e.Slug == tenant.Slug, cancellationToken))
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"'{tenant.Slug}' is taken. Choose another short name.");
 
         await using (var db = tenants.For(tenant.Id))

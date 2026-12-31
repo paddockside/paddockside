@@ -25,6 +25,7 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
         services.AddScoped<TenantScopedDb>();
         services.AddScoped<UsageReader>();
+        services.AddScoped<BusinessEraser>();
         return services;
     }
 

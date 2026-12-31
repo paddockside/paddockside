@@ -41,6 +41,8 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
 
     public DbSet<SalesNote> SalesNotes => Set<SalesNote>();
 
+    public DbSet<ErasedBusiness> ErasedBusinesses => Set<ErasedBusiness>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -198,6 +200,16 @@ public sealed class PaddocksideIdentityDbContext(DbContextOptions<PaddocksideIde
             b.HasIndex(l => l.TextSid);
             b.HasIndex(l => l.TenantId);
             b.HasMany(l => l.Notes).WithOne().HasForeignKey(n => n.LeadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ErasedBusiness>(b =>
+        {
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Name).HasMaxLength(200);
+            b.Property(e => e.Slug).HasMaxLength(30);
+            b.Property(e => e.ClosedBy).HasMaxLength(320);
+            b.HasIndex(e => e.TenantId).IsUnique();
+            b.HasIndex(e => e.Slug);
         });
 
         builder.Entity<SalesNote>(b =>

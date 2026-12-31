@@ -57,6 +57,9 @@ public sealed class BlobMediaStore(IOptions<StorageOptions> options, TokenCreden
     public async Task DeleteAsync(string name, CancellationToken cancellationToken) =>
         await (await _container.Value).GetBlobClient(name).DeleteIfExistsAsync(cancellationToken: cancellationToken);
 
+    public async Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await BusinessFiles.DeleteAsync(await _container.Value, tenantId, cancellationToken);
+
     private static string BlockId(int part) => Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes($"part-{part:D6}"));
 }
 
@@ -103,6 +106,12 @@ public sealed class FileMediaStore(string root) : IMediaStore
     {
         if (File.Exists(PathFor(name))) File.Delete(PathFor(name));
         if (Directory.Exists(PathFor(name + ".parts"))) Directory.Delete(PathFor(name + ".parts"), recursive: true);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        BusinessFiles.Delete(root, tenantId);
         return Task.CompletedTask;
     }
 

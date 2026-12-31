@@ -7,6 +7,9 @@ public interface IInboundStore
     Task<string> SaveAsync(string name, ReadOnlyMemory<byte> content, string contentType, CancellationToken cancellationToken);
 
     Task<byte[]?> ReadAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>Every message and attachment kept for one business, gone for good: it has left. Safe to run again.</summary>
+    Task DeleteBusinessAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>One stored inbound message waiting to be processed.</summary>

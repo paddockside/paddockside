@@ -111,6 +111,8 @@
                                     }
                                     <br />
                                     <span class="text-text-muted">@(t.Slug.Length > 0 ? $"{t.Slug}.in.paddockside.com.au" : "no short name")</span>
+                                    <br />
+                                    <button type="button" class="text-text-muted underline underline-offset-4" aria-label="Close @t.Name" @onclick="() => StartClosing(t)">Close business</button>
                                 </td>
                                 <td class="py-2 pr-4">@t.Created</td>
                                 <td class="py-2 pr-4">@t.CountedHorses counted<br /><span class="text-text-muted">@t.Horses in all</span></td>
@@ -125,7 +127,7 @@
                                     @if (!t.HasCard)
                                     {
                                         <br />
-                                        <button type="button" class="font-strong underline underline-offset-4" aria-label="Trial and payment for @t.Name" @onclick="() => (_paying, _planning) = (t.Id, null)">@(t.Subscription == "None" ? "Trial and payment" : "Move to paying")</button>
+                                        <button type="button" class="font-strong underline underline-offset-4" aria-label="Trial and payment for @t.Name" @onclick="() => (_paying, _planning, _closing) = (t.Id, null, null)">@(t.Subscription == "None" ? "Trial and payment" : "Move to paying")</button>
                                     }
                                     <br />
                                     <span class="@(t.EmailsThisMonth > t.Allowance ? "font-strong text-status-danger-fg" : t.EmailsThisMonth * 5 >= t.Allowance * 4 ? "font-strong text-status-warning-fg" : null)">@t.EmailsThisMonth.ToString("N0") of @t.Allowance.ToString("N0") emails</span>
@@ -149,6 +151,36 @@
                                 </td>
                                 <td class="py-2">@t.InboundPending to place@(t.InboundHeld > 0 ? $" · {t.InboundHeld} held" : null)</td>
                             </tr>
+                            @if (_closing == t.Id)
+                            {
+                                <tr class="border-b border-border-subtle bg-surface-sunken">
+                                    <td colspan="8" class="p-4">
+                                        @if (t.HasCard)
+                                        {
+                                            <div class="sticky left-4 grid w-[calc(100vw-7.5rem)] max-w-2xl gap-3">
+                                                <h3 class="font-strong">Close @t.Name</h3>
+                                                <p>They're paying by card. Cancel their subscription in Stripe first, so they're never charged again, then come back here.</p>
+                                                <button type="button" class="btn-secondary justify-self-start" @onclick="() => _closing = null">Done</button>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <form class="sticky left-4 grid w-[calc(100vw-7.5rem)] max-w-2xl gap-4" @onsubmit="() => CloseAsync(t)" @onsubmit:preventDefault>
+                                                <div class="grid gap-2">
+                                                    <h3 class="font-strong">Close @t.Name</h3>
+                                                    <p>Its staff and owners are signed out straight away and can't sign in, and its emails and texts stop. You have 14 days to bring it back.</p>
+                                                    <p>After that, everything it has is erased for good: @(t.Horses == 1 ? "1 horse" : $"{t.Horses:N0} horses"), its clients, messages, photos and files, and the sign-ins of anyone who isn't in another business.</p>
+                                                </div>
+                                                <label class="field"><span class="field-label">Type @t.Name to confirm</span><input class="input" autocomplete="off" @bind="_typedName" @bind:event="oninput" /></label>
+                                                <div class="flex flex-wrap gap-3">
+                                                    <button type="submit" class="btn-primary !bg-status-danger-fg" disabled="@(_busy || !Matches(t))">@(_busy ? "Closing…" : "Close business")</button>
+                                                    <button type="button" class="btn-secondary" disabled="@_busy" @onclick="() => _closing = null">Cancel</button>
+                                                </div>
+                                            </form>
+                                        }
+                                    </td>
+                                </tr>
+                            }
                             @if (_paying == t.Id)
                             {
                                 <tr class="border-b border-border-subtle bg-surface-sunken">
@@ -195,6 +227,44 @@
                 </table>
             </div>
         </section>
+
+        @if (_leaving is { } leaving && leaving.Closed.Count + leaving.Erased.Count > 0)
+        {
+            <section class="grid gap-3" aria-labelledby="closed-heading">
+                <h2 id="closed-heading">Closed businesses</h2>
+                @if (leaving.Closed.Count > 0)
+                {
+                    <ul class="card grid gap-4">
+                        @foreach (var c in leaving.Closed)
+                        {
+                            <li class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                                <span class="grid grid-cols-[minmax(0,1fr)]">
+                                    <span class="font-strong">@c.Name</span>
+                                    <span>@(c.CanUndo ? $"Everything is erased for good after {c.EraseAfter}." : "Its 14 days are over. Everything is erased overnight.")</span>
+                                    <span class="text-small text-text-muted [overflow-wrap:anywhere]">Closed @c.ClosedOn by @c.ClosedBy</span>
+                                </span>
+                                @if (c.CanUndo)
+                                {
+                                    <button type="button" class="btn-secondary justify-self-start" disabled="@_busy" aria-label="Bring back @c.Name" @onclick="() => ReopenAsync(c)">Bring it back</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (leaving.Erased.Count > 0)
+                {
+                    <details>
+                        <summary class="cursor-pointer text-small underline underline-offset-4">Erased (@leaving.Erased.Count)</summary>
+                        <ul class="mt-2 grid gap-1 text-small">
+                            @foreach (var e in leaving.Erased)
+                            {
+                                <li><span class="font-strong">@e.Name</span>: closed @e.ClosedOn by @e.ClosedBy, @(e.ErasedOn is { } on ? $"erased {on}" : "being erased now")</li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </section>
+        }
 
         <OperatorEmails Tenants="_tenants" />
 
@@ -345,6 +415,9 @@
     private Guid? _renaming;
     private Guid? _planning;
     private Guid? _paying;
+    private Guid? _closing;
+    private string? _typedName;
+    private LeavingPage? _leaving;
     private string _plan = "Small";
     private string _billing = "Monthly";
     private int? _allowance;
@@ -372,6 +445,8 @@
         var tenants = await Api.OperatorTenantsAsync();
         if (tenants.Succeeded) _tenants = tenants.Value;
         else _error = tenants.Error;
+        var leaving = await Api.LeavingAsync();
+        if (leaving.Succeeded) _leaving = leaving.Value;
         var operators = await Api.OperatorsAsync();
         if (operators.Succeeded) _operators = operators.Value;
         var sessions = await Api.MySupportSessionsAsync();
@@ -416,7 +491,7 @@
     });
 
     private void StartPlan(TenantRow t) =>
-        (_paying, _planning, _plan, _billing, _allowance, _price, _planNote) = (null, t.Id, t.Plan.Plan, t.Plan.Billing, t.Plan.CustomEmailAllowance, t.Plan.CustomMonthlyPrice, t.Plan.Note);
+        (_closing, _paying, _planning, _plan, _billing, _allowance, _price, _planNote) = (null, null, t.Id, t.Plan.Plan, t.Plan.Billing, t.Plan.CustomEmailAllowance, t.Plan.CustomMonthlyPrice, t.Plan.Note);
 
     private Task SavePlanAsync(TenantRow t) => Run(async () =>
     {
@@ -424,6 +499,25 @@
         if (!result.Succeeded) { _error = result.Error; return; }
         _notice = $"{t.Name} is on {result.Value!.PlanName}, {result.Value.Billing.ToLowerInvariant()}: ${result.Value.MonthlyPrice:0.##} a month plus GST.";
         _planning = null;
+    });
+
+    private void StartClosing(TenantRow t) => (_closing, _typedName, _paying, _planning) = (t.Id, null, null, null);
+
+    private bool Matches(TenantRow t) => string.Equals(_typedName?.Trim(), t.Name.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private Task CloseAsync(TenantRow t) => Run(async () =>
+    {
+        var result = await Api.CloseBusinessAsync(t.Id, _typedName ?? "");
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = $"{t.Name} is closed. You can bring it back for 14 days, under Closed businesses.";
+        _closing = null;
+    });
+
+    private Task ReopenAsync(ClosedBusiness c) => Run(async () =>
+    {
+        var result = await Api.ReopenBusinessAsync(c.Id);
+        if (!result.Succeeded) { _error = result.Error; return; }
+        _notice = $"{c.Name} is back as it was. Its people can sign in again.";
     });
 
     private Task RenameAsync(TenantRow t) => Run(async () =>

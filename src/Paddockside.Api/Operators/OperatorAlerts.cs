@@ -47,7 +47,7 @@ public sealed class OperatorAlerts(TenantScopedDb tenants, UsageReader reader, O
         var raised = new List<(Tenant Business, OperatorAlert Alert)>();
         foreach (var business in businesses)
         {
-            var found = Find(business, month[business.Id], recent[business.Id], mailouts.Where(m => m.TenantId == business.Id), stuck.GetValueOrDefault(business.Id),
+            var found = business.IsClosed ? [] : Find(business, month[business.Id], recent[business.Id], mailouts.Where(m => m.TenantId == business.Id), stuck.GetValueOrDefault(business.Id),
                 now, from, to, localStart, startOfToday, askTerms);
             await using var db = tenants.For(business.Id);
             var existing = await db.OperatorAlerts.ToDictionaryAsync(a => a.Key, cancellationToken);

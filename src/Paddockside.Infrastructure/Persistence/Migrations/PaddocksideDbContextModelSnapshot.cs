@@ -2022,6 +2022,13 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ClosedBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
+
                     b.Property<int?>("CustomEmailAllowance")
                         .HasColumnType("int");
 
@@ -2033,6 +2040,9 @@ namespace Paddockside.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)");
+
+                    b.Property<DateTimeOffset?>("EraseAfter")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("ExtrasBilledThrough")
                         .HasMaxLength(7)

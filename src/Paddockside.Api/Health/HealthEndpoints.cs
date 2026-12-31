@@ -66,7 +66,7 @@ public static class HealthEndpoints
 
         // People.
         var online = presence.Online(now);
-        var businesses = await tenants.AllTenantsAsync(cancellationToken);
+        var businesses = (await tenants.AllTenantsAsync(cancellationToken)).Where(t => !t.IsClosed).ToList();
         var members = await identity.Memberships.AsNoTracking()
             .Where(m => m.Status == MembershipStatus.Active)
             .Join(identity.Users, m => m.PersonId, p => p.Id, (m, p) => new { m.TenantId, m.Role, m.PersonId, p.LastActiveAt })

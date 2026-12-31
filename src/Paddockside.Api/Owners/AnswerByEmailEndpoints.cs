@@ -44,6 +44,7 @@ public static class AnswerByEmailEndpoints
     {
         if (!RoutingToken.IsWellFormed(token) || await tenants.TenantIdForSlugAsync(slug, cancellationToken) is not { } tenantId) return null;
         var db = tenants.For(tenantId);
+        if (await db.Tenants.AnyAsync(t => t.ClosedAt != null, cancellationToken)) { await db.DisposeAsync(); return null; }
         var address = await db.RoutingAddresses.AsNoTracking()
             .SingleOrDefaultAsync(r => r.Token == token && r.Kind == RoutingAddressKind.Recipient && r.StreamItemId != null && r.PartyId != null, cancellationToken);
         var item = address is null ? null : await db.StreamItems.SingleOrDefaultAsync(i => i.Id == address.StreamItemId, cancellationToken);

@@ -32,10 +32,10 @@ public sealed class TrialReminders(TenantScopedDb tenants, PaddocksideIdentityDb
         if (!stripe.IsConfigured) return 0; // the button would lead nowhere
         var now = clock.GetUtcNow();
         // Never chase, or shut out, a business that has paid because a notice from Stripe went missing.
-        foreach (var late in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => t.Subscription == SubscriptionStatus.PastDue))
+        foreach (var late in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => !t.IsClosed && t.Subscription == SubscriptionStatus.PastDue))
             await notices.RefreshAsync(late, cancellationToken);
         var reminded = 0;
-        foreach (var due in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => Due(t, now) > t.TrialReminder))
+        foreach (var due in (await tenants.AllTenantsAsync(cancellationToken)).Where(t => !t.IsClosed && Due(t, now) > t.TrialReminder))
         {
             var admins = await (from m in identity.Memberships
                                 join p in identity.Users on m.PersonId equals p.Id
