@@ -20,6 +20,7 @@ public static class Shopfront
     {
         [".html"] = "text/html; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".js"] = "text/javascript; charset=utf-8",
         [".svg"] = "image/svg+xml", [".png"] = "image/png", [".jpg"] = "image/jpeg", [".webp"] = "image/webp", [".ico"] = "image/x-icon",
+        [".mp4"] = "video/mp4",
         [".txt"] = "text/plain; charset=utf-8", [".xml"] = "application/xml; charset=utf-8", // robots.txt and sitemap.xml, for search engines
     };
 
@@ -64,6 +65,14 @@ public static class Shopfront
             if (!file.Exists || file.IsDirectory || !Types.TryGetValue(Path.GetExtension(file.Name), out var type))
             {
                 context.Response.Redirect(preview ? "/www/" : "/");
+                return;
+            }
+
+            if (type == "video/mp4")
+            {
+                // iPhones only play a video whose server can send it in pieces.
+                context.Response.Headers.CacheControl = "public, max-age=86400";
+                await Results.File(file.PhysicalPath!, type, lastModified: file.LastModified, enableRangeProcessing: true).ExecuteAsync(context);
                 return;
             }
 

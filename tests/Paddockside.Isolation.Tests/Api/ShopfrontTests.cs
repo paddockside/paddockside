@@ -61,6 +61,25 @@ public sealed class ShopfrontTests(IsolationDatabase db, ApiFactoryFixture api) 
         Assert.DoesNotContain("Every owner in the loop", await (await app.GetAsync("/")).Content.ReadAsStringAsync());
     }
 
+    /// <summary>Every video on the page is there with its picture, and is sent in pieces when asked: iPhones won't play it otherwise.</summary>
+    [Fact]
+    public async Task The_videos_on_the_page_play_on_an_iPhone()
+    {
+        using var www = Www(Api);
+        var html = await www.GetStringAsync("/");
+        var videos = System.Text.RegularExpressions.Regex.Matches(html, "href=\"(video/[^\"]+)\\.mp4\"").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.Equal(5, videos.Count);
+        foreach (var video in videos)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/{video}.mp4");
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 1);
+            var piece = await www.SendAsync(request);
+            Assert.Equal((HttpStatusCode.PartialContent, "video/mp4"), (piece.StatusCode, piece.Content.Headers.ContentType!.MediaType));
+            Assert.Equal(2, (await piece.Content.ReadAsByteArrayAsync()).Length);
+            Assert.Equal("image/jpeg", (await www.GetAsync($"/{video}.jpg")).Content.Headers.ContentType!.MediaType);
+        }
+    }
+
     [Fact]
     public async Task An_enquiry_lands_in_the_support_inbox_and_is_not_emailed()
     {

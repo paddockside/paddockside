@@ -9,7 +9,12 @@ function loadTrix() {
     loading ??= new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.src = 'lib/trix/trix.umd.min.js';
-        script.onload = resolve;
+        script.onload = () => {
+            // Our own toolbar only. Without this, every box after the first gets Trix's standard buttons as well: once Trix is
+            // loaded it fills a toolbar the moment it appears, before Blazor has put ours in it.
+            window.Trix.config.toolbar.getDefaultHTML = () => '';
+            resolve();
+        };
         script.onerror = () => { loading = undefined; reject(new Error('The formatting editor did not load.')); };
         document.head.appendChild(script);
     });

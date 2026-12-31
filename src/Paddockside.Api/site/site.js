@@ -58,6 +58,27 @@
   });
 })();
 
+// Videos: each poster is a link to its file, opened here as large as the screen allows.
+(function () {
+  var player = document.getElementById('player');
+  if (!player || !player.showModal) return;
+  var video = player.querySelector('video');
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest('a[data-film]');
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    var src = link.getAttribute('href');
+    video.poster = src.replace('.mp4', '.jpg');
+    video.src = src;
+    player.classList.toggle('player--wide', src.indexOf('promo') > -1);
+    player.showModal();
+    var playing = video.play();
+    if (playing) playing.catch(function () {}); // the controls are there if the browser won't start it
+  });
+  player.addEventListener('click', function (e) { if (e.target === player || e.target.closest('.player__close')) player.close(); });
+  player.addEventListener('close', function () { video.pause(); video.removeAttribute('src'); video.load(); });
+})();
+
 // Online sign-up (4 Dec 2026): Start your free trial shows once it's open (Signup:Open), and Talk to us becomes the second choice.
 (function () {
   var trial = document.getElementById('trial');

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>stage</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Figtree:wght@500;600&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { overflow: clip; background: #1F5C40; }
+  #stage { position: relative; overflow: clip; background: #1F5C40; color: #fff; font: 600 30px/1.1 "Barlow Condensed"; }
+  /* The running rail: the one thing that moves through every video. */
+  .rail { position: absolute; left: 0; right: 0; height: 46px; }
+  .rail::before { content: ""; position: absolute; inset: 0 0 auto; height: 9px; background: #fff; }
+  .posts { position: absolute; inset: 9px -240px 0; background: repeating-linear-gradient(90deg, #fff 0 9px, transparent 9px 220px); will-change: transform; }
+  .say { position: absolute; font-weight: 700; line-height: .96; letter-spacing: -.005em; white-space: pre-line; }
+  .say > span { display: block; overflow: hidden; padding: .04em 0 .1em; }
+  .say > span > b { display: block; font-weight: 700; }
+  .phone { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #0E1A14; border-radius: 44px; padding: 12px; box-shadow: 0 40px 70px -24px rgba(0,0,0,.55); }
+  .phone > div { border-radius: 33px; overflow: hidden; background: #fff; }
+  .phone .bar { height: 30px; font: 600 14px/30px Figtree; color: #1C211E; padding: 0 22px; border-radius: 0; background: #fff; }
+  .phone iframe { display: block; border: 0; background: #fff; }
+  #finger { position: absolute; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(201,154,46,.42); border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); z-index: 20; opacity: 0; }
+  #ring { position: absolute; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; border: 4px solid #C99A2E; z-index: 19; opacity: 0; }
+  #end { position: absolute; inset: 0; background: #1F5C40; z-index: 30; visibility: hidden; }
+  #end img { position: absolute; }
+  #end p { position: absolute; font: 600 24px/1.35 Figtree; color: #E4EDE7; }
+  #end p strong { display: block; color: #fff; font: 700 1.6em/1.1 "Barlow Condensed"; margin-bottom: .2em; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="rail"><div class="posts"></div></div><div id="phones"></div><div id="words"></div><div id="ring"></div><div id="finger"></div>
+  <div id="end"><img src="/img/brand/paddockside-mark-white.svg" alt=""><p></p><div class="rail"><div class="posts"></div></div></div></div>
+<script type="module" src="/stage/stage.js"></script>
+</body>
+</html>
