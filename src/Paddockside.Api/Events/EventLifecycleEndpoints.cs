@@ -108,7 +108,7 @@ public static class EventLifecycleEndpoints
             .ToListAsync(cancellationToken);
         if (keyDate is { } k && sameDay.FirstOrDefault(e => e.KeyDate is { } other && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(other, Sydney).DateTime) == DateOnly.FromDateTime(k.DateTime)) is { } existing)
             return Results.Problem(statusCode: StatusCodes.Status409Conflict,
-                title: $"{horse.Name} already has a {type.Name.ToLowerInvariant()} on {Words.Day(k, clock.GetUtcNow())}: \"{existing.Title}\".",
+                title: $"{horse.Name} already has {(type.Code == EventTypes.General.Code ? "an" : "a")} {type.Name.ToLowerInvariant()} on {Words.Day(k, clock.GetUtcNow())}: \"{existing.Title}\".",
                 extensions: new Dictionary<string, object?> { ["eventId"] = existing.Id });
 
         var now = clock.GetUtcNow();
@@ -138,21 +138,26 @@ public static class EventLifecycleEndpoints
 
     /// <summary>
     /// Closes an event now, done or not (an old race left open stops the trainer's mail filing itself on the newest one).
-    /// Tenant admins only; if any step is still to come, the reason is required and kept on the event and in the audit log.
+    /// Before its day is over that's for tenant admins, with a reason if any step is still to come, kept on the event and in
+    /// the audit log. Once its day has passed it's only tidying up (David, 2 Jan 2027, "Archive"): anyone who can post, no reason.
     /// Nothing is sent. New activity on it later reopens it, as for any closed event (D11).
     /// </summary>
     private static async Task<IResult> Close(Guid id, CloseRequest request, ClaimsPrincipal user, PaddocksideDbContext db, AuditLog audit, TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue(SessionClaims.Role) != nameof(MemberRole.TenantAdmin) || user.HasClaim(c => c.Type == SessionClaims.SupportSession))
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can close an event.");
+        var role = user.FindFirstValue(SessionClaims.Role);
+        if (!CanCreate.Contains(role) || user.HasClaim(c => c.Type == SessionClaims.SupportSession))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Your role can read events but not archive them.");
         var e = await db.Events.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (e is null) return Results.NotFound();
 
         var now = clock.GetUtcNow();
+        var over = e.IsOver(now);
+        if (!over && role != nameof(MemberRole.TenantAdmin))
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only an admin can close an event before its day is over.");
         var seen = await db.StreamItems.Where(i => i.EventId == id).Select(i => i.StepCode).ToListAsync(cancellationToken);
         var toCome = EventTypes.Stages(EventTypes.Find(e.EventType), e.KeyDate, seen, now).Where(s => s.State != StageState.Done).Select(s => s.Step.Label).ToList();
-        if (toCome.Count > 0 && string.IsNullOrWhiteSpace(request.Reason))
+        if (!over && toCome.Count > 0 && string.IsNullOrWhiteSpace(request.Reason))
             return Problem($"It isn't finished ({string.Join(", ", toCome)} still to come): say why it's being closed.");
 
         try
@@ -165,8 +170,8 @@ public static class EventLifecycleEndpoints
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await audit.RecordAsync(e.TenantId, "event.closed",
-            $"Closed \"{e.Title}\"{(toCome.Count > 0 ? $" before {string.Join(", ", toCome)}" : "")}{(e.CloseReason is null ? "" : $": {e.CloseReason}")}",
+        await audit.RecordAsync(e.TenantId, over ? "event.archived" : "event.closed",
+            $"{(over ? "Archived" : "Closed")} \"{e.Title}\"{(toCome.Count > 0 ? $" before {string.Join(", ", toCome)}" : "")}{(e.CloseReason is null ? "" : $": {e.CloseReason}")}",
             "Event", e.Id, cancellationToken: cancellationToken);
         return Results.NoContent();
     }

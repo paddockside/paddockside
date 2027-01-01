@@ -1,5 +1,6 @@
 @inject PaddocksideApi Api
 @inject NavigationManager Navigation
+@inject UpdateDialogs Updates
 
 @*
     Create (David, 3 Dec 2026, the mobile redesign): one place to start anything. A horse event (race, trial, scan…), a social
@@ -136,7 +137,12 @@
         }
     }
 
-    private void Chosen(HorseSummary horse) => Go(_picking == Pick.Event ? $"horses/{horse.Id}?new=event" : $"horses/{horse.Id}/update");
+    private async Task Chosen(HorseSummary horse)
+    {
+        if (_picking == Pick.Event) { Go($"horses/{horse.Id}?new=event"); return; }
+        await OnClose.InvokeAsync();
+        await Updates.OpenAsync(horse.Id);
+    }
 
     private void Go(string href)
     {

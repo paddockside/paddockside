@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject UpdateOutbox Outbox
 @inject SessionState Session
+@inject UpdateDialogs Updates
 
 @*
     An update on its way while staff are on another page: how far it's got, or what it's waiting for. Gone when it's sent.
@@ -10,7 +11,7 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle bg-surface-raised px-4 py-2 text-small sm:px-6" role="status">
         @foreach (var u in Going)
         {
-            <a href="horses/@u.HorseId/update" class="font-strong underline underline-offset-4 @(u.State == "failed" ? "text-status-danger-fg" : null)">@Words(u)</a>
+            <button type="button" @onclick="() => Updates.OpenAsync(u.HorseId)" class="text-left font-strong underline underline-offset-4 @(u.State == "failed" ? "text-status-danger-fg" : null)">@Words(u)</button>
         }
     </div>
 }

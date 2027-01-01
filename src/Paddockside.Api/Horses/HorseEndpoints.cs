@@ -36,6 +36,8 @@ public static class HorseEndpoints
 
     public sealed record StepView(string Label, string State, string? Detail, bool ClientVisible);
 
+    /// <param name="Standing">The horse's General updates.</param>
+    /// <param name="Over">Its day has passed.</param>
     public sealed record EventSummary(
         Guid Id,
         string Type,
@@ -44,7 +46,10 @@ public static class HorseEndpoints
         string Status,
         IReadOnlyList<StepView> Steps,
         string LastActivity,
-        int Unread = 0);
+        int Unread = 0,
+        bool Standing = false,
+        bool Over = false,
+        bool Dated = false);
 
     /// <summary>An item on the horse but not on an event: mail to its inbox with no event to go on, or left there from the queue.</summary>
     /// <param name="FromRole">Who the sender is to the horse ("Trainer"), once staff have said.</param>
@@ -194,9 +199,9 @@ public static class HorseEndpoints
 
         return new EventSummary(
             e.Id,
-            type.Name,
+            e.Standing ? "Updates" : type.Name,
             e.Title,
-            e.KeyDate is { } key ? Words.Day(key, now) : "No date set",
+            e.KeyDate is { } key ? Words.Day(key, now) : e.Standing ? "" : "No date set", // general updates have no day of their own
             e.Status.ToString(),
             stages.Select(s => new StepView(s.Step.Label, s.State.ToString(), Due(s, e.KeyDate, now), s.Step.ClientVisible)).ToList(),
             e.Status switch
@@ -204,7 +209,8 @@ public static class HorseEndpoints
                 EventStatus.Closed => $"Closed {(e.ClosedAt is { } c ? Words.Day(c, now) : "")}".Trim(),
                 EventStatus.Cancelled => "Cancelled",
                 _ => lastActivity is { } at ? $"Last update {Words.Recently(at, now)}" : "Nothing posted yet",
-            });
+            },
+            Standing: e.Standing, Over: e.IsOver(now), Dated: e.KeyDate is not null);
     }
 
     private static string? Due(Stage stage, DateTimeOffset? keyDate, DateTimeOffset now) =>

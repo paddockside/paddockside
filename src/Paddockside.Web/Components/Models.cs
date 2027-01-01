@@ -68,7 +68,8 @@ public sealed record EventCardModel(
     IReadOnlyList<StageStep> Steps,
     int Unread,
     string LastActivity,
-    string? Href = null);
+    string? Href = null,
+    bool Over = false);
 
 /// <param name="WasValue">The value before a correction, shown struck through.</param>
 public sealed record FactField(string Label, string Value, string? WasValue = null);

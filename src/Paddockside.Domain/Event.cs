@@ -9,8 +9,8 @@ public enum EventStatus
 }
 
 /// <summary>
-/// A chapter in one horse's life (data-model.md §2). Closes only when a person closes it, and reopens itself
-/// when a matching item arrives (D11).
+/// A chapter in one horse's life (data-model.md §2). Closes when a person closes it or once it's finished and quiet
+/// (<see cref="ShouldArchive"/>), and reopens when staff post on it (D11).
 /// </summary>
 public sealed class Event
 {
@@ -124,6 +124,31 @@ public sealed class Event
         var why = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         if (why?.Length > CloseReasonLength) throw new DomainException($"Keep the reason under {CloseReasonLength} characters.");
         (Status, ClosedAt, ClosedBy, CloseReason) = (EventStatus.Closed, at, closedBy, why);
+    }
+
+    /// <summary>Who closed an event that archived itself: nobody on the staff.</summary>
+    public const string ByItself = "Paddockside";
+
+    /// <summary>How long a finished event stays up after its day or its last news: time for the day after and the photos.</summary>
+    public static readonly TimeSpan ArchivedAfter = TimeSpan.FromDays(7);
+
+    /// <summary>An event with no day of its own can't be seen to finish, so it's given longer.</summary>
+    public static readonly TimeSpan UndatedArchivedAfter = TimeSpan.FromDays(30);
+
+    /// <summary>Its day has been and gone (the whole day, where it was held).</summary>
+    public bool IsOver(DateTimeOffset now) => KeyDate is { } key && now.ToOffset(key.Offset).Date > key.Date;
+
+    /// <summary>
+    /// Finished and quiet long enough to put away (David, 2 Jan 2027): a week after its day or its last news, whichever is
+    /// later; 30 days after the last news where it has no day. Never General updates, which goes on as long as the horse
+    /// does, and never a draft, which staff haven't dealt with.
+    /// </summary>
+    /// <param name="lastNews">When anything last arrived or was posted on it; null for never.</param>
+    public bool ShouldArchive(DateTimeOffset? lastNews, DateTimeOffset now)
+    {
+        if (Status != EventStatus.Open || Standing) return false;
+        var latest = new[] { KeyDate, lastNews, OpenedAt }.Max();
+        return latest is { } at && now - at >= (KeyDate is null ? UndatedArchivedAfter : ArchivedAfter);
     }
 
     public void Cancel()

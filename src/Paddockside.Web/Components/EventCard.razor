@@ -1,6 +1,6 @@
 @*
     One event, collapsed to a card on the horse timeline (search-reporting.md §3): type, title, key date in words,
-    the stage strip, unread count and last activity. Closed events are dimmed; cancelled ones are struck through.
+    the stage strip (one line for staff once its day has passed: nobody is waiting on those steps now), unread count and last activity. Closed events are dimmed; cancelled ones are struck through.
 *@
 @{
     var owner = Side == Side.Owner;
@@ -21,7 +21,10 @@
                     @Model.Title
                 }
             </h3>
-            <p class="font-strong">@Model.KeyDate</p>
+            @if (Model.KeyDate.Length > 0)
+            {
+                <p class="font-strong">@Model.KeyDate</p>
+            }
         </div>
         <div class="flex items-center gap-2">
             @if (Model.Status != EventStatus.Open)
@@ -39,16 +42,42 @@
 
     @if (!cancelled && Model.Steps.Count > 0)
     {
-        <StageStrip Steps="Model.Steps" Side="Side" />
+        @if (!owner && (Model.Over || closed))
+        {
+            <p class="text-text-muted">@StepsInShort</p>
+        }
+        else
+        {
+            <StageStrip Steps="Model.Steps" Side="Side" />
+        }
     }
 
-    <p class="text-small text-text-muted">@Model.LastActivity</p>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-small text-text-muted">@Model.LastActivity</p>
+        @if (Actions is not null)
+        {
+            @* Above the link that covers the card. *@
+            <div class="relative z-10">@Actions</div>
+        }
+    </div>
 </article>
 
 @code {
     [Parameter, EditorRequired] public EventCardModel Model { get; set; } = null!;
 
     [Parameter] public Side Side { get; set; } = Side.Staff;
+
+    /// <summary>What staff can do with it from here, without opening it.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    private string StepsInShort
+    {
+        get
+        {
+            var left = Model.Steps.Count(s => s.State != StepState.Done);
+            return left == 0 ? "Every step received" : left == 1 ? "1 step not received" : $"{left} steps not received";
+        }
+    }
 
     private string StatusLabel => Model.Status switch
     {

@@ -243,7 +243,8 @@ public static class EventEndpoints
             e.EventType == EventTypes.RaceStart.Code ? new RaceDayView(e.Gate, e.Dining, e.RaceDayNote) : null,
             FactEndpoints.For(type), FactEndpoints.Sources,
             e is { Status: EventStatus.Closed, ClosedAt: { } closedAt }
-                ? $"Closed {Words.Day(closedAt, now)}{(e.ClosedBy is null ? "" : $" by {e.ClosedBy}")}{(e.CloseReason is null ? "." : $": {e.CloseReason}")}"
+                ? e.ClosedBy == DomainEvent.ByItself ? $"Archived {Words.Day(closedAt, now)}: it was finished, with nothing new since. Posting on it brings it back."
+                : $"Closed {Words.Day(closedAt, now)}{(e.ClosedBy is null ? "" : $" by {e.ClosedBy}")}{(e.CloseReason is null ? "." : $": {e.CloseReason}")}"
                 : null));
     }
 

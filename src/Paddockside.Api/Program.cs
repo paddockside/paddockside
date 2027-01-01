@@ -62,6 +62,7 @@ builder.Services.AddHostedService<EmailDispatchService>();
 builder.Services.AddInbound(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddHostedService<InboundProcessingService>();
 builder.Services.AddHostedService<HorseInboxBackfill>();
+builder.Services.AddHostedService<Paddockside.Api.Events.EventArchiver>();
 builder.Services.Configure<Paddockside.Api.Digests.AnthropicOptions>(builder.Configuration.GetSection("Anthropic")); // Key Vault: Anthropic--ApiKey
 builder.Services.Configure<Paddockside.Api.Support.SupportOptions>(builder.Configuration.GetSection("Support")); // Key Vault: Support--ImapPassword
 builder.Services.AddSingleton<Paddockside.Api.Digests.IDigestWriter, Paddockside.Api.Digests.ClaudeDigestWriter>();

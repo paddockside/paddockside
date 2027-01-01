@@ -79,4 +79,32 @@ public sealed class InvariantTests
         Assert.Equal(EventStatus.Open, raceStart.Status);
         Assert.Null(raceStart.ClosedAt);
     }
+
+    [Fact]
+    public void An_event_is_put_away_a_week_after_its_day_or_its_last_news_whichever_is_later()
+    {
+        var s = new Stable();
+        var race = new Event(s.Horse, "RaceStart", "Randwick", On(2026, 11, 28));
+        Assert.False(race.ShouldArchive(null, On(2027, 1, 2))); // a draft waits for staff
+        race.Open(On(2026, 11, 14));
+
+        Assert.False(race.IsOver(On(2026, 11, 28)));
+        Assert.True(race.IsOver(On(2026, 11, 29)));
+        Assert.False(race.ShouldArchive(On(2026, 11, 26), On(2026, 12, 4)));
+        Assert.True(race.ShouldArchive(On(2026, 11, 26), On(2026, 12, 5)));
+        Assert.False(race.ShouldArchive(On(2026, 12, 22), On(2026, 12, 28)));
+        Assert.True(race.ShouldArchive(On(2026, 12, 22), On(2026, 12, 29)));
+    }
+
+    [Fact]
+    public void An_event_with_no_day_waits_30_quiet_days_and_general_updates_is_never_put_away()
+    {
+        var s = new Stable();
+        var spell = new Event(s.Horse, "General", "Spelling at Scone");
+        spell.Open(On(2026, 11, 1));
+        Assert.False(spell.ShouldArchive(null, On(2026, 11, 30)));
+        Assert.True(spell.ShouldArchive(null, On(2026, 12, 1)));
+        Assert.False(spell.IsOver(On(2027, 6, 1)));
+        Assert.False(Event.GeneralUpdates(s.Horse, On(2026, 1, 1)).ShouldArchive(null, On(2027, 1, 1)));
+    }
 }

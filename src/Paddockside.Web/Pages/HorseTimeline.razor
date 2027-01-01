@@ -4,12 +4,15 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject StaffRail Rail
+@inject UpdateDialogs Updates
+@implements IDisposable
 
 <PageTitle>@(_horse?.Name ?? "Horse") · Paddockside</PageTitle>
 
 @*
     The horse page (David, 16 Nov 2026: "you have to scroll too far to see the current events"): what's happening now
-    first — open and draft events, nearest first, and mail waiting on the horse to be sorted onto one — with owners,
+    first — what's coming up, soonest first, then General updates and anything just finished (David, 2 Jan 2027: that
+    archives itself after a week, EventArchiver), and mail waiting on the horse to be sorted onto one — with owners,
     trainer, vet and clubs and the horse's email address alongside; past events folded away. On a phone: now, then
     owners and contacts, then past events.
 *@
@@ -38,8 +41,8 @@
             <div class="flex flex-wrap gap-3">
                 @if (CanSend)
                 {
-                    @* The phone has this at the foot of the screen (SendUpdateBar); on a desktop it's here. Same page, General chosen. *@
-                    <a href="horses/@Id/update" class="btn-primary hidden lg:inline-flex">Send update</a>
+                    @* The phone has this at the foot of the screen (SendUpdateBar); on a desktop it's here, over the page. General chosen. *@
+                    <button type="button" class="btn-primary hidden lg:inline-flex" @onclick="() => Updates.OpenAsync(Id)">Send update</button>
                 }
                 @if (!_creating)
                 {
@@ -210,15 +213,37 @@
 
                 <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="now-heading">
                     <h2 id="now-heading">Now and coming up</h2>
-                    @if (CurrentEvents.Count == 0)
+                    @if (Sorted.Coming.Count == 0)
                     {
-                        <p class="text-text-muted">Nothing open for @_horse.Name. Start one with New event.</p>
+                        <p class="text-text-muted">Nothing coming up for @_horse.Name. Start something with New event.</p>
                     }
-                    @foreach (var e in CurrentEvents)
+                    @foreach (var e in Sorted.Coming.Concat(Sorted.General))
                     {
-                        <EventCard Model='e.ToCard($"events/{e.Id}")' />
+                        <EventCard @key="e.Id" Model='e.ToCard($"events/{e.Id}")' />
                     }
                 </section>
+
+                @if (_archived is not null)
+                {
+                    <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_archived</p>
+                }
+                @if (_archiveError is not null)
+                {
+                    <p class="alert-danger" role="alert">@_archiveError</p>
+                }
+                @if (Sorted.Finished.Count > 0)
+                {
+                    <section class="grid grid-cols-[minmax(0,1fr)] gap-3" aria-labelledby="finished-heading">
+                        <div class="grid gap-1">
+                            <h2 id="finished-heading">Just finished</h2>
+                            <p class="text-small text-text-muted">Each moves to Past events after a week with nothing new.</p>
+                        </div>
+                        @foreach (var e in Sorted.Finished)
+                        {
+                            <EventCard @key="e.Id" Model='e.ToCard($"events/{e.Id}")' Actions="@(CanTag ? ArchiveButton(e) : null)" />
+                        }
+                    </section>
+                }
 
                 @if (_onHorse is { Count: > 0 } parked)
                 {
@@ -270,7 +295,7 @@
                                                         <option value="">Choose an event…</option>
                                                         @foreach (var e in PlaceOptions)
                                                         {
-                                                            <option value="@e.Id">@e.Title (@e.KeyDate)</option>
+                                                            <option value="@e.Id">@e.Title @(e.KeyDate.Length == 0 ? null : $"({e.KeyDate})")</option>
                                                         }
                                                     </select>
                                                 </div>
@@ -447,7 +472,7 @@
                         <span id="past-heading" class="font-strong text-text-primary">Past events (@PastEvents.Count)</span>
                         @if (PastEvents.FirstOrDefault() is { } last)
                         {
-                            <span class="text-small"> · last: @last.Title, @last.KeyDate</span>
+                            <span class="text-small"> · last: @last.Title@(last.KeyDate.Length == 0 ? null : $", {last.KeyDate}")</span>
                         }
                     </summary>
                     <div class="mt-3 grid gap-3">
@@ -502,10 +527,40 @@
         _owners is { } o ? $"{_horse.CurrentOwners} {(_horse.CurrentOwners == 1 ? "owner" : "owners")}, {o.Allocated}" : null,
     }.Where(x => !string.IsNullOrEmpty(x)));
 
-    /// <summary>Open and draft events, nearest date first (the server lists newest first).</summary>
-    private List<EventSummary> CurrentEvents => (_events ?? []).Where(e => e.Status is "Open" or "Draft").Reverse().ToList();
+    private HorseEvents Sorted => HorseEvents.From(_events ?? []);
 
-    private List<EventSummary> PastEvents => (_events ?? []).Where(e => e.Status is not ("Open" or "Draft")).ToList();
+    private List<EventSummary> CurrentEvents => Sorted.Open;
+
+    private List<EventSummary> PastEvents => Sorted.Past;
+
+    private string? _archived, _archiveError;
+
+    private RenderFragment ArchiveButton(EventSummary e) =>
+        @<button type="button" class="btn-secondary min-h-[36px] px-4" disabled="@_busy" @onclick="() => ArchiveAsync(e)">Archive<span class="sr-only"> @e.Title</span></button>;
+
+    private async Task ArchiveAsync(EventSummary e)
+    {
+        (_busy, _archived, _archiveError) = (true, null, null);
+        try
+        {
+            var result = await Api.CloseEventAsync(e.Id, null);
+            if (!result.Succeeded) { _archiveError = result.Error; return; }
+            _archived = $"{e.Title} is archived, under Past events. Posting on it brings it back.";
+            await ReloadEventsAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReloadEventsAsync()
+    {
+        var events = await Api.HorseEventsAsync(Id);
+        if (!events.Succeeded || _horse is null) return;
+        _events = events.Value;
+        Rail.Show(StaffRail.From(_horse, _events!, null));
+    }
 
     /// <summary>Where parked mail can go: the horse's events that aren't cancelled, current ones first.</summary>
     private List<EventSummary> PlaceOptions => CurrentEvents.Concat(PastEvents.Where(e => e.Status != "Cancelled")).ToList();
@@ -527,8 +582,7 @@
             if (!result.Succeeded) { _error = result.Error; return; }
             _placeOn.Remove(item.Id);
             await ReloadOnHorseAsync();
-            var events = await Api.HorseEventsAsync(Id);
-            if (events.Succeeded) _events = events.Value;
+            await ReloadEventsAsync();
         }
         finally
         {
@@ -737,4 +791,15 @@
     }
 
     [SupplyParameterFromQuery(Name = "new")] public string? New { get; set; }
+
+    protected override void OnInitialized() => Updates.Closed += UpdateClosed;
+
+    /// <summary>An update may have gone: what the horse's events say is read again.</summary>
+    private void UpdateClosed() => InvokeAsync(async () =>
+    {
+        await ReloadEventsAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Updates.Closed -= UpdateClosed;
 }

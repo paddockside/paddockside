@@ -15,6 +15,7 @@ builder.Services.AddScoped<CreateRequests>();
 builder.Services.AddScoped<MailoutSelection>();
 builder.Services.AddScoped<OwnerSessionState>();
 builder.Services.AddScoped<UpdateOutbox>();
+builder.Services.AddScoped<UpdateDialogs>();
 builder.Services.AddScoped<BuildCheck>();
 builder.Services.AddScoped<TermsState>();
 

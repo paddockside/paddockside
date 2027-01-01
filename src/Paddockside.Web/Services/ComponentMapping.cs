@@ -16,7 +16,8 @@ public static class ComponentMapping
         e.Steps.Select(s => new StageStep(s.Label, ToStepState(s.State), s.Detail, s.ClientVisible)).ToList(),
         e.Unread,
         e.LastActivity,
-        href);
+        href,
+        e.Over);
 
     public static FactModel ToFact(this ItemView i) => new(
         i.Title ?? "Fact",

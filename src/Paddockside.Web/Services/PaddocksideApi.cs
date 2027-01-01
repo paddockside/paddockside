@@ -96,7 +96,29 @@ public sealed record HorseDetail(Guid Id, string Name, string? SexAge, string? P
 
 public sealed record StepView(string Label, string State, string? Detail, bool ClientVisible);
 
-public sealed record EventSummary(Guid Id, string Type, string Title, string KeyDate, string Status, List<StepView> Steps, string LastActivity, int Unread = 0);
+public sealed record EventSummary(Guid Id, string Type, string Title, string KeyDate, string Status, List<StepView> Steps, string LastActivity, int Unread = 0,
+    bool Standing = false, bool Over = false, bool Dated = false)
+{
+    /// <summary>Open, or a draft: not yet put away.</summary>
+    public bool Current => Status is "Open" or "Draft";
+}
+
+/// <summary>
+/// A horse's events in the order staff want them (David, 2 Jan 2027), the same on its page and in the rail: coming up, soonest
+/// first, then any with no day; General updates; just finished, latest first; then the past ones.
+/// </summary>
+public sealed record HorseEvents(List<EventSummary> Coming, List<EventSummary> General, List<EventSummary> Finished, List<EventSummary> Past)
+{
+    public static HorseEvents From(IEnumerable<EventSummary> newestFirst)
+    {
+        var all = newestFirst.ToList();
+        var ahead = all.Where(e => e.Current && !e.Standing && !e.Over).ToList();
+        return new([.. ahead.Where(e => e.Dated).Reverse(), .. ahead.Where(e => !e.Dated)],
+            all.Where(e => e.Current && e.Standing).ToList(), all.Where(e => e.Current && !e.Standing && e.Over).ToList(), all.Where(e => !e.Current).ToList());
+    }
+
+    public List<EventSummary> Open => [.. Coming, .. General, .. Finished];
+}
 
 public sealed record FieldView(string Label, string Value, string? Was);
 

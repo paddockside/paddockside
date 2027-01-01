@@ -29,12 +29,13 @@ public sealed class StaffRail
         Changed?.Invoke();
     }
 
-    /// <summary>The rail's list from a horse's events, newest first, as the mockup words them.</summary>
+    /// <summary>The rail's list from a horse's events, in the order its page has them, as the mockup words them.</summary>
     public static RailHorse From(HorseDetail horse, IEnumerable<EventSummary> events, Guid? currentEventId)
     {
-        var list = events.ToList();
+        var ordered = HorseEvents.From(events);
+        List<EventSummary> list = [.. ordered.Open, .. ordered.Past];
         var subtitle = string.Join(" · ", new[] { horse.SexAge, horse.CurrentOwners == 1 ? "1 owner" : $"{horse.CurrentOwners} owners" }.Where(s => !string.IsNullOrEmpty(s)));
         return new RailHorse(horse.Id, horse.Name, subtitle,
-            list.Select(e => new RailEvent(e.Id, $"{e.Type} · {e.Title}", $"{e.KeyDate} · {e.Status}", e.Id == currentEventId)).ToList());
+            list.Select(e => new RailEvent(e.Id, e.Standing ? e.Title : $"{e.Type} · {e.Title}", e.KeyDate.Length == 0 ? e.Status : $"{e.KeyDate} · {e.Status}", e.Id == currentEventId)).ToList());
     }
 }

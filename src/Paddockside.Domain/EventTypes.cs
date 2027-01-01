@@ -59,7 +59,8 @@ public static class EventTypes
         new("VET_REPORT", "Vet's report", 0),
     ]);
 
-    public static readonly EventType General = new("General", "General", []);
+    /// <summary>Called "Other event" so it isn't taken for the horse's "General updates" (David, 2 Jan 2027); the code stays.</summary>
+    public static readonly EventType General = new("General", "Other event", []);
 
     public static readonly IReadOnlyList<EventType> All = [RaceStart, BarrierTrial, Veterinary, General];
 

@@ -3,6 +3,8 @@
 @inject SessionState Session
 @inject StaffRail Rail
 @inject NavigationManager Navigation
+@inject UpdateDialogs Updates
+@implements IDisposable
 
 <PageTitle>@(_page?.Event.Title ?? "Event") · Paddockside</PageTitle>
 
@@ -10,8 +12,8 @@
     The event page (search-reporting.md §3, event stream; event-page-mockup-notes.md "Timeline model"), laid out as
     the staff mockup: the horse's events are in the green rail (MainLayout), so this page is one event deep. A header
     with the event and its step strip; every item newest first on one spine, a marker for each kind (facts,
-    messages with their replies and delivery line, staff-only notes); the compose bar at the bottom for a race start,
-    or a big box above the updates for any other event (David, 22 Dec 2026); and a panel on the right with what the
+    messages with their replies and delivery line, staff-only notes); a big box to write in above them (David,
+    22 Dec 2026; race starts too, with their step to choose, since 2 Jan 2027); and a panel on the right with what the
     event needs: race-day facts, owners tickets, the tally of any other question, the horse's address, and what is
     still to do. Staff view.
 *@
@@ -50,7 +52,11 @@ else
                         <span class="badge @StatusClasses(ev.Status) py-1">@ev.Status</span>
                         <a href="events/@Id/delivery" class="btn-secondary min-h-[36px] px-4">Who saw what</a>
                         <a href="events/@Id/as-owner" class="btn-secondary min-h-[36px] px-4">View as an owner</a>
-                        @if (Session.Current?.Role == "TenantAdmin" && ev.Status is "Open" or "Draft" && !_closing)
+                        @if (ev is { Over: true, Current: true } && CanPost)
+                        {
+                            <button type="button" class="btn-secondary min-h-[36px] px-4" disabled="@_busy" @onclick="ArchiveAsync">Archive</button>
+                        }
+                        else if (Session.Current?.Role == "TenantAdmin" && ev.Current && !_closing)
                         {
                             <button type="button" class="btn-secondary min-h-[36px] px-4" @onclick="() => (_closing, _closeReason, _closeError) = (true, null, null)">Close event</button>
                         }
@@ -111,10 +117,7 @@ else
                 }
             </header>
 
-            @if (!IsRace)
-            {
-                @WriteBox
-            }
+            @WriteBox
 
             <div class="grid flex-1 content-start gap-4 px-4 py-6 sm:px-8">
                 @if (_page.Closed is { } closed)
@@ -251,11 +254,6 @@ else
                     </ol>
                 </section>
             </div>
-
-            @if (IsRace)
-            {
-                @WriteBox
-            }
         </div>
 
         <aside class="grid grid-cols-[minmax(0,1fr)] content-start gap-[26px] border-t border-border-subtle bg-surface-raised px-4 py-6 sm:px-8 xl:sticky xl:top-0 xl:h-screen xl:overflow-y-auto xl:border-l xl:border-t-0 xl:px-[22px]" aria-label="About this event">
@@ -525,11 +523,10 @@ else
     private bool IsTicketsQuestion(ItemView item) => IsRace && item.Step == TicketsStep && item.Prompt is { Kind: "Count" };
 
     /// <summary>
-    /// Where staff write: pinned to the bottom on a race start; a big box above the updates on anything else, where pinning
-    /// it would cover them. On a phone, an open event's updates have a page of their own; the box opens here only to send
+    /// Where staff write: a big box above the updates. On a phone, an open event's updates have a page of their own; the box opens here only to send
     /// on a trainer's words.
     /// </summary>
-    private RenderFragment WriteBox => @<section id="write" class="@(PhoneSend && !_writing ? "hidden lg:grid" : "grid") gap-3 border-border-subtle bg-surface-raised px-4 pb-[20px] pt-4 sm:px-8 @(IsRace ? "z-10 border-t lg:sticky lg:bottom-0" : "border-b")" aria-label="Write an update">
+    private RenderFragment WriteBox => @<section id="write" class="@(PhoneSend && !_writing ? "hidden lg:grid" : "grid") gap-3 border-border-subtle bg-surface-raised px-4 pb-[20px] pt-4 sm:px-8 border-b" aria-label="Write an update">
         @if (_saved is not null)
         {
             <p class="rounded-control bg-status-success-bg px-4 py-3 text-status-success-fg" role="status">@_saved</p>
@@ -538,7 +535,7 @@ else
         {
             <Error Message="@_error" />
         }
-        <ComposeBox @ref="_compose" Roomy="!IsRace" Steps="_page!.StepOptions" StepPrompts="_page.StepPrompts" NamedPartyChoices="Owners" HorseName="@_page.HorseName" Busy="_busy" OnSend="Send" />
+        <ComposeBox @ref="_compose" Roomy WithStep="IsRace" Steps="_page!.StepOptions" StepPrompts="_page.StepPrompts" NamedPartyChoices="Owners" HorseName="@_page.HorseName" Busy="_busy" OnSend="Send" />
         @if (_confirming is { } who)
         {
             <ConfirmSend Recipients="who" HorseName="@_page.HorseName" Photos="_confirmPhotos" OnAnswer="yes => _answer?.TrySetResult(yes)" />
@@ -742,6 +739,17 @@ else
     private ComposeBox? _compose;
     private bool _writing;
 
+    protected override void OnInitialized() => Updates.Closed += UpdateClosed;
+
+    /// <summary>An update sent from Create may have been for this event.</summary>
+    private void UpdateClosed() => InvokeAsync(async () =>
+    {
+        await Load();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Updates.Closed -= UpdateClosed;
+
     /// <summary>
     /// A client is waiting for an answer here (David, 1 Dec 2026): until staff send something that reaches them, or say none is
     /// needed. It stays marked here however old it is; the lists grey it after 72 hours.
@@ -774,12 +782,31 @@ else
         }
     }
 
-    private bool PhoneSend => _page?.Event.Status == "Open" && Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
+    private bool CanPost => Session.Current?.Role is "Coordinator" or "Manager" or "TenantAdmin";
+
+    private bool PhoneSend => _page?.Event.Status == "Open" && CanPost;
     private bool _closing;
     private string? _closeReason, _closeError;
 
     /// <summary>The steps not done yet, by label: closing then needs a reason.</summary>
     private List<string> StepsToCome => _page?.Event.Steps.Where(s => s.State != "Done").Select(s => s.Label).ToList() ?? [];
+
+    /// <summary>Its day has passed: put away in one press, no reason needed (David, 2 Jan 2027).</summary>
+    private async Task ArchiveAsync()
+    {
+        (_busy, _error, _saved) = (true, null, null);
+        try
+        {
+            var result = await Api.CloseEventAsync(Id, null);
+            if (result.Succeeded) _saved = "Archived: it's under Past events on the horse's page. Posting on it brings it back.";
+            else _error = result.Error;
+            await Load();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private async Task CloseAsync()
     {

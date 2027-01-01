@@ -16,7 +16,8 @@ along. The stage strip answers "what stage is this at" against the event type's 
 4. **Status badge** when not open (Draft, Closed, Cancelled) and **unread count**.
 5. **Stage strip**: an ordered list of steps, each with a marker and a label, plus optional detail
    ("Barrier 9", "Replies by Thursday").
-6. **Last activity**, one line.
+   Once the event's day has passed, staff see one line instead ("9 steps not received").
+6. **Last activity**, one line, with any action beside it ("Archive" on a finished event).
 
 Step markers:
 
@@ -33,7 +34,7 @@ Step markers:
 |---|---|
 | Staff (default) | Every step, including staff-only and missing ones |
 | Owner | Only steps marked `ClientVisible`; 18 px body; larger title |
-| Closed | Dimmed (70% opacity), "Closed" badge, strip still shown |
+| Closed | Dimmed (70% opacity), "Closed" badge, steps in one line for staff |
 | Cancelled | Dimmed, title struck through, "Cancelled" badge, no strip |
 
 ## States

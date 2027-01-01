@@ -1,0 +1,39 @@
+@implements IDisposable
+@inject UpdateDialogs Dialogs
+@inject NavigationManager Navigation
+
+@* Sending an update over the page staff are on, on a desktop (David, 2 Jan 2027). A phone has the whole screen instead. *@
+@if (Dialogs.HorseId is { } horse)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(0_0_0/0.45)] p-6" @onclick="DismissAsync" @onkeydown="KeyAsync">
+        <div role="dialog" aria-modal="true" aria-labelledby="update-heading" @onclick:stopPropagation
+             class="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-card bg-surface-raised shadow-overlay">
+            <UpdateForm @key="horse" @ref="_form" HorseId="horse" InDialog OnClose="Dialogs.Close" />
+        </div>
+    </div>
+}
+
+@code {
+    private UpdateForm? _form;
+
+    protected override void OnInitialized()
+    {
+        Dialogs.Changed += Refresh;
+        Navigation.LocationChanged += Moved;
+    }
+
+    private Task DismissAsync() => _form?.DismissAsync() ?? Task.CompletedTask;
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key == "Escape" ? DismissAsync() : Task.CompletedTask;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    /// <summary>Gone elsewhere (Back, a link): it goes too; what was written is kept.</summary>
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args) => InvokeAsync(Dialogs.Close);
+
+    public void Dispose()
+    {
+        Dialogs.Changed -= Refresh;
+        Navigation.LocationChanged -= Moved;
+    }
+}
